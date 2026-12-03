@@ -151,10 +151,25 @@ export default function GuardDashboard() {
         }
       }
 
-      // 4. Fetch ONLY the visitors for this specific guard's building (AND specific gate if assigned)
+      // AUTO CHECKOUT SCRIPT: Expire OTPs for visitors who forgot to sign out
       const startOfToday = new Date();
       startOfToday.setHours(0, 0, 0, 0);
+      try {
+        await supabase
+          .from("visitors")
+          .update({ 
+            status: "auto_checked_out", 
+            checked_out_at: new Date().toISOString(),
+            otp_code: null // Expire the OTP automatically
+          })
+          .eq("company_id", currentCompanyId)
+          .in("status", ["pending", "checked_in"])
+          .lt("created_at", startOfToday.toISOString());
+      } catch (err) {
+        console.error("Auto-checkout script failed:", err);
+      }
 
+      // 4. Fetch ONLY the visitors for this specific guard's building (AND specific gate if assigned)
       let query = supabase
         .from("visitors")
         .select("*")
@@ -271,7 +286,8 @@ export default function GuardDashboard() {
   const handleCheckOut = async (id: string) => {
     await supabase.from("visitors").update({ 
       status: "checked_out", 
-      checked_out_at: new Date().toISOString() 
+      checked_out_at: new Date().toISOString(),
+      otp_code: null // Expire (delete) the OTP upon checkout
     }).eq("id", id);
   };
 

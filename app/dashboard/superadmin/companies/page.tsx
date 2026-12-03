@@ -178,6 +178,28 @@ export default function ManageCompaniesPage() {
     }
   };
 
+  const grantOneWeek = async (companyId: string) => {
+    if (!window.confirm("Grant 1 week extension to this company? This will unlock their account.")) return;
+
+    const newExpiry = new Date();
+    newExpiry.setDate(newExpiry.getDate() + 7);
+
+    const { error } = await supabase
+      .from("companies")
+      .update({
+        subscription_ends_at: newExpiry.toISOString(),
+        is_locked: false,
+      })
+      .eq("id", companyId);
+
+    if (error) {
+      alert(`Failed to grant extension: ${error.message}`);
+    } else {
+      alert("1 week granted! Account unlocked.");
+      fetchCompanies();
+    }
+  };
+
   const approveCompany = async (companyId: string) => {
     if (!window.confirm("Are you sure you want to approve this company and start their 1-month free trial?")) return;
 
@@ -342,7 +364,15 @@ export default function ManageCompaniesPage() {
                                 <UserPlus className="h-4 w-4 mr-1" /> Add Admin
                               </Button>
                               <Button size="sm" variant="outline" className="text-zinc-700 border-zinc-200 hover:bg-zinc-50 bg-white" onClick={() => viewCompanyVisitors(company.id, company.name)}>
-                                <Eye className="h-4 w-4 mr-1" /> View Data
+                                 <Eye className="h-4 w-4 mr-1" /> View Data
+                              </Button>
+                              <Button 
+                                size="sm" 
+                                variant="outline" 
+                                className="text-amber-600 border-amber-200 hover:bg-amber-50 bg-white"
+                                onClick={() => grantOneWeek(company.id)}
+                              >
+                                <Clock className="h-4 w-4 mr-1" /> +1 Week
                               </Button>
                               <Button 
                                 size="sm" 
@@ -425,6 +455,14 @@ export default function ManageCompaniesPage() {
                           </Button>
                           <Button size="sm" variant="outline" className="flex-1 text-zinc-700 border-zinc-200 hover:bg-zinc-50 bg-white min-w-[120px]" onClick={() => viewCompanyVisitors(company.id, company.name)}>
                             <Eye className="h-4 w-4 mr-1" /> View Data
+                          </Button>
+                          <Button 
+                            size="sm" 
+                            variant="outline" 
+                            className="flex-1 text-amber-600 border-amber-200 hover:bg-amber-50 bg-white min-w-[100px]"
+                            onClick={() => grantOneWeek(company.id)}
+                          >
+                            <Clock className="h-4 w-4 mr-1" /> +1 Week
                           </Button>
                           <Button 
                             size="sm" 

@@ -1,36 +1,31 @@
 import { NextResponse } from "next/server";
-import Africastalking from "africastalking";
+
+// --- Onfon Media Bulk SMS Integration ---
+// Portal: https://portal.onfonmedia.co.ke/
+// Docs:   https://docs.onfonmedia.co.ke/rest/sms/
+
+const ONFON_SMS_URL = "https://api.onfonmedia.co.ke/v1/sms/SendBulkSMS";
+
+function formatKenyanMsisdn(rawPhone: string): string {
+  const digits = rawPhone.replace(/[\s\-()+]/g, "");
+  if (digits.startsWith("0")) {
+    return "254" + digits.substring(1);
+  }
+  return digits;
+}
 
 export async function POST(request: Request) {
   try {
-    // 1. --- DIAGNOSTIC LOGS ---
-    console.log("--- DIAGNOSTIC CHECK ---");
-    
-    // Safely grab the keys
-    const rawUsername = process.env.AFRICASTALKING_USERNAME || "";
-    const rawApiKey = process.env.AFRICASTALKING_API_KEY || "";
+    const accessKey = process.env.ONFON_ACCESS_KEY?.trim() || "";
+    const clientId = process.env.ONFON_CLIENT_ID?.trim() || "";
+    const apiKey = process.env.ONFON_API_KEY?.trim() || "";
+    const senderId = process.env.ONFON_SENDER_ID?.trim() || "";
 
-    // Forcefully remove any accidental invisible spaces or newlines
-    const cleanUsername = rawUsername.trim();
-    const cleanApiKey = rawApiKey.trim();
-
-    console.log(`Username loaded: "${cleanUsername}"`);
-    console.log(`API Key loaded (first 5 chars): "${cleanApiKey.substring(0, 5)}..."`);
-    console.log(`API Key Length: ${cleanApiKey.length} characters`);
-    console.log("------------------------");
-
-    // Check if keys are actually missing
-    if (!cleanApiKey || !cleanUsername) {
-      throw new Error("Missing Africa's Talking credentials in .env.local file");
+    if (!accessKey || !clientId || !apiKey || !senderId || apiKey === "PASTE_YOUR_API_KEY_HERE") {
+      throw new Error(
+        "Missing Onfon Media credentials. Set ONFON_ACCESS_KEY, ONFON_CLIENT_ID, ONFON_API_KEY, and ONFON_SENDER_ID in .env.local"
+      );
     }
-
-    const credentials = {
-      apiKey: cleanApiKey,
-      username: cleanUsername,
-    };
-
-    const africastalking = Africastalking(credentials);
-    const sms = africastalking.SMS;
 
     const { phone, message } = await request.json();
 
@@ -41,31 +36,51 @@ export async function POST(request: Request) {
       );
     }
 
-    // Format phone number (Africa's Talking requires international format)
-    let formattedPhone = phone;
-    if (formattedPhone.startsWith("0")) {
-      formattedPhone = "+254" + formattedPhone.substring(1);
-    } else if (!formattedPhone.startsWith("+")) {
-      formattedPhone = "+" + formattedPhone;
-    }
+    const msisdn = formatKenyanMsisdn(String(phone));
 
-    console.log("Attempting to send SMS to:", formattedPhone);
-
-    // Send the SMS
-    const options = {
-      to: [formattedPhone],
-      message: message,
+    const payload = {
+      SenderId: senderId,
+      MessageParameters: [
+        {
+          Number: msisdn,
+          Text: String(message),
+        },
+      ],
+      ApiKey: apiKey,
+      ClientId: clientId,
     };
 
-    const response = await sms.send(options);
-    
-    console.log("SMS Success:", response);
-    return NextResponse.json({ success: true, data: response });
-    
-  } catch (error: any) {
-    console.error("SMS Error:", error.message || error);
+    const res = await fetch(ONFON_SMS_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        AccessKey: accessKey,
+      },
+      body: JSON.stringify(payload),
+    });
+
+    const rawBody = await res.text();
+    let data: Record<string, unknown> | null = null;
+    try {
+      data = rawBody ? JSON.parse(rawBody) : null;
+    } catch {
+      data = null;
+    }
+
+    if (!res.ok || data?.ErrorCode !== 0) {
+      throw new Error(
+        (typeof data?.ErrorDescription === "string" && data.ErrorDescription) ||
+          (typeof data?.Message === "string" && data.Message) ||
+          `Onfon SMS gateway returned status ${res.status}${rawBody ? `: ${rawBody}` : ""}`
+      );
+    }
+
+    return NextResponse.json({ success: true, data });
+  } catch (error: unknown) {
+    const message = error instanceof Error ? error.message : "Unknown error";
+    console.error("SMS Error:", message);
     return NextResponse.json(
-      { error: "Failed to send SMS", details: error.message },
+      { error: "Failed to send SMS", details: message },
       { status: 500 }
     );
   }
