@@ -7,7 +7,7 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Shield, ShieldAlert, Trash2, X, Plus, Loader2, UserX, DoorOpen, Pencil } from "lucide-react";
+import { Shield, ShieldAlert, Trash2, X, Plus, Loader2, UserX, DoorOpen, Pencil, KeyRound, Eye, EyeOff } from "lucide-react";
 
 type GuardProfile = {
   id: string;
@@ -31,11 +31,19 @@ export default function ManageGuards() {
   const [showModal, setShowModal] = useState(false);
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [newGuard, setNewGuard] = useState({ name: "", email: "", password: "", gateId: "" });
+  const [showCreatePassword, setShowCreatePassword] = useState(false);
 
   // Edit Guard Modal State
   const [showEditGuardModal, setShowEditGuardModal] = useState(false);
   const [isEditingGuard, setIsEditingGuard] = useState(false);
   const [editingGuardData, setEditingGuardData] = useState({ id: "", name: "", gateId: "" });
+
+  // Change Password Modal State
+  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [isChangingPassword, setIsChangingPassword] = useState(false);
+  const [passwordGuard, setPasswordGuardData] = useState({ id: "", name: "" });
+  const [newGuardPassword, setNewGuardPassword] = useState("");
+  const [showChangePassword, setShowChangePassword] = useState(false);
 
   // Gate Form State
   const [newGateName, setNewGateName] = useState("");
@@ -316,6 +324,50 @@ export default function ManageGuards() {
     setShowEditGuardModal(true);
   };
 
+  const openPasswordModal = (guard: GuardProfile) => {
+    setPasswordGuardData({ id: guard.id, name: guard.full_name });
+    setNewGuardPassword("");
+    setShowPasswordModal(true);
+  };
+
+  const handleChangePassword = async (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!passwordGuard.id || !newGuardPassword.trim()) return;
+    setIsChangingPassword(true);
+
+    try {
+      const { data: { session } } = await supabase.auth.getSession();
+      if (!session) {
+        alert("Session expired. Please log in again.");
+        return;
+      }
+
+      const response = await fetch(`/api/guards/${passwordGuard.id}/password`, {
+        method: "PATCH",
+        headers: {
+          "Content-Type": "application/json",
+          "Authorization": `Bearer ${session.access_token}`,
+        },
+        body: JSON.stringify({ password: newGuardPassword }),
+      });
+
+      const result = await response.json();
+
+      if (!response.ok) {
+        alert(`Error: ${result.error || "Failed to change password."}`);
+      } else {
+        setShowPasswordModal(false);
+        setNewGuardPassword("");
+        alert(`Password updated successfully for ${passwordGuard.name}.`);
+      }
+    } catch (error) {
+      console.error(error);
+      alert("Something went wrong changing the password.");
+    } finally {
+      setIsChangingPassword(false);
+    }
+  };
+
   if (!companyId && !loading) {
     return (
       <div className="min-h-screen p-6 md:p-10 flex items-center justify-center">
@@ -491,6 +543,15 @@ export default function ManageGuards() {
                                 <Button 
                                     variant="outline" 
                                     size="sm"
+                                    onClick={() => openPasswordModal(guard)}
+                                    className="h-8 text-amber-600 border-amber-200 hover:bg-amber-50 hover:text-amber-700"
+                                    title="Change Password"
+                                >
+                                    <KeyRound className="h-4 w-4" />
+                                </Button>
+                                <Button 
+                                    variant="outline" 
+                                    size="sm"
                                     onClick={() => handleDeleteGuard(guard.id, guard.full_name)}
                                     className="h-8 text-red-600 border-red-200 hover:bg-red-50 hover:text-red-700"
                                     title="Permanently Delete"
@@ -515,7 +576,6 @@ export default function ManageGuards() {
       {showModal && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
           <Card className="w-full max-w-md shadow-2xl relative border-0 rounded-xl overflow-hidden bg-white">
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-zinc-900"></div>
             <button 
               onClick={() => setShowModal(false)} 
               className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors"
@@ -551,15 +611,25 @@ export default function ManageGuards() {
                 </div>
                 <div>
                   <Label className="font-semibold text-zinc-700">Initial Password</Label>
-                  <Input 
-                    required 
-                    type="password" 
-                    placeholder="Min 6 characters"
-                    minLength={6}
-                    value={newGuard.password} 
-                    onChange={(e) => setNewGuard({...newGuard, password: e.target.value})} 
-                    className="h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-zinc-900 transition-colors"
-                  />
+                  <div className="relative">
+                    <Input 
+                      required 
+                      type={showCreatePassword ? "text" : "password"} 
+                      placeholder="Min 6 characters"
+                      minLength={6}
+                      value={newGuard.password} 
+                      onChange={(e) => setNewGuard({...newGuard, password: e.target.value})} 
+                      className="h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-zinc-900 transition-colors pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowCreatePassword(!showCreatePassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 transition-colors"
+                      aria-label={showCreatePassword ? "Hide password" : "Show password"}
+                    >
+                      {showCreatePassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
+                  </div>
                 </div>
                 
                 {/* Gate Assignment Dropdown */}
@@ -599,7 +669,6 @@ export default function ManageGuards() {
       {showEditGuardModal && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
           <Card className="w-full max-w-md shadow-2xl relative border-0 rounded-xl overflow-hidden bg-white">
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-blue-600"></div>
             <button 
               onClick={() => setShowEditGuardModal(false)} 
               className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors"
@@ -645,6 +714,61 @@ export default function ManageGuards() {
                       <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Saving...</>
                     ) : (
                       "Save Changes"
+                    )}
+                  </Button>
+                </div>
+              </form>
+            </CardContent>
+          </Card>
+        </div>
+      )}
+      {/* --- CHANGE PASSWORD MODAL --- */}
+      {showPasswordModal && (
+        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
+          <Card className="w-full max-w-md shadow-2xl relative border-0 rounded-xl overflow-hidden bg-white">
+            <button 
+              onClick={() => setShowPasswordModal(false)} 
+              className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors"
+            >
+              <X size={18} />
+            </button>
+            <CardHeader className="pt-8 pb-4">
+              <CardTitle className="text-xl font-bold text-zinc-900">Change Guard Password</CardTitle>
+              <CardDescription className="text-zinc-500">
+                Set a new login password for {passwordGuard.name}.
+              </CardDescription>
+            </CardHeader>
+            <CardContent>
+              <form onSubmit={handleChangePassword} className="space-y-4">
+                <div>
+                  <Label className="font-semibold text-zinc-700">New Password</Label>
+                  <div className="relative">
+                    <Input 
+                      required 
+                      type={showChangePassword ? "text" : "password"} 
+                      placeholder="Enter a strong password" 
+                      minLength={6}
+                      value={newGuardPassword} 
+                      onChange={(e) => setNewGuardPassword(e.target.value)} 
+                      className="h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-amber-500 transition-colors pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowChangePassword(!showChangePassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 transition-colors"
+                      aria-label={showChangePassword ? "Hide password" : "Show password"}
+                    >
+                      {showChangePassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
+                  </div>
+                  <p className="text-xs text-zinc-500 mt-1">Use at least 6 characters with a mix of letters, numbers & symbols.</p>
+                </div>
+                <div className="pt-4">
+                  <Button type="submit" className="w-full h-12 text-base font-bold bg-amber-500 hover:bg-amber-600 text-white shadow-sm transition-transform active:scale-[0.98]" disabled={isChangingPassword || !newGuardPassword.trim()}>
+                    {isChangingPassword ? (
+                      <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Updating...</>
+                    ) : (
+                      "Update Password"
                     )}
                   </Button>
                 </div>

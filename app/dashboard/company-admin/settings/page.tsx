@@ -6,36 +6,118 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { KeyRound, Mail, User, Loader2, CheckCircle2, AlertCircle, ShieldCheck } from "lucide-react";
+import { KeyRound, Mail, User, Loader2, CheckCircle2, AlertCircle, ShieldCheck, Trash2, Eye, EyeOff, Image as ImageIcon } from "lucide-react";
 
 export default function SettingsPage() {
   const [userEmail, setUserEmail] = useState("");
   const [userName, setUserName] = useState("");
-  
+  const [companyId, setCompanyId] = useState<string | null>(null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(null);
+  const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [sessionToken, setSessionToken] = useState<string>("");
+
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loadingPass, setLoadingPass] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error", text: string } | null>(null);
 
   useEffect(() => {
     const fetchProfile = async () => {
-      const { data: authData } = await supabase.auth.getUser();
-      if (authData?.user) {
-        setUserEmail(authData.user.email || "");
-        
+      const { data: { session } } = await supabase.auth.getSession();
+      if (session?.access_token) {
+        setSessionToken(session.access_token);
+      }
+      if (session?.user) {
+        setUserEmail(session.user.email || "");
+
         const { data: profile } = await supabase
           .from("profiles")
-          .select("full_name")
-          .eq("id", authData.user.id)
+          .select("full_name, company_id")
+          .eq("id", session.user.id)
           .single();
-          
+
         if (profile) {
           setUserName(profile.full_name || "");
+          if (profile.company_id) {
+            setCompanyId(profile.company_id);
+            const { data: company } = await supabase
+              .from("companies")
+              .select("logo_url")
+              .eq("id", profile.company_id)
+              .single();
+            if (company) setLogoUrl(company.logo_url || null);
+          }
         }
       }
     };
     fetchProfile();
   }, []);
+
+  const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
+    const file = e.target.files?.[0];
+    if (!file || !companyId) return;
+
+    setUploadingLogo(true);
+    setMessage(null);
+    try {
+      const formData = new FormData();
+      formData.append("file", file);
+      formData.append("companyId", companyId);
+
+      const uploadRes = await fetch("/api/upload", { method: "POST", body: formData });
+      const uploadJson = await uploadRes.json();
+      if (!uploadRes.ok) throw new Error(uploadJson.error || "Upload failed.");
+
+      const uploadedUrl = uploadJson.url || uploadJson.data?.url;
+      if (!uploadedUrl) throw new Error("Upload did not return a URL.");
+
+      const brandRes = await fetch("/api/companies/branding", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionToken}`,
+        },
+        body: JSON.stringify({ companyId, logoUrl: uploadedUrl }),
+      });
+      const brandJson = await brandRes.json();
+      if (!brandRes.ok) throw new Error(brandJson.error || "Failed to save logo.");
+
+      setLogoUrl(uploadedUrl);
+      setMessage({ type: "success", text: "Company logo updated successfully." });
+    } catch (err) {
+      const text = err instanceof Error ? err.message : "Failed to upload logo.";
+      setMessage({ type: "error", text });
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
+
+  const handleRemoveLogo = async () => {
+    if (!companyId) return;
+    setUploadingLogo(true);
+    setMessage(null);
+    try {
+      const res = await fetch("/api/companies/branding", {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${sessionToken}`,
+        },
+        body: JSON.stringify({ companyId, logoUrl: null }),
+      });
+      const json = await res.json();
+      if (!res.ok) throw new Error(json.error || "Failed to remove logo.");
+      setLogoUrl(null);
+      setMessage({ type: "success", text: "Company logo removed." });
+    } catch (err) {
+      const text = err instanceof Error ? err.message : "Failed to remove logo.";
+      setMessage({ type: "error", text });
+    } finally {
+      setUploadingLogo(false);
+    }
+  };
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -49,7 +131,7 @@ export default function SettingsPage() {
       setMessage({ type: "error", text: error.message });
     } else {
       setMessage({ type: "success", text: "Password updated successfully!" });
-      setNewPassword(""); 
+      setNewPassword("");
       setConfirmPassword("");
     }
     setLoadingPass(false);
@@ -98,8 +180,18 @@ export default function SettingsPage() {
               <CardContent className="px-6 pb-6 pt-0 relative">
                 
                 {/* Floating Avatar */}
-                <div className="h-20 w-20 rounded-full bg-white border-4 border-white shadow-md flex items-center justify-center text-2xl font-bold text-zinc-900 -mt-10 relative z-10 mx-auto md:mx-0">
-                  {userName ? getInitials(userName) : <User className="w-8 h-8 text-zinc-400" />}
+                <div className="h-20 w-20 rounded-full bg-white border-4 border-white shadow-md flex items-center justify-center -mt-10 relative z-10 mx-auto md:mx-0 overflow-hidden">
+                  {logoUrl ? (
+                    <img
+                      src={logoUrl}
+                      alt={`${userName || 'Company'} Logo`}
+                      className="w-full h-full object-cover"
+                    />
+                  ) : (
+                    <div className="w-full h-full bg-zinc-900 flex items-center justify-center text-white font-bold text-xs">
+                      {userName ? getInitials(userName) : "VMS"}
+                    </div>
+                  )}
                 </div>
 
                 <div className="mt-4 text-center md:text-left">
@@ -129,6 +221,59 @@ export default function SettingsPage() {
                       <p className="font-semibold text-zinc-900 truncate">{userEmail || "—"}</p>
                     </div>
                   </div>
+
+                  {/* Company Logo Section */}
+                  <div className="p-4 rounded-xl bg-zinc-50 border border-zinc-100 flex flex-col gap-4 transition-colors hover:bg-zinc-100/80">
+                    <div className="overflow-hidden">
+                      <p className="text-xs font-bold text-zinc-400 uppercase tracking-wider mb-2">Company Logo</p>
+                    </div>
+                    <div className="flex items-center gap-3">
+                      {logoUrl ? (
+                        <img
+                          src={logoUrl}
+                          alt="Company Logo"
+                          className="w-16 h-16 rounded-lg object-cover border border-zinc-200 bg-white shadow-sm"
+                        />
+                      ) : (
+                        <div className="w-16 h-16 rounded-lg bg-zinc-100 flex items-center justify-center border border-zinc-200 text-zinc-400 shrink-0">
+                          <ImageIcon className="w-8 h-8" />
+                        </div>
+                      )}
+                      <div className="flex-1">
+                        <label className="block cursor-pointer">
+                          <Input
+                            type="file"
+                            accept="image/*"
+                            disabled={uploadingLogo || !companyId}
+                            onChange={handleLogoUpload}
+                            className="block w-full text-sm text-zinc-500 file:mr-4 file:py-2 file:px-4 file:rounded-md file:border-0 file:text-zinc-600 file:bg-zinc-100 file:hover:bg-zinc-200 disabled:file:cursor-not-allowed disabled:file:opacity-50"
+                          />
+                        </label>
+                        {uploadingLogo && (
+                          <p className="text-xs text-zinc-500 mt-1">Uploading...</p>
+                        )}
+                      </div>
+                    </div>
+                    {logoUrl && (
+                      <Button
+                        variant="destructive"
+                        size="sm"
+                        onClick={handleRemoveLogo}
+                        disabled={uploadingLogo}
+                        className="w-auto"
+                      >
+                        {uploadingLogo ? (
+                        <>
+                          <Loader2 className="w-4 h-4 mr-2 animate-spin" /> Removing...
+                        </>
+                      ) : (
+                        <>
+                          <Trash2 className="w-4 h-4 mr-1.5" /> Remove Logo
+                        </>
+                      )}
+                      </Button>
+                    )}
+                  </div>
                 </div>
 
               </CardContent>
@@ -149,24 +294,40 @@ export default function SettingsPage() {
                   <div className="space-y-2">
                     <Label className="font-semibold text-zinc-700">New Password</Label>
                     <Input 
-                      type="password" 
+                      type={showNewPassword ? "text" : "password"} 
                       required 
                       value={newPassword} 
                       onChange={(e) => setNewPassword(e.target.value)} 
-                      className="h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-zinc-900 transition-colors" 
+                      className="h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-zinc-900 transition-colors pr-10" 
                       placeholder="Enter at least 6 characters"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowNewPassword(!showNewPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 transition-colors"
+                      aria-label={showNewPassword ? "Hide password" : "Show password"}
+                    >
+                      {showNewPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
                   </div>
                   <div className="space-y-2">
                     <Label className="font-semibold text-zinc-700">Confirm New Password</Label>
                     <Input 
-                      type="password" 
+                      type={showConfirmPassword ? "text" : "password"} 
                       required 
                       value={confirmPassword} 
                       onChange={(e) => setConfirmPassword(e.target.value)} 
-                      className="h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-zinc-900 transition-colors" 
+                      className="h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-zinc-900 transition-colors pr-10" 
                       placeholder="Type password again"
                     />
+                    <button
+                      type="button"
+                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 transition-colors"
+                      aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                    >
+                      {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
                   </div>
                   <div className="pt-4">
                     <Button 

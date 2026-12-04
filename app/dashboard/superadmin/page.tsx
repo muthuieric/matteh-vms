@@ -23,6 +23,7 @@ import {
 type TopCompany = {
   id: string;
   name: string;
+  logo_url: string | null;
   visitors: number;
 };
 
@@ -48,64 +49,76 @@ export default function SuperadminOverview() {
       startOfToday.setHours(0, 0, 0, 0);
 
       try {
-        // 1. Company Stats (Total & Active)
-        const { data: companiesData } = await supabase
-          .from("companies")
-          .select("id, name, is_locked, subscription_ends_at");
-          
-        const totalCompanies = companiesData?.length || 0;
-        const activeCompanies = (companiesData || []).filter(c => {
+        // Parallel fetch all independent queries
+        const [
+          companiesRes,
+          txRes,
+          visitorCountRes,
+          todayVisitorRes,
+          pendingCountRes,
+          insideCountRes,
+          guardCountRes,
+          visitorIdsRes,
+        ] = await Promise.all([
+          supabase.from("companies").select("id, name, logo_url, is_locked, subscription_ends_at"),
+          supabase.from("transactions").select("amount").ilike("status", "%completed%"),
+          supabase.from("visitors").select("*", { count: "exact", head: true }),
+          supabase.from("visitors").select("*", { count: "exact", head: true }).gte("created_at", startOfToday.toISOString()),
+          supabase.from("visitors").select("*", { count: "exact", head: true }).eq("status", "pending"),
+          supabase.from("visitors").select("*", { count: "exact", head: true }).eq("status", "checked_in"),
+          supabase.from("profiles").select("*", { count: "exact", head: true }).eq("role", "guard"),
+          supabase.from("visitors").select("company_id"),
+        ]);
+
+        const companiesData = companiesRes.data || [];
+        const totalCompanies = companiesData.length;
+        const activeCompanies = companiesData.filter(c => {
           const isExpired = c.subscription_ends_at ? new Date(c.subscription_ends_at) < new Date() : true;
           return !c.is_locked && !isExpired;
         }).length;
 
-        // 2. Revenue Stats
-        const { data: txData } = await supabase
-          .from("transactions")
-          .select("amount")
-          .ilike("status", "%completed%");
-          
-        const totalRevenue = (txData || []).reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
+        // Revenue Stats
+        const txData = txRes.data || [];
+        const totalRevenue = txData.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
 
-        // 3. Visitor Stats
-        const { count: visitorCount } = await supabase.from("visitors").select("*", { count: "exact", head: true });
-        const { count: todayVisitorCount } = await supabase.from("visitors").select("*", { count: "exact", head: true }).gte("created_at", startOfToday.toISOString());
-        const { count: pendingCount } = await supabase.from("visitors").select("*", { count: "exact", head: true }).eq("status", "pending");
-        const { count: insideCount } = await supabase.from("visitors").select("*", { count: "exact", head: true }).eq("status", "checked_in");
+        // Visitor Stats
+        const visitorCount = visitorCountRes.count || 0;
+        const todayVisitorCount = todayVisitorRes.count || 0;
+        const pendingCount = pendingCountRes.count || 0;
+        const insideCount = insideCountRes.count || 0;
 
-        // 4. Guard Stats
-        const { count: guardCount } = await supabase.from("profiles").select("*", { count: "exact", head: true }).eq("role", "guard");
+        // Guard Stats
+        const guardCount = guardCountRes.count || 0;
 
-        // 5. Calculate Top Companies Leaderboard (The Competition)
-        const { data: visitorIds } = await supabase.from("visitors").select("company_id");
-        
+        // Top Companies Leaderboard
         const companyCounts: Record<string, number> = {};
-        (visitorIds || []).forEach(v => {
+        (visitorIdsRes.data || []).forEach(v => {
           if (v.company_id) {
             companyCounts[v.company_id] = (companyCounts[v.company_id] || 0) + 1;
           }
         });
 
-        const leaderboard = (companiesData || [])
+        const leaderboard = companiesData
           .map(c => ({
             id: c.id,
             name: c.name,
+            logo_url: c.logo_url || null,
             visitors: companyCounts[c.id] || 0
           }))
           .sort((a, b) => b.visitors - a.visitors)
-          .slice(0, 6); // Top 6 for the grid
+          .slice(0, 6);
 
         setStats({
           totalCompanies,
           activeCompanies,
           totalRevenue,
-          totalVisitors: visitorCount || 0,
-          todayVisitors: todayVisitorCount || 0,
-          totalGuards: guardCount || 0,
-          pendingVisitors: pendingCount || 0,
-          insideVisitors: insideCount || 0
+          totalVisitors: visitorCount,
+          todayVisitors: todayVisitorCount,
+          totalGuards: guardCount,
+          pendingVisitors: pendingCount,
+          insideVisitors: insideCount
         });
-        
+
         setTopCompanies(leaderboard);
 
       } catch (error) {
@@ -230,14 +243,25 @@ export default function SuperadminOverview() {
                           style={{ width: `${percentage}%` }} 
                         />
                         
-                        <div className="relative z-10 flex justify-between items-center">
-                          <div className="flex items-center gap-3">
-                            {index === 0 ? (
-                              <Crown className="text-amber-500 w-5 h-5 drop-shadow-sm animate-bounce" />
-                            ) : (
-                              <div className="w-5 text-center font-bold text-zinc-300 text-sm">{index + 1}</div>
-                            )}
-                            <span className="font-bold text-zinc-900 text-sm truncate max-w-[120px]">{company.name}</span>
+                  <div className="relative z-10 flex justify-between items-center">
+                      <div className="flex items-center gap-3">
+                        {company.logo_url ? (
+                          <img
+                            src={company.logo_url}
+                            alt={`${company.name} logo`}
+                            className="w-6 h-6 rounded-lg object-cover border border-zinc-200 bg-white shrink-0"
+                          />
+                        ) : (
+                          <div className="w-6 h-6 bg-zinc-900 rounded-lg flex items-center justify-center text-white font-bold text-xs shrink-0">
+                            {company.name?.[0] || "V"}
+                          </div>
+                        )}
+                        {index === 0 ? (
+                          <Crown className="text-amber-500 w-5 h-5 drop-shadow-sm animate-bounce" />
+                        ) : (
+                          <div className="w-5 text-center font-bold text-zinc-300 text-sm">{index + 1}</div>
+                        )}
+                        <span className="font-bold text-zinc-900 text-sm truncate max-w-[120px]">{company.name}</span>
                           </div>
                           <div className="text-right">
                              <div className="font-black text-blue-600 text-lg leading-none">{company.visitors.toLocaleString()}</div>

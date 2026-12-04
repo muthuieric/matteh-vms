@@ -6,7 +6,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { KeyRound, Mail, User, Loader2, CheckCircle2, AlertCircle, Settings } from "lucide-react";
+import { KeyRound, Mail, User, Loader2, CheckCircle2, AlertCircle, Settings, Eye, EyeOff } from "lucide-react";
 
 export default function SuperadminSettingsPage() {
   const [userEmail, setUserEmail] = useState("");
@@ -15,6 +15,8 @@ export default function SuperadminSettingsPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loading, setLoading] = useState(false);
+  const [showNewPassword, setShowNewPassword] = useState(false);
+  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error", text: string } | null>(null);
 
   useEffect(() => {
@@ -113,7 +115,7 @@ export default function SuperadminSettingsPage() {
         </Card>
 
         {/* Change Password Card */}
-        <Card className="md:col-span-2 shadow-sm border-0 border-t-4 border-t-amber-500 bg-white/90 backdrop-blur-sm h-fit">
+        <Card className="md:col-span-2 shadow-sm border bg-white h-fit">
           <CardHeader className="pb-6 border-b border-zinc-100 mb-4">
             <CardTitle className="flex items-center text-xl font-bold">
               <KeyRound className="mr-2 h-6 w-6 text-zinc-400" /> Security
@@ -125,28 +127,48 @@ export default function SuperadminSettingsPage() {
               
               <div className="space-y-2">
                 <Label htmlFor="newPassword" className="font-semibold text-zinc-700">New Password</Label>
-                <Input
-                  id="newPassword"
-                  type="password"
-                  required
-                  value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
-                  className="h-12 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-amber-500 transition-colors"
-                  placeholder="Enter at least 6 characters"
-                />
+                <div className="relative">
+                  <Input
+                    id="newPassword"
+                    type={showNewPassword ? "text" : "password"}
+                    required
+                    value={newPassword}
+                    onChange={(e) => setNewPassword(e.target.value)}
+                    className="h-12 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-amber-500 transition-colors pr-10"
+                    placeholder="Enter at least 6 characters"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowNewPassword(!showNewPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 transition-colors"
+                    aria-label={showNewPassword ? "Hide password" : "Show password"}
+                  >
+                    {showNewPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  </button>
+                </div>
               </div>
 
               <div className="space-y-2">
                 <Label htmlFor="confirmPassword" className="font-semibold text-zinc-700">Confirm New Password</Label>
-                <Input
-                  id="confirmPassword"
-                  type="password"
-                  required
-                  value={confirmPassword}
-                  onChange={(e) => setConfirmPassword(e.target.value)}
-                  className="h-12 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-amber-500 transition-colors"
-                  placeholder="Type password again"
-                />
+                <div className="relative">
+                  <Input
+                    id="confirmPassword"
+                    type={showConfirmPassword ? "text" : "password"}
+                    required
+                    value={confirmPassword}
+                    onChange={(e) => setConfirmPassword(e.target.value)}
+                    className="h-12 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-amber-500 transition-colors pr-10"
+                    placeholder="Type password again"
+                  />
+                  <button
+                    type="button"
+                    onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 transition-colors"
+                    aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                  >
+                    {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  </button>
+                </div>
               </div>
 
               <div className="pt-2">

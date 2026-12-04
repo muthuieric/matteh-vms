@@ -5,16 +5,40 @@ import { supabase } from "@/lib/supabase";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
-import { Loader2, Receipt, AlertCircle, Building2, Search, CalendarDays } from "lucide-react";
+import { Loader2, Receipt, AlertCircle, Building2, Search, CalendarDays, Smartphone } from "lucide-react";
 
 type Transaction = {
   id: string;
   created_at: string;
   amount: number;
   tracking_id: string;
+  provider: string | null;
+  provider_reference: string | null;
+  external_reference: string | null;
   status: string;
-  companies: { name: string } | null; // Supabase relation join
+  companies: { name: string; subscription_status: string | null } | null; // Supabase relation join
 };
+
+const getPlanLabel = (status: string | null | undefined) => {
+  switch (status) {
+    case "basic": return "Basic Plan";
+    case "paid": return "Paid Plan";
+    case "trial": return "Free Trial";
+    default: return "Unpaid";
+  }
+};
+
+const getPlanColor = (status: string | null | undefined) => {
+  switch (status) {
+    case "basic": return "text-blue-700 bg-blue-50 border-blue-200";
+    case "paid": return "text-green-700 bg-green-50 border-green-200";
+    case "trial": return "text-amber-700 bg-amber-50 border-amber-200";
+    default: return "text-red-700 bg-red-50 border-red-200";
+  }
+};
+
+const getPayHeroReference = (tx: Transaction) =>
+  tx.provider_reference || tx.external_reference || tx.tracking_id || "—";
 
 export default function SuperadminTransactionsPage() {
   const [transactions, setTransactions] = useState<Transaction[]>([]);
@@ -58,7 +82,7 @@ export default function SuperadminTransactionsPage() {
       // Fetch all transactions and JOIN the company name automatically.
       const { data: txData, error: txError } = await supabase
         .from("transactions")
-        .select("id, created_at, amount, tracking_id, status, companies(name)")
+        .select("id, created_at, amount, tracking_id, provider, provider_reference, external_reference, status, companies(name, subscription_status)")
         .order("created_at", { ascending: false });
 
       if (txError) throw txError;
@@ -69,6 +93,9 @@ export default function SuperadminTransactionsPage() {
         created_at: tx.created_at,
         amount: tx.amount,
         tracking_id: tx.tracking_id,
+        provider: tx.provider ?? null,
+        provider_reference: tx.provider_reference ?? null,
+        external_reference: tx.external_reference ?? null,
         status: tx.status,
         // Safely extract the object if Supabase returns an array
         companies: Array.isArray(tx.companies) ? tx.companies[0] : tx.companies,
@@ -89,7 +116,9 @@ export default function SuperadminTransactionsPage() {
     const query = searchTerm.toLowerCase();
     const matchesSearch = 
       (tx.companies?.name || "").toLowerCase().includes(query) ||
-      tx.tracking_id.toLowerCase().includes(query);
+      tx.tracking_id.toLowerCase().includes(query) ||
+      (tx.provider_reference || "").toLowerCase().includes(query) ||
+      (tx.external_reference || "").toLowerCase().includes(query);
 
     // 2. Date Range Filter
     let matchesDate = true;
@@ -136,7 +165,7 @@ export default function SuperadminTransactionsPage() {
         <CardHeader className="pb-4 space-y-5 border-b border-zinc-200/60 mb-2">
           <div>
             <CardTitle>Global Transaction History</CardTitle>
-            <CardDescription>Real-time PesaPal payment receipts.</CardDescription>
+            <CardDescription>Real-time PayHero M-Pesa payment receipts.</CardDescription>
           </div>
 
           {/* SEARCH AND FILTERS */}
@@ -205,8 +234,9 @@ export default function SuperadminTransactionsPage() {
                     <TableRow>
                       <TableHead className="pl-6 py-4 text-zinc-600 whitespace-nowrap">Date & Time</TableHead>
                       <TableHead className="text-zinc-600 whitespace-nowrap">Company</TableHead>
+                      <TableHead className="text-zinc-600 whitespace-nowrap">Plan</TableHead>
                       <TableHead className="text-zinc-600 whitespace-nowrap">Amount (KES)</TableHead>
-                      <TableHead className="text-zinc-600 whitespace-nowrap">Tracking ID</TableHead>
+                      <TableHead className="text-zinc-600 whitespace-nowrap">PayHero Reference</TableHead>
                       <TableHead className="pr-6 text-zinc-600 whitespace-nowrap">Status</TableHead>
                     </TableRow>
                   </TableHeader>
@@ -225,11 +255,19 @@ export default function SuperadminTransactionsPage() {
                             <span className="truncate max-w-[200px] block">{tx.companies?.name || "Unknown Company"}</span>
                           </div>
                         </TableCell>
+                        <TableCell className="whitespace-nowrap">
+                          <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${getPlanColor(tx.companies?.subscription_status)}`}>
+                            {getPlanLabel(tx.companies?.subscription_status)}
+                          </span>
+                        </TableCell>
                         <TableCell className="font-bold text-emerald-600 text-base whitespace-nowrap">
                           {tx.amount.toLocaleString()}
                         </TableCell>
                         <TableCell className="text-xs text-zinc-500 font-mono tracking-tight whitespace-nowrap">
-                          {tx.tracking_id}
+                          <div className="flex items-center gap-1.5">
+                            <Smartphone className="w-3.5 h-3.5 text-zinc-400 shrink-0" />
+                            {getPayHeroReference(tx)}
+                          </div>
                         </TableCell>
                         <TableCell className="pr-6 whitespace-nowrap">
                           <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${
@@ -262,6 +300,9 @@ export default function SuperadminTransactionsPage() {
                     </div>
 
                     <div className="flex justify-between items-center text-sm">
+                      <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${getPlanColor(tx.companies?.subscription_status)}`}>
+                        {getPlanLabel(tx.companies?.subscription_status)}
+                      </span>
                       <div className="flex items-center text-zinc-500 gap-1.5">
                         <CalendarDays className="w-3.5 h-3.5" />
                         {new Date(tx.created_at).toLocaleDateString('en-GB', { 
@@ -280,8 +321,8 @@ export default function SuperadminTransactionsPage() {
                     </div>
 
                     <div className="flex items-center justify-between bg-zinc-50 p-2 rounded-md border border-zinc-100">
-                      <span className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider">Ref ID</span>
-                      <span className="text-xs text-zinc-600 font-mono tracking-tight">{tx.tracking_id}</span>
+                      <span className="text-[10px] uppercase font-bold text-zinc-400 tracking-wider">PayHero Ref</span>
+                      <span className="text-xs text-zinc-600 font-mono tracking-tight">{getPayHeroReference(tx)}</span>
                     </div>
 
                   </div>

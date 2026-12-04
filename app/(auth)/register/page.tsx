@@ -2,14 +2,19 @@
 
 import { useState } from "react";
 import Link from "next/link";
-import { Loader2, Building2, User, Mail, Lock, ArrowRight, ShieldCheck, Phone, MapPin } from "lucide-react";
+import { Loader2, Building2, User, Mail, Lock, ArrowRight, ShieldCheck, Phone, MapPin, CheckCircle2, AlertCircle, Image, Eye, EyeOff, X, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { useToast } from "@/components/ui/toast";
 
 export default function RegisterPage() {
+  const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [errors, setErrors] = useState<Record<string, string>>({});
+  const [registerShowPassword, setRegisterShowPassword] = useState(false);
+  const [registerConfirmShowPassword, setRegisterConfirmShowPassword] = useState(false);
   
   const [formData, setFormData] = useState({
     companyName: "",
@@ -19,43 +24,136 @@ export default function RegisterPage() {
     phone: "",
     password: "",
     confirmPassword: "",
+    logoUrl: "",
   });
+  const [logoFile, setLogoFile] = useState<File | null>(null);
+  const [logoPreview, setLogoPreview] = useState<string | null>(null);
+
+  const validateField = (name: string, value: string): string | null => {
+    switch (name) {
+      case "companyName":
+        if (!value.trim()) return "Company name is required";
+        if (value.trim().length < 2) return "Company name must be at least 2 characters";
+        break;
+      case "address":
+        if (!value.trim()) return "Address is required";
+        break;
+      case "fullName":
+        if (!value.trim()) return "Full name is required";
+        if (value.trim().length < 2) return "Name must be at least 2 characters";
+        break;
+      case "email":
+        if (!value.trim()) return "Email is required";
+        if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(value)) return "Enter a valid email address";
+        break;
+      case "phone":
+        if (!value.trim()) return "Phone number is required";
+        const cleaned = value.replace(/\D/g, '');
+        if (!/^254[17]\d{8}$/.test(cleaned) && !/^0[17]\d{8}$/.test(cleaned)) {
+          return "Enter a valid Kenyan phone number (e.g., 0712345678)";
+        }
+        break;
+      case "password":
+        if (!value) return "Password is required";
+        if (value.length < 8) return "Password must be at least 8 characters";
+        if (!/[A-Z]/.test(value)) return "Password must contain at least one uppercase letter";
+        if (!/[a-z]/.test(value)) return "Password must contain at least one lowercase letter";
+        if (!/\d/.test(value)) return "Password must contain at least one number";
+        if (!/[@$!%*?&]/.test(value)) return "Password must contain at least one special character (@$!%*?&)";
+        break;
+      case "confirmPassword":
+        if (!value) return "Please confirm your password";
+        if (value !== formData.password) return "Passwords do not match";
+        break;
+    }
+    return null;
+  };
+
+  const handleChange = (e: React.ChangeEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
+    setFormData(prev => ({ ...prev, [name]: value }));
+    
+    // Real-time validation
+    const error = validateField(name, value);
+    setErrors(prev => ({ ...prev, [name]: error || "" }));
+  };
+
+  const handleBlur = (e: React.FocusEvent<HTMLInputElement>) => {
+    const { name, value } = e.target;
+    const error = validateField(name, value);
+    setErrors(prev => ({ ...prev, [name]: error || "" }));
+  };
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
 
-    // 1. Check if passwords match
-    if (formData.password !== formData.confirmPassword) {
-      alert("Passwords do not match. Please try again.");
-      return;
-    }
+    // Validate all fields
+    const newErrors: Record<string, string> = {};
+    let hasErrors = false;
+    
+    (Object.keys(formData) as Array<keyof typeof formData>).forEach(key => {
+      const error = validateField(key, formData[key]);
+      if (error) {
+        newErrors[key] = error;
+        hasErrors = true;
+      }
+    });
 
-    // 2. ENHANCED SECURITY: Check password strength
-    const passwordRegex = /^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)(?=.*[@$!%*?&])[A-Za-z\d@$!%*?&]{8,}$/;
-    if (!passwordRegex.test(formData.password)) {
-      alert("Weak Password: It must be at least 8 characters long and include an uppercase letter, a lowercase letter, a number, and a special character.");
-      return;
-    }
+    setErrors(newErrors);
+    if (hasErrors) return;
 
     setLoading(true);
 
     try {
+      let logoUrl = formData.logoUrl;
+
+      // Upload logo file first if one was selected
+      if (logoFile) {
+        const uploadFormData = new FormData();
+        uploadFormData.append("file", logoFile);
+        uploadFormData.append("companyId", ""); // empty for registration (pre-auth)
+
+        const uploadRes = await fetch("/api/upload", {
+          method: "POST",
+          body: uploadFormData,
+        });
+
+        const uploadData = await uploadRes.json();
+        if (!uploadRes.ok || !uploadData.url) {
+          throw new Error(uploadData.error || "Logo upload failed");
+        }
+        logoUrl = uploadData.url;
+      }
+
       const response = await fetch("/api/register", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify(formData),
+        body: JSON.stringify({ ...formData, logoUrl }),
       });
 
       const data = await response.json();
 
       if (data.error) {
-        alert(`Registration failed: ${data.error}`);
+        toast({
+          type: "error",
+          title: "Registration failed",
+          description: data.error,
+        });
       } else {
         setSuccess(true);
+        toast({
+          type: "success",
+          title: "Application submitted",
+          description: "Your account is under review. You'll receive an email once approved.",
+        });
       }
     } catch (error) {
       console.error(error);
-      alert("A network error occurred. Please try again.");
+      toast({
+        type: "error",
+        title: "Upload failed",
+        description: error instanceof Error ? error.message : "A network error occurred. Please try again.",
+      });
     } finally {
       setLoading(false);
     }
@@ -97,19 +195,28 @@ export default function RegisterPage() {
             <p className="text-zinc-500 mt-2 text-sm">Create an admin account to start your 1-month free trial.</p>
           </div>
 
-          <form onSubmit={handleSubmit} className="space-y-4 mt-8">
+          <form onSubmit={handleSubmit} className="space-y-5 mt-8">
             <div className="space-y-1.5">
               <Label className="text-zinc-700 font-semibold">Company / Building Name</Label>
               <div className="relative">
                 <Building2 className="absolute left-3 top-3 h-5 w-5 text-zinc-400" />
                 <Input 
+                  name="companyName"
                   required 
                   placeholder="e.g. Skyline Towers" 
                   className="pl-10 h-11 bg-zinc-50 border-zinc-200 focus:bg-white focus:ring-2 focus:ring-zinc-900"
                   value={formData.companyName}
-                  onChange={(e) => setFormData({...formData, companyName: e.target.value})}
+                  onChange={handleChange}
+                  onBlur={handleBlur}
+                  aria-invalid={!!errors.companyName}
+                  aria-describedby={errors.companyName ? "companyName-error" : undefined}
                 />
               </div>
+              {errors.companyName && (
+                <p id="companyName-error" className="text-red-500 text-sm flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5" /> {errors.companyName}
+                </p>
+              )}
             </div>
 
             <div className="space-y-1.5">
@@ -117,13 +224,85 @@ export default function RegisterPage() {
               <div className="relative">
                 <MapPin className="absolute left-3 top-3 h-5 w-5 text-zinc-400" />
                 <Input 
+                  name="address"
                   required 
                   placeholder="e.g. Westlands, Nairobi" 
                   className="pl-10 h-11 bg-zinc-50 border-zinc-200 focus:bg-white focus:ring-2 focus:ring-zinc-900"
                   value={formData.address}
-                  onChange={(e) => setFormData({...formData, address: e.target.value})}
+                  onChange={handleChange}
+                  onBlur={handleBlur}
+                  aria-invalid={!!errors.address}
+                  aria-describedby={errors.address ? "address-error" : undefined}
                 />
               </div>
+              {errors.address && (
+                <p id="address-error" className="text-red-500 text-sm flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5" /> {errors.address}
+                </p>
+              )}
+            </div>
+
+            <div className="space-y-1.5 pt-2">
+              <Label className="text-zinc-700 font-semibold">Company Logo (Optional)</Label>
+              <div className="relative flex flex-col items-center">
+                {logoPreview ? (
+                  <div className="relative group">
+                    <img
+                      src={logoPreview}
+                      alt="Company Logo Preview"
+                      className="w-32 h-32 rounded-xl object-cover border-2 border-zinc-200 bg-white shadow-sm"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setLogoFile(null);
+                        setLogoPreview(null);
+                        setFormData(prev => ({ ...prev, logoUrl: "" }));
+                      }}
+                      className="absolute -top-2 -right-2 bg-red-500 text-white rounded-full p-1 hover:bg-red-600 transition-colors"
+                      aria-label="Remove logo"
+                    >
+                      <X className="w-3 h-3" />
+                    </button>
+                  </div>
+                ) : (
+                  <div className="w-32 h-32 rounded-xl border-2 border-dashed border-zinc-300 bg-zinc-50 flex items-center justify-center hover:border-zinc-400 hover:bg-zinc-100 transition-colors cursor-pointer group relative overflow-hidden">
+                    <input
+                      type="file"
+                      accept="image/jpeg,image/png,image/webp"
+                      className="absolute inset-0 w-full h-full opacity-0 cursor-pointer"
+                      onChange={(e) => {
+                        const file = e.target.files?.[0];
+                        if (!file) return;
+                        if (file.size > 5 * 1024 * 1024) {
+                          toast({
+                            type: "error",
+                            title: "File too large",
+                            description: "Maximum size is 5MB.",
+                          });
+                          return;
+                        }
+                        if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+                          toast({
+                            type: "error",
+                            title: "Invalid file type",
+                            description: "Only JPG, PNG, and WebP are allowed.",
+                          });
+                          return;
+                        }
+                        setLogoFile(file);
+                        setLogoPreview(URL.createObjectURL(file));
+                      }}
+                    />
+                    <div className="flex flex-col items-center gap-2 opacity-60 group-hover:opacity-100 transition-opacity">
+                      <Upload className="w-8 h-8 text-zinc-400 group-hover:text-zinc-600" />
+                      <p className="text-xs text-zinc-500 font-medium">Upload company logo</p>
+                      <p className="text-[10px] text-zinc-400">JPG, PNG, WebP • Max 5MB</p>
+                    </div>
+                  </div>
+                )}
+              </div>
+              <p className="text-xs text-zinc-500 text-center">Add a logo now or upload later in Settings</p>
             </div>
 
             <div className="space-y-1.5 pt-2">
@@ -131,13 +310,22 @@ export default function RegisterPage() {
               <div className="relative">
                 <User className="absolute left-3 top-3 h-5 w-5 text-zinc-400" />
                 <Input 
+                  name="fullName"
                   required 
                   placeholder="John Doe" 
                   className="pl-10 h-11 bg-zinc-50 border-zinc-200 focus:bg-white focus:ring-2 focus:ring-zinc-900"
                   value={formData.fullName}
-                  onChange={(e) => setFormData({...formData, fullName: e.target.value})}
+                  onChange={handleChange}
+                  onBlur={handleBlur}
+                  aria-invalid={!!errors.fullName}
+                  aria-describedby={errors.fullName ? "fullName-error" : undefined}
                 />
               </div>
+              {errors.fullName && (
+                <p id="fullName-error" className="text-red-500 text-sm flex items-center gap-1">
+                  <AlertCircle className="w-3.5 h-3.5" /> {errors.fullName}
+                </p>
+              )}
             </div>
 
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
@@ -146,14 +334,23 @@ export default function RegisterPage() {
                 <div className="relative">
                   <Mail className="absolute left-3 top-3 h-5 w-5 text-zinc-400" />
                   <Input 
+                    name="email"
                     required 
                     type="email" 
                     placeholder="admin@building.com" 
                     className="pl-10 h-11 bg-zinc-50 border-zinc-200 focus:bg-white focus:ring-2 focus:ring-zinc-900"
                     value={formData.email}
-                    onChange={(e) => setFormData({...formData, email: e.target.value})}
+                    onChange={handleChange}
+                    onBlur={handleBlur}
+                    aria-invalid={!!errors.email}
+                    aria-describedby={errors.email ? "email-error" : undefined}
                   />
                 </div>
+                {errors.email && (
+                  <p id="email-error" className="text-red-500 text-sm flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5" /> {errors.email}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -161,14 +358,23 @@ export default function RegisterPage() {
                 <div className="relative">
                   <Phone className="absolute left-3 top-3 h-5 w-5 text-zinc-400" />
                   <Input 
+                    name="phone"
                     required 
                     type="tel" 
-                    placeholder="+254 7..." 
+                    placeholder="0712 345 678" 
                     className="pl-10 h-11 bg-zinc-50 border-zinc-200 focus:bg-white focus:ring-2 focus:ring-zinc-900"
                     value={formData.phone}
-                    onChange={(e) => setFormData({...formData, phone: e.target.value})}
+                    onChange={handleChange}
+                    onBlur={handleBlur}
+                    aria-invalid={!!errors.phone}
+                    aria-describedby={errors.phone ? "phone-error" : undefined}
                   />
                 </div>
+                {errors.phone && (
+                  <p id="phone-error" className="text-red-500 text-sm flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5" /> {errors.phone}
+                  </p>
+                )}
               </div>
             </div>
 
@@ -178,15 +384,32 @@ export default function RegisterPage() {
                 <div className="relative">
                   <Lock className="absolute left-3 top-3 h-5 w-5 text-zinc-400" />
                   <Input 
+                    name="password"
                     required 
-                    type="password" 
+                    type={registerShowPassword ? "text" : "password"} 
                     minLength={8}
                     placeholder="Min 8 chars, 1 uppercase, 1 symbol" 
-                    className="pl-10 h-11 bg-zinc-50 border-zinc-200 focus:bg-white focus:ring-2 focus:ring-zinc-900"
+                    className="pl-10 pr-10 h-11 bg-zinc-50 border-zinc-200 focus:bg-white focus:ring-2 focus:ring-zinc-900"
                     value={formData.password}
-                    onChange={(e) => setFormData({...formData, password: e.target.value})}
+                    onChange={(e) => setFormData(prev => ({ ...prev, password: e.target.value }))}
+                    onBlur={handleBlur}
+                    aria-invalid={!!errors.password}
+                    aria-describedby={errors.password ? "password-error" : undefined}
                   />
+                  <button
+                    type="button"
+                    onClick={() => setRegisterShowPassword(!registerShowPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 transition-colors"
+                    aria-label={registerShowPassword ? "Hide password" : "Show password"}
+                  >
+                    {registerShowPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  </button>
                 </div>
+                {errors.password && (
+                  <p id="password-error" className="text-red-500 text-sm flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5" /> {errors.password}
+                  </p>
+                )}
               </div>
 
               <div className="space-y-1.5">
@@ -194,15 +417,32 @@ export default function RegisterPage() {
                 <div className="relative">
                   <Lock className="absolute left-3 top-3 h-5 w-5 text-zinc-400" />
                   <Input 
+                    name="confirmPassword"
                     required 
-                    type="password" 
+                    type={registerConfirmShowPassword ? "text" : "password"} 
                     minLength={8}
                     placeholder="Retype password" 
-                    className="pl-10 h-11 bg-zinc-50 border-zinc-200 focus:bg-white focus:ring-2 focus:ring-zinc-900"
+                    className="pl-10 pr-10 h-11 bg-zinc-50 border-zinc-200 focus:bg-white focus:ring-2 focus:ring-zinc-900"
                     value={formData.confirmPassword}
-                    onChange={(e) => setFormData({...formData, confirmPassword: e.target.value})}
+                    onChange={(e) => setFormData(prev => ({ ...prev, confirmPassword: e.target.value }))}
+                    onBlur={handleBlur}
+                    aria-invalid={!!errors.confirmPassword}
+                    aria-describedby={errors.confirmPassword ? "confirmPassword-error" : undefined}
                   />
+                  <button
+                    type="button"
+                    onClick={() => setRegisterConfirmShowPassword(!registerConfirmShowPassword)}
+                    className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 transition-colors"
+                    aria-label={registerConfirmShowPassword ? "Hide password" : "Show password"}
+                  >
+                    {registerConfirmShowPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                  </button>
                 </div>
+                {errors.confirmPassword && (
+                  <p id="confirmPassword-error" className="text-red-500 text-sm flex items-center gap-1">
+                    <AlertCircle className="w-3.5 h-3.5" /> {errors.confirmPassword}
+                  </p>
+                )}
               </div>
             </div>
 

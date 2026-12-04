@@ -4,43 +4,51 @@ import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Loader2, CheckCircle2, XCircle, RefreshCcw, ArrowRight } from "lucide-react";
+import { supabase } from "@/lib/supabase";
 import { Button } from "@/components/ui/button";
 
 function VerifyContent() {
   const searchParams = useSearchParams();
   const [status, setStatus] = useState<"loading" | "success" | "failed">("loading");
-  const [message, setMessage] = useState("Connecting to PesaPal to verify your transaction...");
+  const [message, setMessage] = useState("Checking your PayHero payment status...");
 
   const verifyPayment = async () => {
     setStatus("loading");
-    setMessage("Connecting to PesaPal to verify your transaction...");
+    setMessage("Checking your PayHero payment status...");
 
-    // PesaPal appends these to the URL when it redirects the user back
-    const orderTrackingId = searchParams.get("OrderTrackingId");
-    const orderMerchantReference = searchParams.get("OrderMerchantReference");
+    const { data: { session } } = await supabase.auth.getSession();
+    const token = session?.access_token || "";
 
-    if (!orderTrackingId || !orderMerchantReference) {
+    // PayHero may append a reference to the return URL; if absent, we cannot verify automatically.
+    const reference =
+      searchParams.get("reference") ||
+      searchParams.get("CheckoutRequestID") ||
+      searchParams.get("checkout_request_id");
+
+    if (!reference) {
       setStatus("failed");
-      setMessage("Invalid payment redirect. Missing tracking parameters.");
+      setMessage(
+        "Complete the M-Pesa prompt on your phone, then return to the dashboard. Your account unlocks automatically once payment is confirmed."
+      );
       return;
     }
 
     try {
-      // FIX: Added `nocache=${Date.now()}` to force Next.js to completely bypass any caching 
-      // and actually hit your database to unlock the account!
-      const res = await fetch(`/api/payments/pesapal/verify?OrderTrackingId=${orderTrackingId}&OrderMerchantReference=${orderMerchantReference}&nocache=${Date.now()}`, {
-        cache: 'no-store'
+      const res = await fetch(`/api/payhero/status?reference=${encodeURIComponent(reference)}&nocache=${Date.now()}`, {
+        cache: "no-store",
+        headers: { Authorization: `Bearer ${token}` },
       });
       const data = await res.json();
 
-      if (res.ok && data.success) {
+      if (res.ok && data.success && data.status === "paid") {
         setStatus("success");
         setMessage("Payment verified! Your account has been securely unlocked.");
-        // We removed the auto-redirect here so you can actually read the success message!
+      } else if (res.ok && data.success) {
+        setStatus("failed");
+        setMessage(`Payment is still ${data.status || "pending"}. Complete the M-Pesa prompt and try again.`);
       } else {
         setStatus("failed");
-        // Display the exact error from the backend if available
-        setMessage(`Verification failed: ${data.status || data.error || "Please contact support."}`);
+        setMessage(`Verification failed: ${data.error || "Please contact support."}`);
       }
     } catch (error) {
       setStatus("failed");

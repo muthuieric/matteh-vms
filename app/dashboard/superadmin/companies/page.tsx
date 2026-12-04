@@ -7,18 +7,26 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Plus, X, Eye, Lock, Unlock, UserPlus, Building2, Loader2, Search, CalendarDays, Clock, LogIn, LogOut, CheckCircle, Mail, Phone, User, MapPin } from "lucide-react";
+import { Plus, X, Eye, Lock, Unlock, Ban, UserPlus, Building2, Loader2, Search, CalendarDays, Clock, LogIn, LogOut, CheckCircle, Mail, Phone, User, MapPin, EyeOff, Trash2 } from "lucide-react";
 
 type Company = {
   id: string;
   name: string;
+  logo_url?: string | null;
   address?: string;
   contact_name?: string;
   contact_email?: string;
   contact_phone?: string;
   created_at: string;
   subscription_status: string;
+  plan_tier?: string;
   is_locked: boolean;
+  hard_locked: boolean;
+  current_balance?: number;
+  amount_paid?: number;
+  subscription_ends_at?: string | null;
+  isExpired: boolean;
+  account_status?: string;
 };
 
 export default function ManageCompaniesPage() {
@@ -28,13 +36,14 @@ export default function ManageCompaniesPage() {
 
   const [showAddModal, setShowAddModal] = useState(false);
   const [newCompanyName, setNewCompanyName] = useState("");
-  const [planType, setPlanType] = useState<"none" | "trial_1" | "trial_2">("trial_1");
+  const [planType, setPlanType] = useState<"trial_1" | "trial_2" | "basic">("trial_1");
   const [isSubmitting, setIsSubmitting] = useState(false);
 
   const [showAdminModal, setShowAdminModal] = useState(false);
   const [selectedCompanyId, setSelectedCompanyId] = useState("");
   const [adminForm, setAdminForm] = useState({ fullName: "", email: "", password: "" });
   const [isCreatingAdmin, setIsCreatingAdmin] = useState(false);
+  const [showAdminPassword, setShowAdminPassword] = useState(false);
 
   const [showVisitorsModal, setShowVisitorsModal] = useState(false);
   const [visitorStats, setVisitorStats] = useState({ total: 0, inside: 0, departed: 0, pending: 0 });
@@ -52,11 +61,26 @@ export default function ManageCompaniesPage() {
       .select("*")
       .order("created_at", { ascending: false });
 
-    const formattedCompanies = (data || []).map((c: any) => ({
-      ...c,
-      subscription_status: c.subscription_status || "trial",
-      is_locked: c.is_locked || false,
-    }));
+    const formattedCompanies = (data || []).map((c: any) => {
+      const isExpired = c.subscription_ends_at ? new Date(c.subscription_ends_at) < new Date() : false;
+      let accountStatus = c.subscription_status || "unpaid";
+      if (c.hard_locked) accountStatus = "hardlocked";
+      else if (c.is_locked) accountStatus = "softlocked";
+      else if (isExpired && c.subscription_status !== "trial") accountStatus = "expired";
+
+      return {
+        ...c,
+        subscription_status: c.subscription_status || "unpaid",
+        plan_tier: c.plan_tier || null,
+        is_locked: c.is_locked || false,
+        hard_locked: c.hard_locked || false,
+        current_balance: c.current_balance || 0,
+        amount_paid: c.amount_paid || 0,
+        subscription_ends_at: c.subscription_ends_at || null,
+        account_status: accountStatus,
+        isExpired,
+      };
+    });
 
     setCompanies(formattedCompanies);
     setLoading(false);
@@ -69,6 +93,7 @@ export default function ManageCompaniesPage() {
     let status = "unpaid";
     let endsAt = null;
     let startLocked = true; 
+    let amountPaid = 0;
 
     if (planType === "trial_1" || planType === "trial_2") {
       status = "trial";
@@ -77,6 +102,13 @@ export default function ManageCompaniesPage() {
       const monthsToAdd = planType === "trial_1" ? 1 : 2;
       expiryDate.setMonth(expiryDate.getMonth() + monthsToAdd);
       endsAt = expiryDate.toISOString();
+    } else if (planType === "basic") {
+      status = "paid";
+      startLocked = false;
+      const expiryDate = new Date();
+      expiryDate.setMonth(expiryDate.getMonth() + 1);
+      endsAt = expiryDate.toISOString();
+      amountPaid = 1500; // KES 1500 for basic plan
     }
     
     const { error } = await supabase
@@ -86,7 +118,9 @@ export default function ManageCompaniesPage() {
         subscription_status: status,
         subscription_ends_at: endsAt,
         is_locked: startLocked,
-        amount_paid: 0
+        hard_locked: status === "unpaid",
+        plan_tier: planType === "basic" ? "basic" : null,
+        amount_paid: amountPaid
       }]);
 
     if (error) {
@@ -105,6 +139,24 @@ export default function ManageCompaniesPage() {
     setSelectedCompanyId(companyId);
     setAdminForm({ fullName: "", email: "", password: "" });
     setShowAdminModal(true);
+  };
+
+  const getAccountStatusColor = (status: string, isExpired: boolean, hardLocked: boolean, isLocked: boolean) => {
+    if (hardLocked) return "bg-red-50 text-red-700 border-red-200";
+    if (isLocked) return "bg-amber-50 text-amber-700 border-amber-200";
+    if (isExpired && status !== "trial") return "bg-red-50 text-red-700 border-red-200";
+    if (status === "paid") return "bg-green-50 text-green-700 border-green-200";
+    if (status === "trial") return "bg-amber-50 text-amber-700 border-amber-200";
+    return "bg-red-50 text-red-700 border-red-200";
+  };
+
+  const getAccountStatusLabel = (status: string, isExpired: boolean, hardLocked: boolean, isLocked: boolean) => {
+    if (hardLocked) return "HARDLOCKED";
+    if (isLocked) return "SOFTLOCKED";
+    if (isExpired && status !== "trial") return "EXPIRED";
+    if (status === "paid") return "PAID";
+    if (status === "trial") return "TRIAL";
+    return status.toUpperCase();
   };
 
   const handleCreateAdmin = async (e: React.FormEvent) => {
@@ -178,24 +230,18 @@ export default function ManageCompaniesPage() {
     }
   };
 
-  const grantOneWeek = async (companyId: string) => {
-    if (!window.confirm("Grant 1 week extension to this company? This will unlock their account.")) return;
-
-    const newExpiry = new Date();
-    newExpiry.setDate(newExpiry.getDate() + 7);
+  const toggleHardLock = async (companyId: string, currentHardLock: boolean) => {
+    const action = currentHardLock ? "Remove Hard Lock" : "Hard Lock";
+    if (!window.confirm(`Are you sure you want to ${action} this company's account? This will completely block all access.`)) return;
 
     const { error } = await supabase
       .from("companies")
-      .update({
-        subscription_ends_at: newExpiry.toISOString(),
-        is_locked: false,
-      })
+      .update({ hard_locked: !currentHardLock, is_locked: true })
       .eq("id", companyId);
 
     if (error) {
-      alert(`Failed to grant extension: ${error.message}`);
+      alert(`Failed to update hard lock status: ${error.message}`);
     } else {
-      alert("1 week granted! Account unlocked.");
       fetchCompanies();
     }
   };
@@ -221,6 +267,29 @@ export default function ManageCompaniesPage() {
     } catch (error) {
       console.error("Network Error:", error);
       alert("Failed to connect to approval service.");
+    }
+  };
+
+  const deleteCompany = async (companyId: string, companyName: string) => {
+    if (!window.confirm(`Are you sure you want to DELETE "${companyName}"? This will permanently remove the company, all visitors, transactions, and related data. This cannot be undone.`)) return;
+
+    try {
+      const response = await fetch(`/api/companies/${companyId}`, {
+        method: "DELETE",
+        headers: { "Content-Type": "application/json" },
+      });
+
+      const data = await response.json();
+
+      if (data.error) {
+        alert(`Failed to delete company: ${data.error}`);
+      } else {
+        alert(data.message || "Company deleted successfully");
+        fetchCompanies();
+      }
+    } catch (error) {
+      console.error("Network Error:", error);
+      alert("Failed to connect to delete service.");
     }
   };
 
@@ -303,9 +372,17 @@ export default function ManageCompaniesPage() {
                         
                         <TableCell className="pl-6 whitespace-nowrap">
                           <div className="flex items-center gap-3">
-                            <div className="bg-zinc-100 p-2 rounded-md border border-zinc-200 shrink-0">
-                               <Building2 className="w-5 h-5 text-zinc-500" />
-                            </div>
+                            {company.logo_url ? (
+                              <img
+                                src={company.logo_url}
+                                alt={`${company.name} logo`}
+                                className="w-8 h-8 rounded-lg object-cover border border-zinc-200 bg-white shrink-0"
+                              />
+                            ) : (
+                              <div className="w-8 h-8 bg-zinc-900 rounded-lg flex items-center justify-center text-white font-bold text-xs shrink-0">
+                                {company.name?.[0] || "V"}
+                              </div>
+                            )}
                             <div>
                               <div className="font-bold text-zinc-900 flex items-center gap-2">
                                 <span className="truncate max-w-[200px]">{company.name}</span>
@@ -339,13 +416,8 @@ export default function ManageCompaniesPage() {
                         </TableCell>
 
                         <TableCell className="whitespace-nowrap">
-                          <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold border ${
-                            company.subscription_status === 'pending_approval' ? 'bg-purple-50 text-purple-700 border-purple-200' : 
-                            company.subscription_status === 'paid' ? 'bg-green-50 text-green-700 border-green-200' : 
-                            company.subscription_status === 'trial' ? 'bg-amber-50 text-amber-700 border-amber-200' : 
-                            'bg-red-50 text-red-700 border-red-200'
-                          }`}>
-                            {company.subscription_status === 'pending_approval' ? 'PENDING APPROVAL' : company.subscription_status.toUpperCase()}
+                          <span className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold border ${getAccountStatusColor(company.subscription_status, company.isExpired, company.hard_locked, company.is_locked)}`}>
+                            {getAccountStatusLabel(company.subscription_status, company.isExpired, company.hard_locked, company.is_locked)}
                           </span>
                         </TableCell>
                         
@@ -368,19 +440,39 @@ export default function ManageCompaniesPage() {
                               </Button>
                               <Button 
                                 size="sm" 
-                                variant="outline" 
-                                className="text-amber-600 border-amber-200 hover:bg-amber-50 bg-white"
-                                onClick={() => grantOneWeek(company.id)}
-                              >
-                                <Clock className="h-4 w-4 mr-1" /> +1 Week
-                              </Button>
-                              <Button 
-                                size="sm" 
                                 variant={company.is_locked ? "default" : "destructive"} 
                                 className={company.is_locked ? "bg-zinc-800 hover:bg-zinc-900 text-white" : "bg-red-50 hover:bg-red-100 text-red-600 border border-red-200"}
                                 onClick={() => toggleCompanyLock(company.id, company.is_locked)}
                               >
                                 {company.is_locked ? <><Unlock className="h-4 w-4 mr-1"/> Unlock</> : <><Lock className="h-4 w-4 mr-1"/> Lock</>}
+                              </Button>
+                              {company.is_locked && !company.hard_locked && (
+                                <Button 
+                                  size="sm" 
+                                  variant="destructive" 
+                                  className="bg-red-900 hover:bg-red-800 text-white"
+                                  onClick={() => toggleHardLock(company.id, company.hard_locked)}
+                                >
+                                  <Ban className="h-4 w-4 mr-1" /> Hard Lock
+                                </Button>
+                              )}
+                              {company.hard_locked && (
+                                <Button 
+                                  size="sm" 
+                                  variant="outline" 
+                                  className="text-red-600 border-red-200 hover:bg-red-50"
+                                  onClick={() => toggleHardLock(company.id, company.hard_locked)}
+                                >
+                                  <Ban className="h-4 w-4 mr-1" /> Remove Hard Lock
+                                </Button>
+                              )}
+                              <Button 
+                                size="sm" 
+                                variant="destructive" 
+                                className="bg-red-900 hover:bg-red-800 text-white"
+                                onClick={() => deleteCompany(company.id, company.name)}
+                              >
+                                <Trash2 className="h-4 w-4 mr-1" /> Delete Company
                               </Button>
                             </>
                           )}
@@ -398,7 +490,17 @@ export default function ManageCompaniesPage() {
                     
                     <div className="flex justify-between items-start gap-2">
                       <div className="font-semibold text-zinc-900 flex items-start gap-2 leading-tight">
-                        <Building2 className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
+                        {company.logo_url ? (
+                          <img
+                            src={company.logo_url}
+                            alt={`${company.name} logo`}
+                            className="w-5 h-5 rounded-lg object-cover border border-zinc-200 bg-white shrink-0 mt-0.5"
+                          />
+                        ) : (
+                          <div className="w-5 h-5 bg-zinc-900 rounded-lg flex items-center justify-center text-white font-bold text-xs shrink-0 mt-0.5">
+                            {company.name?.[0] || "V"}
+                          </div>
+                        )}
                         <div>
                           <span className="line-clamp-2">{company.name}</span>
                           <span className="text-[10px] font-normal text-zinc-500 block mt-0.5 flex items-center gap-1">
@@ -412,13 +514,8 @@ export default function ManageCompaniesPage() {
                         )}      
                       </div>
                       <div>
-                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${
-                          company.subscription_status === 'pending_approval' ? 'bg-purple-50 text-purple-700 border-purple-200' : 
-                          company.subscription_status === 'paid' ? 'bg-green-50 text-green-700 border-green-200' : 
-                          company.subscription_status === 'trial' ? 'bg-amber-50 text-amber-700 border-amber-200' : 
-                          'bg-red-50 text-red-700 border-red-200'
-                        }`}>
-                          {company.subscription_status === 'pending_approval' ? 'PENDING' : company.subscription_status}
+                        <span className={`inline-flex items-center rounded-full px-2 py-0.5 text-[10px] font-bold uppercase tracking-wider border ${getAccountStatusColor(company.subscription_status, company.isExpired, company.hard_locked, company.is_locked)}`}>
+                          {getAccountStatusLabel(company.subscription_status, company.isExpired, company.hard_locked, company.is_locked)}
                         </span>
                       </div>
                     </div>
@@ -448,7 +545,7 @@ export default function ManageCompaniesPage() {
                          <Button size="sm" className="w-full bg-green-600 hover:bg-green-700 text-white font-bold" onClick={() => approveCompany(company.id)}>
                            <CheckCircle className="h-4 w-4 mr-1" /> Approve & Start Trial
                          </Button>
-                      ) : (
+                       ) : (
                         <>
                           <Button size="sm" variant="outline" className="flex-1 text-blue-600 border-blue-200 hover:bg-blue-50 bg-white min-w-[120px]" onClick={() => openAdminModal(company.id)}>
                             <UserPlus className="h-4 w-4 mr-1" /> Add Admin
@@ -458,19 +555,39 @@ export default function ManageCompaniesPage() {
                           </Button>
                           <Button 
                             size="sm" 
-                            variant="outline" 
-                            className="flex-1 text-amber-600 border-amber-200 hover:bg-amber-50 bg-white min-w-[100px]"
-                            onClick={() => grantOneWeek(company.id)}
-                          >
-                            <Clock className="h-4 w-4 mr-1" /> +1 Week
-                          </Button>
-                          <Button 
-                            size="sm" 
                             variant={company.is_locked ? "default" : "destructive"} 
                             className={`w-full ${company.is_locked ? "bg-zinc-800 hover:bg-zinc-900 text-white" : "bg-red-50 hover:bg-red-100 text-red-600 border border-red-200"}`}
                             onClick={() => toggleCompanyLock(company.id, company.is_locked)}
                           >
                             {company.is_locked ? <><Unlock className="h-4 w-4 mr-1"/> Unlock Account</> : <><Lock className="h-4 w-4 mr-1"/> Lock Account</>}
+                          </Button>
+                          {company.is_locked && !company.hard_locked && (
+                            <Button 
+                              size="sm" 
+                              variant="destructive" 
+                              className="w-full bg-red-900 hover:bg-red-800 text-white"
+                              onClick={() => toggleHardLock(company.id, company.hard_locked)}
+                            >
+                              <Ban className="h-4 w-4 mr-1" /> Hard Lock
+                            </Button>
+                          )}
+                          {company.hard_locked && (
+                            <Button 
+                              size="sm" 
+                              variant="outline" 
+                              className="w-full text-red-600 border-red-200 hover:bg-red-50"
+                              onClick={() => toggleHardLock(company.id, company.hard_locked)}
+                            >
+                              <Ban className="h-4 w-4 mr-1" /> Remove Hard Lock
+                            </Button>
+                          )}
+                          <Button 
+                            size="sm" 
+                            variant="destructive" 
+                            className="w-full bg-red-900 hover:bg-red-800 text-white"
+                            onClick={() => deleteCompany(company.id, company.name)}
+                          >
+                            <Trash2 className="h-4 w-4 mr-1" /> Delete Company
                           </Button>
                         </>
                       )}
@@ -487,7 +604,6 @@ export default function ManageCompaniesPage() {
       {showAddModal && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <Card className="w-full max-w-md shadow-2xl relative border-0 overflow-hidden bg-white">
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-indigo-600"></div>
             <button onClick={() => setShowAddModal(false)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors">
               <X size={18} />
             </button>
@@ -515,6 +631,7 @@ export default function ManageCompaniesPage() {
                   >
                     <option value="trial_1">1 Month Free Trial</option>
                     <option value="trial_2">2 Months Free Trial</option>
+                    <option value="basic">Basic Plan (KES 1,500/month)</option>
                     <option value="none">No Trial (Starts Unpaid & Locked)</option>
                   </select>
                 </div>
@@ -532,7 +649,6 @@ export default function ManageCompaniesPage() {
       {showAdminModal && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <Card className="w-full max-w-md shadow-2xl relative border-0 overflow-hidden bg-white">
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-blue-600"></div>
             <button onClick={() => setShowAdminModal(false)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors">
               <X size={18} />
             </button>
@@ -565,15 +681,25 @@ export default function ManageCompaniesPage() {
                 </div>   
                 <div>
                   <Label className="font-semibold text-zinc-700">Initial Password</Label>
-                  <Input 
-                    required 
-                    type="password" 
-                    placeholder="Min 6 characters" 
-                    minLength={6} 
-                    value={adminForm.password} 
-                    onChange={(e) => setAdminForm({...adminForm, password: e.target.value})} 
-                    className="mt-1.5 h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-blue-600"
-                  />
+                  <div className="relative">
+                    <Input 
+                      required 
+                      type={showAdminPassword ? "text" : "password"} 
+                      placeholder="Min 6 characters" 
+                      minLength={6} 
+                      value={adminForm.password} 
+                      onChange={(e) => setAdminForm({...adminForm, password: e.target.value})} 
+                      className="mt-1.5 h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-blue-600 pr-10"
+                    />
+                    <button
+                      type="button"
+                      onClick={() => setShowAdminPassword(!showAdminPassword)}
+                      className="absolute right-3 top-1/2 -translate-y-1/2 text-zinc-400 hover:text-zinc-600 transition-colors"
+                      aria-label={showAdminPassword ? "Hide password" : "Show password"}
+                    >
+                      {showAdminPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
+                    </button>
+                  </div>
                 </div>
                 <div className="pt-4">
                   <Button type="submit" className="w-full h-11 text-base font-bold bg-blue-600 hover:bg-blue-700" disabled={isCreatingAdmin}>
@@ -589,7 +715,6 @@ export default function ManageCompaniesPage() {
       {showVisitorsModal && (
         <div className="fixed inset-0 bg-black/60 backdrop-blur-sm z-50 flex items-center justify-center p-4">
           <Card className="w-full max-w-md shadow-2xl relative border-0 overflow-hidden bg-white">
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-indigo-600"></div>
             <button onClick={() => setShowVisitorsModal(false)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors">
               <X size={18} />
             </button>

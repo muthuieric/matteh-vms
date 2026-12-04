@@ -138,8 +138,8 @@ export default function PublicGateCheckOut() {
   // --- View 3: Goodbye Screen (After Checkout) ---
   if (checkedOutName) {
     return (
-      <div className="min-h-screen bg-zinc-50 flex items-center justify-center p-4 py-8 relative overflow-hidden">
-        <Card className="max-w-md w-full border-t-4 border-t-green-500 shadow-xl text-center p-8 bg-white/95 backdrop-blur-sm z-10">
+      <div className="min-h-screen bg-zinc-50 flex items-center justify-center p-4 py-8">
+        <Card className="max-w-md w-full shadow-xl text-center p-8 bg-white z-10">
           <CheckCircle2 className="w-20 h-20 text-green-500 mx-auto mb-6" />
           <CardTitle className="text-2xl font-black text-zinc-900 tracking-tight mb-2">Goodbye, {checkedOutName.split(' ')[0]}!</CardTitle>
           <p className="text-zinc-500 font-medium leading-relaxed">
@@ -151,9 +151,9 @@ export default function PublicGateCheckOut() {
   }
 
   return (
-    <div className="min-h-screen bg-zinc-50 p-4 py-8 flex items-center justify-center relative overflow-hidden">
+    <div className="min-h-screen bg-zinc-50 p-4 py-8 flex items-center justify-center">
       
-      <Card className="w-full max-w-md shadow-2xl relative border-t-4 border-t-zinc-900 bg-white z-10">
+      <Card className="w-full max-w-md shadow-xl relative bg-white z-10">
         <CardHeader className="text-center pb-6">
           <div className="mx-auto w-12 h-12 bg-zinc-100 text-zinc-900 rounded-full flex items-center justify-center mb-4">
             <LogOut className="w-6 h-6 ml-1" />

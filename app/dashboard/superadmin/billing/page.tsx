@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useState } from "react";
-import { Lock, Loader2, CreditCard, Building2, CalendarDays, Search, Filter } from "lucide-react";
+import { Lock, Loader2, CreditCard, Building2, CalendarDays, Search, Filter, AlertTriangle, CheckCircle2 } from "lucide-react";
 
 import { supabase } from "@/lib/supabase";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
@@ -11,7 +11,8 @@ import { Input } from "@/components/ui/input";
 type Company = {
   id: string;
   name: string;
-  subscription_status: "trial" | "paid" | "unpaid";
+  logo_url: string | null;
+  subscription_status: "trial" | "paid" | "basic" | "unpaid";
   amount_paid: number;
   is_locked: boolean;
   subscription_ends_at: string | null;
@@ -20,6 +21,7 @@ type Company = {
 export default function SuperadminBillingPage() {
   const [companies, setCompanies] = useState<Company[]>([]);
   const [loading, setLoading] = useState(true);
+  const [stats, setStats] = useState({ totalRevenue: 0, totalPaid: 0, totalNotPaid: 0, totalCompanies: 0 });
 
   // Search and Filter State
   const [searchTerm, setSearchTerm] = useState("");
@@ -53,7 +55,7 @@ export default function SuperadminBillingPage() {
     
     const { data, error } = await supabase
       .from("companies")
-      .select("id, name, subscription_status, amount_paid, is_locked, created_at, subscription_ends_at")
+      .select("id, name, logo_url, subscription_status, amount_paid, is_locked, created_at, subscription_ends_at")
       .order("created_at", { ascending: false });
 
     if (error) {
@@ -69,8 +71,38 @@ export default function SuperadminBillingPage() {
       is_locked: c.is_locked || false,
     }));
 
+    // Compute billing stats
+    const totalRevenue = formattedCompanies.reduce((sum, c) => sum + Number(c.amount_paid || 0), 0);
+    const paidCompanies = formattedCompanies.filter(c => c.subscription_status === "paid" || c.subscription_status === "basic").length;
+    const notPaidCompanies = formattedCompanies.filter(c => c.subscription_status !== "paid" && c.subscription_status !== "basic").length;
+
+    setStats({
+      totalRevenue,
+      totalPaid: paidCompanies,
+      totalNotPaid: notPaidCompanies,
+      totalCompanies: formattedCompanies.length,
+    });
+
     setCompanies(formattedCompanies);
     setLoading(false);
+  };
+
+  const getPlanLabel = (status: string) => {
+    switch (status) {
+      case "basic": return "Basic Plan";
+      case "paid": return "Paid Plan";
+      case "trial": return "Free Trial";
+      default: return "Unpaid";
+    }
+  };
+
+  const getPlanColor = (status: string) => {
+    switch (status) {
+      case "basic": return "text-blue-700 bg-blue-50 border-blue-200";
+      case "paid": return "text-green-700 bg-green-50 border-green-200";
+      case "trial": return "text-amber-700 bg-amber-50 border-amber-200";
+      default: return "text-red-700 bg-red-50 border-red-200";
+    }
   };
 
   // --- FILTER LOGIC ---
@@ -91,6 +123,8 @@ export default function SuperadminBillingPage() {
         matchesStatus = company.subscription_status === "paid" && !isExpired;
       } else if (statusFilter === "trial") {
         matchesStatus = company.subscription_status === "trial" && !isExpired;
+      } else if (statusFilter === "basic") {
+        matchesStatus = company.subscription_status === "basic" && !isExpired;
       }
     }
 
@@ -109,6 +143,62 @@ export default function SuperadminBillingPage() {
           <h1 className="text-2xl md:text-3xl font-bold text-zinc-900">Billing & Revenue</h1>
           <p className="text-zinc-500 mt-1 text-sm md:text-base">Manage subscriptions, view expiry dates, and track platform revenue.</p>
         </div>
+      </div>
+
+      {/* Billing Stats Cards */}
+      <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+        <Card className="shadow-sm border border-blue-200 bg-blue-50">
+          <CardContent className="p-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-blue-600 uppercase tracking-wider">Total Revenue</p>
+                <div className="text-2xl font-bold text-zinc-900 mt-1">KES {stats.totalRevenue.toLocaleString()}</div>
+              </div>
+              <div className="p-3 bg-blue-100 text-blue-600 rounded-lg">
+                <CreditCard className="w-5 h-5" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="shadow-sm border border-green-200 bg-green-50">
+          <CardContent className="p-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-green-600 uppercase tracking-wider">Accounts Paid</p>
+                <div className="text-2xl font-bold text-zinc-900 mt-1">{stats.totalPaid}</div>
+              </div>
+              <div className="p-3 bg-green-100 text-green-600 rounded-lg">
+                <CheckCircle2 className="w-5 h-5" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="shadow-sm border border-amber-200 bg-amber-50">
+          <CardContent className="p-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-amber-600 uppercase tracking-wider">Accounts Not Paid</p>
+                <div className="text-2xl font-bold text-zinc-900 mt-1">{stats.totalNotPaid}</div>
+              </div>
+              <div className="p-3 bg-amber-100 text-amber-600 rounded-lg">
+                <AlertTriangle className="w-5 h-5" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
+        <Card className="shadow-sm border border-zinc-200 bg-white">
+          <CardContent className="p-5">
+            <div className="flex items-center justify-between">
+              <div>
+                <p className="text-xs font-bold text-zinc-600 uppercase tracking-wider">Total Companies</p>
+                <div className="text-2xl font-bold text-zinc-900 mt-1">{stats.totalCompanies}</div>
+              </div>
+              <div className="p-3 bg-zinc-100 text-zinc-600 rounded-lg">
+                <Building2 className="w-5 h-5" />
+              </div>
+            </div>
+          </CardContent>
+        </Card>
       </div>
 
       {/* Main Billing Card */}
@@ -141,6 +231,7 @@ export default function SuperadminBillingPage() {
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
                 <option value="all">All Statuses</option>
+                <option value="basic">Basic Plan</option>
                 <option value="paid">Active (Paid)</option>
                 <option value="trial">Active (Trial)</option>
                 <option value="expired">Expired / Unpaid</option>
@@ -176,9 +267,10 @@ export default function SuperadminBillingPage() {
                   <TableHeader className="bg-zinc-50/80">
                     <TableRow>
                       <TableHead className="pl-6 py-4 text-zinc-600 whitespace-nowrap">Company Name</TableHead>
+                      <TableHead className="text-zinc-600 whitespace-nowrap">Plan</TableHead>
                       <TableHead className="text-zinc-600 whitespace-nowrap">Valid Until</TableHead>
                       <TableHead className="text-zinc-600 whitespace-nowrap">Account Status</TableHead>
-                      <TableHead className="pr-6 text-zinc-600 whitespace-nowrap">Total Paid (KES)</TableHead>
+                      <TableHead className="pr-6 text-zinc-600 whitespace-nowrap">Balance (KES)</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
@@ -191,12 +283,28 @@ export default function SuperadminBillingPage() {
                         <TableRow key={company.id} className="hover:bg-zinc-50/80 transition-colors">
                           <TableCell className="pl-6 font-semibold text-zinc-900 whitespace-nowrap">
                             <div className="flex items-center gap-2">
-                              <Building2 className="w-4 h-4 text-zinc-400 shrink-0" />
+                              {company.logo_url ? (
+                                <img
+                                  src={company.logo_url}
+                                  alt={`${company.name} logo`}
+                                  className="w-5 h-5 rounded-lg object-cover border border-zinc-200 bg-white shrink-0"
+                                />
+                              ) : (
+                                <div className="w-5 h-5 bg-zinc-900 rounded-lg flex items-center justify-center text-white font-bold text-xs shrink-0">
+                                  {company.name?.[0] || "V"}
+                                </div>
+                              )}
                               <span className="truncate max-w-[250px]">{company.name}</span>
                               {(company.is_locked || isExpired) && <Lock className="inline h-3.5 w-3.5 text-red-600 shrink-0" />}
                             </div>
                           </TableCell>
                           
+                          <TableCell className="whitespace-nowrap">
+                            <span className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${getPlanColor(company.subscription_status)}`}>
+                              {getPlanLabel(company.subscription_status)}
+                            </span>
+                          </TableCell>
+
                           <TableCell className="whitespace-nowrap">
                             {company.subscription_ends_at ? (
                               <span className={isExpired ? "text-red-600 font-bold" : "text-zinc-600 font-medium"}>
@@ -238,16 +346,29 @@ export default function SuperadminBillingPage() {
                     <div key={company.id} className="p-4 space-y-3 hover:bg-zinc-50/50 transition-colors">
                       <div className="flex justify-between items-start gap-2">
                         <div className="font-semibold text-zinc-900 flex items-start gap-2 leading-tight">
-                          <Building2 className="w-4 h-4 text-zinc-400 shrink-0 mt-0.5" />
-                          <span className="line-clamp-2">{company.name}</span>
-                          {(company.is_locked || isExpired) && <Lock className="inline h-3.5 w-3.5 text-red-600 shrink-0 mt-0.5" />}
-                        </div>
+                        {company.logo_url ? (
+                          <img
+                            src={company.logo_url}
+                            alt={`${company.name} logo`}
+                            className="w-4 h-4 rounded-lg object-cover border border-zinc-200 bg-white shrink-0 mt-0.5"
+                          />
+                        ) : (
+                          <div className="w-4 h-4 bg-zinc-900 rounded-lg flex items-center justify-center text-white font-bold text-xs shrink-0 mt-0.5">
+                            {company.name?.[0] || "V"}
+                          </div>
+                        )}
+                        <span className="line-clamp-2">{company.name}</span>
+                        {(company.is_locked || isExpired) && <Lock className="inline h-3.5 w-3.5 text-red-600 shrink-0 mt-0.5" />}
+                      </div>
                         <div className="font-bold text-emerald-600 text-right whitespace-nowrap">
                           {company.amount_paid.toLocaleString()} <span className="text-xs font-medium text-emerald-600/70">KES</span>
                         </div>
                       </div>
 
                       <div className="flex justify-between items-center text-sm pt-1">
+                        <span className={`inline-flex items-center px-2 py-0.5 rounded-md text-[10px] font-bold uppercase tracking-wider border ${getPlanColor(company.subscription_status)}`}>
+                          {getPlanLabel(company.subscription_status)}
+                        </span>
                         <div className="flex items-center text-zinc-500 gap-1.5">
                           <CalendarDays className="w-3.5 h-3.5 shrink-0" />
                           {company.subscription_ends_at ? (

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState, useRef } from "react";
+import { useEffect, useState, useRef, useCallback } from "react";
 import Image from "next/image";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
@@ -15,7 +15,8 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { X, UserCircle, LogOut, Search, Clock, CheckCircle2, UserPlus, Info, DoorOpen, QrCode, Printer, ShieldCheck } from "lucide-react";
+import { X, UserCircle, LogOut, Search, Clock, CheckCircle2, UserPlus, Info, DoorOpen, QrCode, Printer, ShieldCheck, Keyboard, Key } from "lucide-react";
+import { useToast } from "@/components/ui/toast";
 
 // Import the modal component for manual registration
 import AddVisitorModal from "@/components/AddVisitorModal";
@@ -42,6 +43,7 @@ type Visitor = {
 
 export default function GuardDashboard() {
   const router = useRouter();
+  const { toast } = useToast();
   const [visitors, setVisitors] = useState<Visitor[]>([]);
   const [loading, setLoading] = useState(true);
   
@@ -80,7 +82,74 @@ export default function GuardDashboard() {
   const [showQrModal, setShowQrModal] = useState(false);
   const [enlargedPhoto, setEnlargedPhoto] = useState<string | null>(null);
   const [infoModalVisitor, setInfoModalVisitor] = useState<Visitor | null>(null);
-  
+  const [showShortcuts, setShowShortcuts] = useState(false);
+
+  // Refs for keyboard shortcuts
+  const searchInputRef = useRef<HTMLInputElement>(null);
+
+  // Keyboard shortcuts
+  useEffect(() => {
+    const handleKeyDown = (e: KeyboardEvent) => {
+      // Don't trigger shortcuts when typing in inputs
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        // Except for Escape to close modals
+        if (e.key === "Escape") {
+          if (showAddModal) setShowAddModal(false);
+          if (showQrModal) setShowQrModal(false);
+          if (enlargedPhoto) setEnlargedPhoto(null);
+          if (infoModalVisitor) setInfoModalVisitor(null);
+          if (showShortcuts) setShowShortcuts(false);
+        }
+        return;
+      }
+
+      switch (e.key.toLowerCase()) {
+        case "f":
+          e.preventDefault();
+          searchInputRef.current?.focus();
+          break;
+        case "n":
+          e.preventDefault();
+          if (!isLocked) setShowAddModal(true);
+          break;
+        case "q":
+          e.preventDefault();
+          setShowQrModal(true);
+          break;
+        case "r":
+          e.preventDefault();
+          window.location.reload();
+          break;
+        case "1":
+          e.preventDefault();
+          setStatusFilter("all");
+          break;
+        case "2":
+          e.preventDefault();
+          setStatusFilter("pending");
+          break;
+        case "3":
+          e.preventDefault();
+          setStatusFilter("checked_in");
+          break;
+        case "?":
+          e.preventDefault();
+          setShowShortcuts(true);
+          break;
+        case "escape":
+          if (showAddModal) setShowAddModal(false);
+          if (showQrModal) setShowQrModal(false);
+          if (enlargedPhoto) setEnlargedPhoto(null);
+          if (infoModalVisitor) setInfoModalVisitor(null);
+          if (showShortcuts) setShowShortcuts(false);
+          break;
+      }
+    };
+
+    window.addEventListener("keydown", handleKeyDown);
+    return () => window.removeEventListener("keydown", handleKeyDown);
+  }, [showAddModal, showQrModal, enlargedPhoto, infoModalVisitor, showShortcuts, isLocked]);
+
   useEffect(() => {
     const initializeDashboard = async () => {
       // 1. Get the currently logged-in guard's authentication session
@@ -202,6 +271,12 @@ export default function GuardDashboard() {
               // FILTER REALTIME INSERTS: Only show if unassigned OR if the gate_id matches
               if (!currentGateId || newVisitor.gate_id === currentGateId) {
                 setVisitors((prev) => [newVisitor, ...prev]);
+                toast({
+                  type: "info",
+                  title: "New visitor arrived",
+                  description: `${newVisitor.name} is waiting for verification`,
+                  duration: 4000,
+                });
               }
             } else if (payload.eventType === "UPDATE") {
               if (payload.new.status === "checked_out" || payload.new.status === "auto_checked_out") {
@@ -229,7 +304,7 @@ export default function GuardDashboard() {
 
     const cleanup = initializeDashboard();
     return () => { cleanup.then(fn => fn && fn()); };
-  }, []);
+  }, [toast]);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -237,7 +312,7 @@ export default function GuardDashboard() {
   };
 
   // --- OTP LOGIC WITH DOUBLE-CLICK PREVENTION ---
-  const handleSendOTP = async (id: string, phone: string) => {
+  const handleSendOTP = useCallback(async (id: string, phone: string) => {
     if (sendingOtpId === id) return; 
     
     setSendingOtpId(id); 
@@ -255,7 +330,7 @@ export default function GuardDashboard() {
       setVerifyingId(id);
       setOtpInput("");
 
-      await fetch("/api/sms", {
+      const response = await fetch("/api/sms", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ 
@@ -263,35 +338,86 @@ export default function GuardDashboard() {
           message: `Your building entry code is: ${code}` 
         }),
       });
+
+      if (!response.ok) {
+        throw new Error("Failed to send SMS");
+      }
+
+      toast({
+        type: "success",
+        title: "OTP sent",
+        description: `Verification code sent to ${phone}`,
+      });
     } catch (err) {
       console.error(err);
-      alert(`[SMS API Error] Could not send message. Please try again.`);
+      toast({
+        type: "error",
+        title: "SMS failed",
+        description: "Could not send verification code. Please try again.",
+      });
     } finally {
       setSendingOtpId(null); 
     }
-  };
+  }, [sendingOtpId, toast]);
 
-  const handleConfirmOTP = async (visitor: Visitor) => {
+  const handleConfirmOTP = useCallback(async (visitor: Visitor) => {
     const { data } = await supabase.from("visitors").select("otp_code").eq("id", visitor.id).single();
-    if (!data || data.otp_code !== otpInput.trim()) return alert("Incorrect OTP.");
+    if (!data || data.otp_code !== otpInput.trim()) {
+      toast({
+        type: "error",
+        title: "Invalid OTP",
+        description: "The verification code is incorrect. Please try again.",
+      });
+      return;
+    }
     
-    await supabase.from("visitors").update({ 
-      status: "checked_in",
-      checked_in_at: new Date().toISOString()
-    }).eq("id", visitor.id);
-    
-    setVerifyingId(null);
-  };
+    try {
+      await supabase.from("visitors").update({ 
+        status: "checked_in",
+        checked_in_at: new Date().toISOString()
+      }).eq("id", visitor.id);
+      
+      toast({
+        type: "success",
+        title: "Visitor checked in",
+        description: `${visitor.name} has been granted access`,
+      });
+      
+      setVerifyingId(null);
+    } catch (err) {
+      console.error(err);
+      toast({
+        type: "error",
+        title: "Check-in failed",
+        description: "Could not check in visitor. Please try again.",
+      });
+    }
+  }, [otpInput, toast]);
 
-  const handleCheckOut = async (id: string) => {
-    await supabase.from("visitors").update({ 
-      status: "checked_out", 
-      checked_out_at: new Date().toISOString(),
-      otp_code: null // Expire (delete) the OTP upon checkout
-    }).eq("id", id);
-  };
+  const handleCheckOut = useCallback(async (id: string) => {
+    try {
+      await supabase.from("visitors").update({ 
+        status: "checked_out", 
+        checked_out_at: new Date().toISOString(),
+        otp_code: null // Expire (delete) the OTP upon checkout
+      }).eq("id", id);
+      
+      toast({
+        type: "success",
+        title: "Visitor checked out",
+        description: "Visitor has been checked out successfully",
+      });
+    } catch (err) {
+      console.error(err);
+      toast({
+        type: "error",
+        title: "Checkout failed",
+        description: "Could not check out visitor. Please try again.",
+      });
+    }
+  }, [toast]);
 
-  const handlePrintQr = () => {
+  const handlePrintQr = useCallback(() => {
     const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ''}`;
     const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(url)}`;
     
@@ -326,7 +452,17 @@ export default function GuardDashboard() {
       `);
       printWindow.document.close();
     }
-  };
+  }, [companyId, guardGateId, guardGateName]);
+
+  const handleCopyLink = useCallback(() => {
+    const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ''}`;
+    navigator.clipboard.writeText(url);
+    toast({
+      type: "success",
+      title: "Link copied",
+      description: "Gate check-in link copied to clipboard",
+    });
+  }, [companyId, guardGateId, toast]);
 
   // --- UI Calculated Variables with Search & Status Filter ---
   const filteredVisitors = visitors.filter((v) => {
@@ -361,16 +497,21 @@ export default function GuardDashboard() {
     );
   }
 
-  return (
-    <div className="min-h-screen bg-zinc-50 p-6 relative overflow-x-hidden">
-      
-      {/* --- ENHANCED BACKGROUND --- */}
-      <div className="fixed inset-0 z-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px] pointer-events-none"></div>
-      <div className="fixed top-[-10%] left-[-10%] h-[500px] w-[500px] rounded-full bg-blue-400/10 blur-[100px] pointer-events-none z-0" />
-      <div className="fixed bottom-[-10%] right-[-10%] h-[500px] w-[500px] rounded-full bg-zinc-400/20 blur-[100px] pointer-events-none z-0" />
-      {/* --------------------------- */}
+  const shortcuts = [
+    { key: "F", description: "Focus search" },
+    { key: "N", description: "Add new visitor" },
+    { key: "Q", description: "Show QR code" },
+    { key: "R", description: "Refresh dashboard" },
+    { key: "1", description: "Filter: All" },
+    { key: "2", description: "Filter: Pending" },
+    { key: "3", description: "Filter: Checked In" },
+    { key: "Esc", description: "Close modals" },
+    { key: "?", description: "Show shortcuts" },
+  ];
 
-      <div className="max-w-7xl mx-auto space-y-6 relative z-10">
+  return (
+    <div className="min-h-screen bg-zinc-50 p-6">
+      <div className="max-w-7xl mx-auto space-y-6">
         
         {/* Header Section */}
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
@@ -388,11 +529,14 @@ export default function GuardDashboard() {
             <Button variant="outline" onClick={() => setShowQrModal(true)} className="flex-1 sm:flex-initial bg-white hover:bg-zinc-100 text-zinc-900 border-zinc-200 shadow-sm">
               <QrCode className="w-4 h-4 mr-2" /> Show QR
             </Button>
-            {/* Added the 'hidden' class here to hide it without commenting or removing the code */}
-            <Button onClick={() => setShowAddModal(true)} className="hidden flex-1 sm:flex-initial bg-blue-600 hover:bg-blue-700 shadow-md">
-              <UserPlus className="w-4 h-4 mr-2 hidden sm:inline-block" /> + New Visitor
+            {!isLocked && (
+              <Button onClick={() => setShowAddModal(true)} className="flex-1 sm:flex-initial bg-blue-600 hover:bg-blue-700 shadow-md">
+                <UserPlus className="w-4 h-4 mr-2 hidden sm:inline-block" /> + New Visitor
+              </Button>
+            )}
+            <Button variant="ghost" size="icon" onClick={() => setShowShortcuts(true)} className="text-zinc-500 hover:text-zinc-700" title="Keyboard shortcuts (?)">
+              <Keyboard className="w-4 h-4" />
             </Button>
-
           </div>
         </div>
 
@@ -445,7 +589,8 @@ export default function GuardDashboard() {
                 <div className="relative w-full sm:w-64">
                   <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-zinc-500" />
                   <Input 
-                    placeholder="Search..." 
+                    ref={searchInputRef}
+                    placeholder="Search... (press F)" 
                     className="pl-9 w-full bg-white/80"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
@@ -479,7 +624,10 @@ export default function GuardDashboard() {
             {loading ? (
               <p className="text-zinc-500 py-4">Loading secure data...</p>
             ) : filteredVisitors.length === 0 ? (
-              <p className="text-zinc-500 py-4">No active visitors match your search.</p>
+              <div className="text-center py-8">
+                <UserCircle className="w-12 h-12 text-zinc-300 mx-auto mb-2" />
+                <p className="text-zinc-500">No active visitors match your search.</p>
+              </div>
             ) : (
               <div className="overflow-x-auto">
                 <Table>
@@ -561,6 +709,7 @@ export default function GuardDashboard() {
                                     type="text" maxLength={4} placeholder="OTP"
                                     className="w-16 rounded border px-2 py-1 text-center text-sm bg-white"
                                     value={otpInput} onChange={(e) => setOtpInput(e.target.value)}
+                                    autoFocus
                                   />
                                   <Button size="sm" onClick={() => handleConfirmOTP(visitor)}>Confirm</Button>
                                   <Button size="sm" variant="ghost" onClick={() => setVerifyingId(null)}>Cancel</Button>
@@ -608,7 +757,6 @@ export default function GuardDashboard() {
       {showQrModal && companyId && (
         <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4 backdrop-blur-sm" onClick={() => setShowQrModal(false)}>
           <Card className="w-full max-w-sm shadow-2xl relative border-0 rounded-xl overflow-hidden bg-white" onClick={(e) => e.stopPropagation()}>
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-blue-600"></div>
             <button onClick={() => setShowQrModal(false)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors">
               <X size={18} />
             </button>
@@ -632,11 +780,7 @@ export default function GuardDashboard() {
                 Have the visitor scan this code with their smartphone camera to open the registration form.
               </p>
               <div className="flex gap-3 w-full mt-2">
-                <Button variant="outline" className="flex-1" onClick={() => {
-                  const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ''}`;
-                  navigator.clipboard.writeText(url);
-                  alert("Link copied to clipboard!");
-                }}>
+                <Button variant="outline" className="flex-1" onClick={handleCopyLink}>
                   Copy Link
                 </Button>
                 <Button className="flex-1 bg-zinc-900 hover:bg-zinc-800 text-white" onClick={handlePrintQr}>
@@ -652,7 +796,6 @@ export default function GuardDashboard() {
       {infoModalVisitor && (
         <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4 backdrop-blur-sm">
           <Card className="w-full max-w-sm shadow-2xl relative border-0 overflow-hidden bg-white max-h-[80vh] overflow-y-auto">
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-blue-500"></div>
             <button onClick={() => setInfoModalVisitor(null)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors">
               <X size={18} />
             </button>
@@ -741,6 +884,37 @@ export default function GuardDashboard() {
               unoptimized
             />
           </div>
+        </div>
+      )}
+
+      {/* --- KEYBOARD SHORTCUTS MODAL --- */}
+      {showShortcuts && (
+        <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4 backdrop-blur-sm" onClick={() => setShowShortcuts(false)}>
+          <Card className="w-full max-w-md shadow-2xl relative border-0 overflow-hidden bg-white" onClick={(e) => e.stopPropagation()}>
+            <button onClick={() => setShowShortcuts(false)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors">
+              <X size={18} />
+            </button>
+            <CardHeader className="pt-8 pb-2 text-center">
+              <CardTitle className="text-2xl font-black text-zinc-900 tracking-tight flex items-center justify-center gap-2">
+                <Keyboard className="w-6 h-6" /> Keyboard Shortcuts
+              </CardTitle>
+            </CardHeader>
+            <CardContent className="p-6 space-y-4">
+              <div className="grid grid-cols-2 gap-3">
+                {shortcuts.map(({ key, description }) => (
+                  <div key={key} className="flex items-center gap-3 p-3 bg-zinc-50 rounded-lg border border-zinc-100">
+                    <kbd className="px-2.5 py-1 bg-zinc-900 text-white text-xs font-mono rounded border border-zinc-700 min-w-[48px] text-center">
+                      {key}
+                    </kbd>
+                    <span className="text-sm text-zinc-700">{description}</span>
+                  </div>
+                ))}
+              </div>
+              <p className="text-xs text-zinc-500 text-center pt-2 border-t border-zinc-100">
+                Press <kbd className="px-1.5 py-0.5 bg-zinc-100 rounded text-zinc-700 font-mono">?</kbd> to toggle this help
+              </p>
+            </CardContent>
+          </Card>
         </div>
       )}
     </div>

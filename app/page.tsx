@@ -32,13 +32,8 @@ const Button = ({ children, variant = "primary", className = "", ...props }: any
 
 export default function LandingPage() {
   return (
-    <div className="min-h-screen bg-zinc-50 selection:bg-zinc-200 selection:text-zinc-900 font-sans overflow-hidden relative">
+    <div className="min-h-screen bg-zinc-50 selection:bg-zinc-200 selection:text-zinc-900 font-sans">
       
-      {/* --- ENHANCED BACKGROUND --- */}
-      <div className="absolute inset-0 z-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px]"></div>
-      <div className="absolute top-[-10%] left-[-10%] h-[500px] w-[500px] rounded-full bg-zinc-300/20 blur-[100px] pointer-events-none" />
-      <div className="absolute bottom-[-10%] right-[-10%] h-[500px] w-[500px] rounded-full bg-zinc-400/20 blur-[100px] pointer-events-none" />
-
       {/* --- NAVBAR --- */}
       <nav className="relative z-50 container mx-auto px-6 py-6 flex justify-between items-center max-w-7xl">
         <div className="flex items-center">

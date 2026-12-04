@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback, useMemo } from "react";
 import Image from "next/image";
 import { supabase } from "@/lib/supabase";
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
@@ -14,7 +14,31 @@ import {
 } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Download, Filter, Info, X, UserCircle, DoorOpen, ShieldCheck, Clock } from "lucide-react";
+import { Download, Search, X, UserCircle, DoorOpen, ShieldCheck, Clock, ChevronDown, ChevronUp, LogIn, LogOut } from "lucide-react";
+import { useToast } from "@/components/ui/toast";
+
+const SortableHeader = ({ 
+  children, 
+  sortKey, 
+  onSort, 
+  sortConfig 
+}: { 
+  children: React.ReactNode; 
+  sortKey: string;
+  onSort: (key: string) => void;
+  sortConfig: { key: string; direction: "asc" | "desc" } | null;
+}) => {
+  const getSortIcon = (key: string) => {
+    if (!sortConfig || sortConfig.key !== key) return <ChevronDown className="w-4 h-4 text-zinc-400" />;
+    return sortConfig.direction === "asc" ? <ChevronUp className="w-4 h-4" /> : <ChevronDown className="w-4 h-4" />;
+  };
+
+  return (
+    <TableHead className="whitespace-nowrap cursor-pointer select-none hover:bg-zinc-100 flex items-center gap-1" onClick={() => onSort(sortKey)}>
+      {children} {getSortIcon(sortKey)}
+    </TableHead>
+  );
+};
 
 type Visitor = {
   id: string;
@@ -22,11 +46,11 @@ type Visitor = {
   phone: string;
   document_type: string;
   id_number: string;
-  status: "pending" | "checked_in" | "checked_out" | "auto_checked_out";
+  status: "pending" | "checked_in" | "checked_out";
   created_at: string;
   checked_out_at?: string;
   host_name?: string;
-  host_confirmed?: boolean; // NEW FIELD
+  host_confirmed?: boolean;
   purpose?: string;
   vehicle_reg?: string;
   photo_url?: string; 
@@ -40,6 +64,7 @@ type Gate = {
 };
 
 export default function AdminDashboard() {
+  const { toast } = useToast();
   const [visitors, setVisitors] = useState<Visitor[]>([]);
   const [gates, setGates] = useState<Gate[]>([]);
   const [lifetimeVisitors, setLifetimeVisitors] = useState(0);
@@ -51,55 +76,35 @@ export default function AdminDashboard() {
   const [customFieldLabels, setCustomFieldLabels] = useState<Record<string, string>>({});
    
   const [searchQuery, setSearchQuery] = useState("");
-  const [statusFilter, setStatusFilter] = useState("all");
-  const [gateFilter, setGateFilter] = useState("all"); 
+  const [statusFilter, setStatusFilter] = useState<string>("all");
+  const [gateFilter, setGateFilter] = useState<string>("all");
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
   const [infoModalVisitor, setInfoModalVisitor] = useState<Visitor | null>(null);
-  const [enlargedPhoto, setEnlargedPhoto] = useState<string | null>(null); 
+  const [enlargedPhoto, setEnlargedPhoto] = useState<string | null>(null);
+  const [sortConfig, setSortConfig] = useState<{ key: string; direction: "asc" | "desc" } | null>(null);
 
-  useEffect(() => {
-    const fetchInitialData = async () => {
-      // Auto Checkout Script
-      const startOfToday = new Date();
-      startOfToday.setHours(0, 0, 0, 0);
-
-      try {
-        await supabase
-          .from("visitors")
-          .update({ 
-            status: "auto_checked_out", 
-            checked_out_at: new Date().toISOString() 
-          })
-          .in("status", ["pending", "checked_in"])
-          .lt("created_at", startOfToday.toISOString());
-      } catch (err) {
-        console.error("Auto-checkout script failed:", err);
-      }
-
+    const fetchInitialData = useCallback(async () => {
       const { data: authData } = await supabase.auth.getUser();
       if (!authData?.user) {
         setLoading(false);
         return;
       }
 
-      const { data: profile } = await supabase
-        .from("profiles")
-        .select("company_id")
-        .eq("id", authData.user.id)
-        .single();
+      // Parallel: profile + company
+      const [profileRes, companyRes] = await Promise.all([
+        supabase.from("profiles").select("company_id").eq("id", authData.user.id).single(),
+        supabase.from("companies").select("is_locked, custom_fields").eq("id", authData.user.id).single(),
+      ]);
+
+      const profile = profileRes.data;
+      const company = companyRes.data;
 
       if (!profile?.company_id) {
         setLoading(false);
         return;
       }
-
-      const { data: company } = await supabase
-        .from("companies")
-        .select("is_locked, custom_fields")
-        .eq("id", profile.company_id)
-        .single();
 
       // Only lock if the Superadmin explicitly locked the account in the database
       const accountLocked = company?.is_locked === true;
@@ -113,48 +118,44 @@ export default function AdminDashboard() {
 
       if (company?.custom_fields) {
         const labelMap: Record<string, string> = {};
-        // @ts-ignore
-        company.custom_fields.forEach((f: any) => {
+        company.custom_fields.forEach((f: { id: string; label: string }) => {
           labelMap[f.id] = f.label;
         });
         setCustomFieldLabels(labelMap);
       }
 
-      try {
-        const gatesRes = await fetch(`/api/gates?company_id=${profile.company_id}`);
-        if (gatesRes.ok) {
-          const gatesJson = await gatesRes.json();
-          if (gatesJson.data) setGates(gatesJson.data);
-        }
-      } catch (error) {
-        console.error("Error fetching gates:", error);
+      // Parallel: gates + visitors + lifetime count
+      const [gatesRes, visitorRes, lifetimeRes] = await Promise.all([
+        fetch(`/api/gates?company_id=${profile.company_id}`),
+        supabase.from("visitors").select("*").order("created_at", { ascending: false }).limit(2000),
+        supabase.from("visitors").select("*", { count: "exact", head: true }),
+      ]);
+
+      if (gatesRes.ok) {
+        const gatesJson = await gatesRes.json();
+        if (gatesJson.data) setGates(gatesJson.data);
       }
 
-      // Fetch Visitors
-      const { data: visitorData, error: visitorError } = await supabase
-        .from("visitors")
-        .select("*")
-        .order("created_at", { ascending: false })
-        .limit(2000);
-
-      if (visitorError) {
-        console.error("Error fetching visitors:", visitorError);
+      if (visitorRes.error) {
+        console.error("Error fetching visitors:", visitorRes.error);
+        toast({
+          type: "error",
+          title: "Failed to load visitors",
+          description: visitorRes.error.message,
+        });
       } else {
-        setVisitors(visitorData || []);
+        setVisitors(visitorRes.data || []);
       }
 
-      const { count: lifetimeCount, error: lifetimeError } = await supabase
-        .from("visitors")
-        .select("*", { count: "exact", head: true });
-
-      if (!lifetimeError && lifetimeCount !== null) {
-        setLifetimeVisitors(lifetimeCount);
+      if (!lifetimeRes.error && lifetimeRes.count !== null) {
+        setLifetimeVisitors(lifetimeRes.count);
       }
 
       setLoading(false);
-    };
+    }, [toast]);
 
-    fetchInitialData();
+  useEffect(() => {
+    Promise.resolve().then(fetchInitialData);
 
     const channel = supabase
       .channel("admin-dashboard")
@@ -166,6 +167,12 @@ export default function AdminDashboard() {
             if (payload.eventType === "INSERT") {
               setVisitors((prev) => [payload.new as Visitor, ...prev]);
               setLifetimeVisitors((prev) => prev + 1); 
+              toast({
+                type: "info",
+                title: "New visitor registered",
+                description: `${(payload.new as Visitor).name} has been added`,
+                duration: 4000,
+              });
             } else if (payload.eventType === "UPDATE") {
               setVisitors((prev) =>
                 prev.map((v) => (v.id === payload.new.id ? (payload.new as Visitor) : v))
@@ -186,64 +193,100 @@ export default function AdminDashboard() {
     return () => {
       supabase.removeChannel(channel);
     };
-  }, [isLocked]); 
+  }, [isLocked, toast, fetchInitialData]);
 
   // --- HARD RENDER BLOCK ---
   if (isLocked) {
-    return null;
+    return (
+      <div className="min-h-screen bg-zinc-50 flex items-center justify-center p-4">
+        <Card className="max-w-md w-full border-red-900 bg-zinc-900 text-zinc-100 shadow-2xl text-center p-8">
+          <ShieldCheck className="w-16 h-16 text-red-500 mx-auto mb-4" />
+          <CardTitle className="text-2xl font-bold text-white mb-2">Account Restricted</CardTitle>
+          <CardDescription className="text-zinc-400 text-base">
+            This account has been locked by the administrator. Please contact support for assistance.
+          </CardDescription>
+        </Card>
+      </div>
+    );
   }
+
+  const handleSort = (key: string) => {
+    let direction: "asc" | "desc" = "asc";
+    if (sortConfig && sortConfig.key === key && sortConfig.direction === "asc") {
+      direction = "desc";
+    }
+    setSortConfig({ key, direction });
+  };
+
+  const gateLookup = useMemo(() => {
+    const map: Record<string, string> = {};
+    gates.forEach(g => { map[g.id] = g.name; });
+    return map;
+  }, [gates]);
 
   const getGateName = (gateId?: string | null) => {
     if (!gateId) return "Unassigned";
-    const gate = gates.find(g => g.id === gateId);
-    return gate ? gate.name : "Unknown Gate";
+    return gateLookup[gateId] || "Unknown Gate";
   };
 
-  const filteredVisitors = visitors.filter((v) => {
+  const filteredVisitors = useMemo(() => {
     const query = searchQuery.toLowerCase();
     
-    let matchesSearch = 
-      v.name.toLowerCase().includes(query) ||
-      v.phone?.includes(query) ||
-      (v.id_number && v.id_number.toLowerCase().includes(query)) ||
-      (v.host_name && v.host_name.toLowerCase().includes(query)) ||
-      (v.vehicle_reg && v.vehicle_reg.toLowerCase().includes(query));
+    return visitors.filter((v: Visitor) => {
+      let matchesSearch = 
+        v.name.toLowerCase().includes(query) ||
+        v.phone?.includes(query) ||
+        (v.id_number && v.id_number.toLowerCase().includes(query)) ||
+        (v.host_name && v.host_name.toLowerCase().includes(query)) ||
+        (v.vehicle_reg && v.vehicle_reg.toLowerCase().includes(query));
 
-    if (!matchesSearch && v.custom_data) {
-      matchesSearch = Object.values(v.custom_data).some(val => 
-        val && val.toLowerCase().includes(query)
-      );
-    }
+      if (!matchesSearch && v.custom_data) {
+        matchesSearch = Object.values(v.custom_data).some(val => 
+          val && val.toLowerCase().includes(query)
+        );
+      }
 
-    const matchesStatus = statusFilter === "all" || v.status === statusFilter;
-    
-    let matchesGate = true;
-    if (gateFilter === "unassigned") {
-      matchesGate = !v.gate_id;
-    } else if (gateFilter !== "all") {
-      matchesGate = v.gate_id === gateFilter;
-    }
+      const matchesStatus = statusFilter === "all" || v.status === statusFilter;
+      const matchesGate = gateFilter === "all" || v.gate_id === gateFilter;
 
-    let matchesDate = true;
-    const visitorTime = new Date(v.created_at).getTime();
-    
-    if (startDate) {
-      const start = new Date(startDate).getTime();
-      if (visitorTime < start) matchesDate = false;
-    }
-    
-    if (endDate) {
-      const end = new Date(endDate);
-      end.setHours(23, 59, 59, 999); 
-      if (visitorTime > end.getTime()) matchesDate = false;
-    }
+      let matchesDate = true;
+      if (startDate) {
+        const start = new Date(startDate).getTime();
+        const txDate = new Date(v.created_at).getTime();
+        if (txDate < start) matchesDate = false;
+      }
+      if (endDate && matchesDate) {
+        const end = new Date(endDate);
+        end.setHours(23, 59, 59, 999);
+        const txDate = new Date(v.created_at).getTime();
+        if (txDate > end.getTime()) matchesDate = false;
+      }
 
-    return matchesSearch && matchesStatus && matchesDate && matchesGate;
-  });
+      return matchesSearch && matchesStatus && matchesGate && matchesDate;
+    }).sort((a: Visitor, b: Visitor) => {
+      if (!sortConfig) return 0;
+      const { key, direction } = sortConfig;
+      let aVal: any = a[key as keyof Visitor];
+      let bVal: any = b[key as keyof Visitor];
+      
+      if (key === "created_at" || key === "checked_out_at") {
+        aVal = new Date(aVal).getTime();
+        bVal = new Date(bVal).getTime();
+      }
+      
+      if (aVal < bVal) return direction === "asc" ? -1 : 1;
+      if (aVal > bVal) return direction === "asc" ? 1 : -1;
+      return 0;
+    });
+  }, [visitors, searchQuery, statusFilter, gateFilter, startDate, endDate, sortConfig]);
 
-  const downloadCSV = () => {
+  const downloadCSV = useCallback(() => {
     if (filteredVisitors.length === 0) {
-      alert("No data available to download.");
+      toast({
+        type: "warning",
+        title: "No data to download",
+        description: "There are no visitors matching your current filters.",
+      });
       return;
     }
 
@@ -288,7 +331,7 @@ export default function AdminDashboard() {
     link.setAttribute("href", url);
     const todayStr = new Date().toISOString().split('T')[0];
     
-    const fileName = searchQuery || startDate || statusFilter !== "all" || gateFilter !== "all"
+    const fileName = searchQuery
       ? `Filtered_Report_${todayStr}.csv` 
       : `Building_Visitor_Log_${todayStr}.csv`;
       
@@ -296,7 +339,13 @@ export default function AdminDashboard() {
     document.body.appendChild(link);
     link.click();
     document.body.removeChild(link);
-  };
+    
+    toast({
+      type: "success",
+      title: "Report downloaded",
+      description: `${fileName} has been downloaded`,
+    });
+  }, [filteredVisitors, customFieldLabels, searchQuery, toast]);
 
   const totalToday = visitors.filter(v => {
     const today = new Date().toISOString().split('T')[0];
@@ -318,14 +367,14 @@ export default function AdminDashboard() {
           <div className="flex gap-3 w-full sm:w-auto">
             <Button variant="default" onClick={downloadCSV} className="shadow-sm bg-zinc-900 hover:bg-zinc-800 text-white w-full sm:w-auto">
               <Download className="w-4 h-4 mr-2" />
-              Download {(searchQuery || startDate || statusFilter !== "all" || gateFilter !== "all") ? "Filtered" : "CSV"} Report
+              Download {searchQuery ? "Filtered" : "CSV"} Report
             </Button>
           </div>
         </div>
         
         {/* Analytics Cards */}
         <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 md:gap-6">
-          <Card className="border-t-4 border-t-blue-600 shadow-sm">
+          <Card className="shadow-sm border">
             <CardHeader className="pb-2">
               <CardTitle className="text-xs md:text-sm font-medium text-zinc-500 uppercase tracking-wider">Total Visitors Today</CardTitle>
             </CardHeader>
@@ -333,8 +382,8 @@ export default function AdminDashboard() {
               <div className="text-3xl md:text-4xl font-bold text-zinc-900">{totalToday}</div>
             </CardContent>
           </Card>
-          
-          <Card className="border-t-4 border-t-green-600 shadow-sm">
+
+          <Card className="shadow-sm border">
             <CardHeader className="pb-2">
               <CardTitle className="text-xs md:text-sm font-medium text-zinc-500 uppercase tracking-wider">Currently Inside</CardTitle>
             </CardHeader>
@@ -343,18 +392,18 @@ export default function AdminDashboard() {
             </CardContent>
           </Card>
 
-          <Card className="border-t-4 border-t-purple-600 shadow-sm">
+          <Card className="shadow-sm border">
             <CardHeader className="pb-2">
               <CardTitle className="text-xs md:text-sm font-medium text-zinc-500 uppercase tracking-wider">Active Gate Alerts</CardTitle>
             </CardHeader>
             <CardContent>
-              <div className="text-3xl md:text-4xl font-bold text-purple-600">
+              <div className="text-3xl md:text-4xl font-bold text-amber-600">
                 {visitors.filter(v => v.status === "pending").length}
               </div>
             </CardContent>
           </Card>
 
-          <Card className="border-t-4 border-t-zinc-900 shadow-sm">
+          <Card className="shadow-sm border">
             <CardHeader className="pb-2">
               <CardTitle className="text-xs md:text-sm font-medium text-zinc-500 uppercase tracking-wider">Lifetime Visitors</CardTitle>
             </CardHeader>
@@ -364,7 +413,7 @@ export default function AdminDashboard() {
               </div>
             </CardContent>
           </Card>
-        </div> 
+        </div>
 
         {/* Master Log Table */}
         <Card className="shadow-sm">
@@ -374,81 +423,74 @@ export default function AdminDashboard() {
                 <CardTitle>Master Visitor Log</CardTitle>
                 <CardDescription>Comprehensive record of all building access.</CardDescription>
               </div>
-              <div className="w-full md:w-80">
-                <label className="text-xs font-semibold text-zinc-500 mb-1.5 block">Search Records</label>
-                <Input
-                  placeholder="Search name, host, or vehicle..."
-                  value={searchQuery}
-                  onChange={(e) => setSearchQuery(e.target.value)}
-                  className="bg-white h-10 w-full"
-                />
-              </div>
             </div>
 
             {/* RESPONSIVE FILTERS SECTION */}
             <div className="bg-zinc-50/50 p-4 rounded-xl border border-zinc-100">
-              <div className="flex items-center gap-2 text-sm font-semibold text-zinc-700 mb-4">
-                <Filter className="w-4 h-4 text-zinc-500" /> Filter Options
-              </div>
-              
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
-                
-                {/* Gate Dropdown */}
-                <div className="space-y-1.5 w-full">
-                  <label className="text-xs font-medium text-zinc-500 block">Entry Gate</label>
-                  <select
-                    className="h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 text-zinc-700 font-medium"
-                    value={gateFilter}
-                    onChange={(e) => setGateFilter(e.target.value)}
-                  >
-                    <option value="all">All Gates</option>
-                    <option value="unassigned">Unassigned (Walk-ins)</option>
-                    {gates.map((gate) => (
-                      <option key={gate.id} value={gate.id}>
-                        {gate.name}
-                      </option>
-                    ))}
-                  </select>
+              <div className="flex flex-col sm:flex-row sm:items-center gap-4">
+                <div className="flex items-center gap-2 text-sm font-semibold text-zinc-700 shrink-0">
+                  <Search className="w-4 h-4 text-zinc-500" /> Filter Records
                 </div>
 
-                {/* Status Dropdown */}
-                <div className="space-y-1.5 w-full">
-                  <label className="text-xs font-medium text-zinc-500 block">Status</label>
-                  <select
-                    className="h-10 w-full rounded-md border border-zinc-200 bg-white px-3 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600 text-zinc-700 font-medium"
-                    value={statusFilter}
-                    onChange={(e) => setStatusFilter(e.target.value)}
-                  >
-                    <option value="all">All Statuses</option>
-                    <option value="pending">Pending</option>
-                    <option value="checked_in">Inside (Checked In)</option>
-                    <option value="checked_out">Departed (Checked Out)</option>
-                    <option value="auto_checked_out">Auto Checked Out</option>
-                  </select>
-                </div>
+                <div className="flex flex-col sm:flex-row gap-3 w-full items-end sm:items-center min-w-0">
+                  <div className="flex items-center gap-2 w-full min-w-0">
+                    <label className="text-xs font-medium text-zinc-500 shrink-0">Search</label>
+                    <Input
+                      placeholder="Name, host, or vehicle..."
+                      value={searchQuery}
+                      onChange={(e) => setSearchQuery(e.target.value)}
+                      className="bg-white h-9 w-full text-sm border border-zinc-200 rounded-md focus:ring-2 focus:ring-indigo-500 outline-none"
+                    />
+                  </div>
 
-                {/* Start Date */}
-                <div className="space-y-1.5 w-full">
-                  <label className="text-xs font-medium text-zinc-500 block">From Date</label>
-                  <Input
-                    type="date"
-                    className="h-10 w-full bg-white text-zinc-700"
-                    value={startDate}
-                    onChange={(e) => setStartDate(e.target.value)}
-                  />
-                </div>
+                  <div className="flex items-center gap-2 w-full min-w-0">
+                    <label className="text-xs font-medium text-zinc-500 shrink-0">Gate</label>
+                    <select
+                      value={gateFilter}
+                      onChange={(e) => setGateFilter(e.target.value)}
+                      className="bg-white h-9 w-full text-sm border border-zinc-200 rounded-md focus:ring-2 focus:ring-indigo-500 outline-none"
+                    >
+                      <option value="all">All Gates</option>
+                      {gates.map((g) => (
+                        <option key={g.id} value={g.id}>{g.name}</option>
+                      ))}
+                    </select>
+                  </div>
 
-                {/* End Date */}
-                <div className="space-y-1.5 w-full">
-                  <label className="text-xs font-medium text-zinc-500 block">To Date</label>
-                  <Input
-                    type="date"
-                    className="h-10 w-full bg-white text-zinc-700"
-                    value={endDate}
-                    onChange={(e) => setEndDate(e.target.value)}
-                  />
-                </div>
+                  <div className="flex items-center gap-2 w-full min-w-0">
+                    <label className="text-xs font-medium text-zinc-500 shrink-0">Status</label>
+                    <select
+                      value={statusFilter}
+                      onChange={(e) => setStatusFilter(e.target.value)}
+                      className="bg-white h-9 w-full text-sm border border-zinc-200 rounded-md focus:ring-2 focus:ring-indigo-500 outline-none"
+                    >
+                      <option value="all">All Status</option>
+                      <option value="pending">Pending</option>
+                      <option value="checked_in">Checked In</option>
+                      <option value="checked_out">Checked Out</option>
+                    </select>
+                  </div>
 
+                  <div className="flex items-center gap-2 w-full min-w-0">
+                    <label className="text-xs font-medium text-zinc-500 shrink-0">From</label>
+                    <Input
+                      type="date"
+                      value={startDate}
+                      onChange={(e) => setStartDate(e.target.value)}
+                      className="bg-white h-9 w-full text-sm border border-zinc-200 rounded-md focus:ring-2 focus:ring-indigo-500 outline-none"
+                    />
+                  </div>
+
+                  <div className="flex items-center gap-2 w-full min-w-0">
+                    <label className="text-xs font-medium text-zinc-500 shrink-0">To</label>
+                    <Input
+                      type="date"
+                      value={endDate}
+                      onChange={(e) => setEndDate(e.target.value)}
+                      className="bg-white h-9 w-full text-sm border border-zinc-200 rounded-md focus:ring-2 focus:ring-indigo-500 outline-none"
+                    />
+                  </div>
+                </div>
               </div>
             </div>
           </CardHeader>
@@ -457,87 +499,109 @@ export default function AdminDashboard() {
             {loading ? (
               <p className="text-zinc-500 py-6 text-center">Loading reports...</p>
             ) : filteredVisitors.length === 0 ? (
-              <p className="text-zinc-500 py-6 text-center">
-                {(searchQuery || startDate || statusFilter !== "all" || gateFilter !== "all") ? "No matching visitors found for these filters." : "No records found."}
-              </p>
+                <div className="text-center py-12">
+                  <UserCircle className="w-12 h-12 text-zinc-300 mx-auto mb-3" />
+                  <p className="text-zinc-500">
+                    {searchQuery ? "No matching visitors found for this search." : "No records found."}
+                  </p>
+                </div>
             ) : (
-              <div className="rounded-none sm:rounded-md border-y sm:border overflow-x-auto">
-                <Table>
+              <div className="overflow-x-auto">
+                <Table className="w-full">
                   <TableHeader className="bg-zinc-50">
                     <TableRow>
-                      <TableHead className="whitespace-nowrap">Date</TableHead>
-                      <TableHead className="whitespace-nowrap">Visitor Details</TableHead>
-                      <TableHead className="whitespace-nowrap">Entry Gate</TableHead>
-                      <TableHead className="whitespace-nowrap">Status</TableHead>
-                      <TableHead className="whitespace-nowrap">Time In</TableHead>
-                      <TableHead className="whitespace-nowrap">Time Out</TableHead>
+                      <TableHead className="whitespace-nowrap font-medium text-zinc-600">
+                        <SortableHeader sortKey="created_at" onSort={handleSort} sortConfig={sortConfig}>Date</SortableHeader>
+                      </TableHead>
+                      <TableHead className="font-medium text-zinc-600">
+                        <SortableHeader sortKey="name" onSort={handleSort} sortConfig={sortConfig}>Visitor Details</SortableHeader>
+                      </TableHead>
+                      <TableHead className="whitespace-nowrap font-medium text-zinc-600">
+                        <SortableHeader sortKey="gate_id" onSort={handleSort} sortConfig={sortConfig}>Entry Gate</SortableHeader>
+                      </TableHead>
+                      <TableHead className="whitespace-nowrap font-medium text-zinc-600">
+                        <SortableHeader sortKey="status" onSort={handleSort} sortConfig={sortConfig}>Status</SortableHeader>
+                      </TableHead>
+                      <TableHead className="whitespace-nowrap font-medium text-zinc-600">
+                        <SortableHeader sortKey="created_at" onSort={handleSort} sortConfig={sortConfig}>Time In</SortableHeader>
+                      </TableHead>
+                      <TableHead className="whitespace-nowrap font-medium text-zinc-600">
+                        <SortableHeader sortKey="checked_out_at" onSort={handleSort} sortConfig={sortConfig}>Time Out</SortableHeader>
+                      </TableHead>
+                      <TableHead className="whitespace-nowrap font-medium text-zinc-600 text-right">Details</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {filteredVisitors.map((visitor) => {
-                      const hasCustomData = visitor.custom_data && Object.values(visitor.custom_data).some(val => val.trim() !== "");
-                      const hasExtraInfo = visitor.host_name || visitor.purpose || visitor.vehicle_reg || hasCustomData;
+                      const avatar = visitor.photo_url ? (
+                        <img
+                          src={visitor.photo_url}
+                          alt={`${visitor.name}'s photo`}
+                          width={40}
+                          height={40}
+                          className="w-10 h-10 rounded-full object-cover border-2 border-zinc-200 cursor-pointer hover:opacity-80 transition-opacity bg-white shrink-0"
+                          onClick={() => setEnlargedPhoto(visitor.photo_url!)}
+                        />
+                      ) : (
+                        <div className="w-10 h-10 rounded-full bg-zinc-100 flex items-center justify-center border-2 border-zinc-200 text-zinc-400 shrink-0">
+                          <UserCircle className="w-6 h-6" />
+                        </div>
+                      );
 
                       return (
-                        <TableRow key={visitor.id}>
-                          <TableCell className="font-medium text-zinc-600 whitespace-nowrap">
+                        <TableRow key={visitor.id} className="hover:bg-zinc-50/80 transition-colors border-b border-zinc-100/50 last:border-0">
+                          <TableCell className="font-medium text-zinc-600 whitespace-nowrap py-4">
                             {new Date(visitor.created_at).toLocaleDateString()}
                           </TableCell>
-                          <TableCell>
+                          <TableCell className="py-4">
                             <div className="flex items-center gap-3">
-                              {visitor.photo_url ? (
-                                <Image 
-                                  src={visitor.photo_url} 
-                                  alt={`${visitor.name}'s photo`} 
-                                  width={40}
-                                  height={40}
-                                  className="w-10 h-10 rounded-full object-cover border-2 border-zinc-200 cursor-pointer hover:opacity-80 transition-opacity bg-white shrink-0"
-                                  onClick={() => setEnlargedPhoto(visitor.photo_url!)}
-                                  unoptimized
-                                />
-                              ) : (
-                                <div className="w-10 h-10 rounded-full bg-zinc-100 flex items-center justify-center border-2 border-zinc-200 text-zinc-400 shrink-0">
-                                  <UserCircle className="w-6 h-6" />
-                                </div>
-                              )}
-
-                              <div>
-                                <div className="flex items-center gap-2">
-                                  <span className="font-semibold text-zinc-900 whitespace-nowrap">{visitor.name}</span>
-                                  {hasExtraInfo && (
-                                    <button
-                                      onClick={() => setInfoModalVisitor(visitor)}
-                                      className="text-blue-600 bg-blue-50 hover:bg-blue-100 p-1.5 rounded-full transition-colors shrink-0 shadow-sm border border-blue-100"
-                                      title="View Visit Info"
-                                    >
-                                      <Info className="w-3.5 h-3.5" />
-                                    </button>
-                                  )}
-                                </div>
-                                <div className="text-xs text-zinc-500 whitespace-nowrap">{visitor.phone || "—"}</div>
+                              {avatar}
+                              <div className="min-w-0">
+                                <p className="font-semibold text-zinc-900 whitespace-nowrap overflow-hidden text-overflow-ellipsis">{visitor.name}</p>
+                                <p className="text-xs text-zinc-500 whitespace-nowrap overflow-hidden text-overflow-ellipsis">{visitor.phone || "—"}</p>
                               </div>
                             </div>
                           </TableCell>
-                          
-                          <TableCell className="whitespace-nowrap">
-                             <span className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-2 py-1 text-xs font-medium text-zinc-600 ring-1 ring-inset ring-zinc-500/10">
-                                <DoorOpen className="h-3 w-3" />
-                                {getGateName(visitor.gate_id)}
-                             </span>
-                          </TableCell>                 
-                          <TableCell className="whitespace-nowrap">
-                            {visitor.status === "pending" && <span className="text-amber-600 text-xs font-bold uppercase">Pending</span>}
-                            {visitor.status === "checked_in" && <span className="text-green-600 text-xs font-bold uppercase">Inside</span>}
-                            {visitor.status === "checked_out" && <span className="text-zinc-500 text-xs font-bold uppercase">Departed</span>}
-                            {visitor.status === "auto_checked_out" && <span className="text-purple-600 text-xs font-bold uppercase">Auto-Departed</span>}
+                          <TableCell className="whitespace-nowrap py-4">
+                            <span className="inline-flex items-center gap-1.5 rounded-md bg-zinc-100 px-2 py-1 text-xs font-medium text-zinc-600 ring-1 ring-inset ring-zinc-500/10">
+                              <DoorOpen className="h-3 w-3" />
+                              {getGateName(visitor.gate_id)}
+                            </span>
                           </TableCell>
-                          <TableCell className="text-sm whitespace-nowrap">
-                            {new Date(visitor.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                          <TableCell className="whitespace-nowrap py-4">
+                            {visitor.status === "pending" && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-amber-50 px-2 py-1 text-xs font-bold text-amber-700 uppercase">
+                                <Clock className="h-3 w-3" /> Waiting Review
+                              </span>
+                            )}
+                            {visitor.status === "checked_in" && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-green-50 px-2 py-1 text-xs font-bold text-green-700 uppercase">
+                                <LogIn className="h-3 w-3" /> Inside
+                              </span>
+                            )}
+                            {visitor.status === "checked_out" && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-1 text-xs font-bold text-zinc-700 uppercase">
+                                <LogOut className="h-3 w-3" /> Departed
+                              </span>
+                            )}
+                            {!["pending", "checked_in", "checked_out"].includes(visitor.status) && (
+                              <span className="inline-flex items-center gap-1 rounded-md bg-zinc-100 px-2 py-1 text-xs font-bold text-zinc-700 uppercase">
+                                {visitor.status.replace(/_/g, " ").toUpperCase()}
+                              </span>
+                            )}
                           </TableCell>
-                          <TableCell className="text-sm text-zinc-500 whitespace-nowrap">
-                            {visitor.checked_out_at 
-                              ? new Date(visitor.checked_out_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) 
+                          <TableCell className="text-sm whitespace-nowrap py-4">
+                            {new Date(visitor.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                          </TableCell>
+                          <TableCell className="text-sm text-zinc-500 whitespace-nowrap py-4">
+                            {visitor.checked_out_at
+                              ? new Date(visitor.checked_out_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })
                               : "--"}
+                          </TableCell>
+                          <TableCell className="whitespace-nowrap py-4 text-right">
+                            <Button variant="outline" size="sm" onClick={() => setInfoModalVisitor(visitor)}>
+                              <UserCircle className="w-3.5 h-3.5 mr-1.5" /> Details
+                            </Button>
                           </TableCell>
                         </TableRow>
                       );
@@ -555,7 +619,6 @@ export default function AdminDashboard() {
       {infoModalVisitor && (
         <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4 backdrop-blur-sm">
           <Card className="w-full max-w-sm shadow-2xl relative border-0 overflow-hidden bg-white max-h-[80vh] overflow-y-auto">
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-blue-500"></div>
             <button onClick={() => setInfoModalVisitor(null)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors">
               <X size={18} />
             </button>

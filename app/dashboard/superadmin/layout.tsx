@@ -4,7 +4,7 @@ import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname, useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase"
-import { Building2, LayoutDashboard, CreditCard, LogOut, Receipt, Settings, Menu, X } from "lucide-react";
+import { Building2, LayoutDashboard, CreditCard, LogOut, Receipt, Settings, Menu, X, LifeBuoy } from "lucide-react";
 
 export default function SuperadminLayout({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
@@ -112,6 +112,9 @@ export default function SuperadminLayout({ children }: { children: React.ReactNo
               <Link href="/dashboard/superadmin/transactions" onClick={() => setIsMobileMenuOpen(false)} className={getLinkClass("/dashboard/superadmin/transactions")}>
                 <Receipt size={18} /> Master Ledger
               </Link>
+              <Link href="/dashboard/superadmin/support" onClick={() => setIsMobileMenuOpen(false)} className={getLinkClass("/dashboard/superadmin/support")}>
+                <LifeBuoy size={18} /> Support Desk
+              </Link>
               <Link href="/dashboard/superadmin/settings" onClick={() => setIsMobileMenuOpen(false)} className={getLinkClass("/dashboard/superadmin/settings")}>
                 <Settings size={18} /> Account Settings
               </Link>
@@ -148,6 +151,9 @@ export default function SuperadminLayout({ children }: { children: React.ReactNo
           </Link>
           <Link href="/dashboard/superadmin/transactions" className={getLinkClass("/dashboard/superadmin/transactions")}>
             <Receipt size={18} /> Master Ledger
+          </Link>
+          <Link href="/dashboard/superadmin/support" className={getLinkClass("/dashboard/superadmin/support")}>
+            <LifeBuoy size={18} /> Support Desk
           </Link>
           <Link href="/dashboard/superadmin/settings" className={getLinkClass("/dashboard/superadmin/settings")}>
             <Settings size={18} /> Account Settings

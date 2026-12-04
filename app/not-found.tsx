@@ -4,14 +4,8 @@ import { ShieldAlert, ArrowLeft } from "lucide-react";
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen bg-zinc-50 flex flex-col items-center justify-center font-sans relative overflow-hidden selection:bg-zinc-200 selection:text-zinc-900">
-      
-      {/* Background Elements to match the main theme */}
-      <div className="absolute inset-0 z-0 bg-[linear-gradient(to_right,#80808012_1px,transparent_1px),linear-gradient(to_bottom,#80808012_1px,transparent_1px)] bg-[size:24px_24px]"></div>
-      <div className="absolute top-[20%] left-[20%] h-[400px] w-[400px] rounded-full bg-zinc-300/20 blur-[100px] pointer-events-none" />
-      <div className="absolute bottom-[20%] right-[20%] h-[400px] w-[400px] rounded-full bg-red-400/10 blur-[100px] pointer-events-none" />
-
-      <div className="relative z-10 text-center px-6">
+    <div className="min-h-screen bg-zinc-50 flex flex-col items-center justify-center font-sans selection:bg-zinc-200 selection:text-zinc-900">
+      <div className="text-center px-6">
         {/* Animated Security Icon */}
         <div className="relative inline-block mb-8">
           <div className="absolute inset-0 bg-red-100 rounded-full blur-xl animate-pulse"></div>

@@ -1,5 +1,9 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { isValidKenyanPhone, requireKenyanPhoneNumber } from "@/lib/validation";
+import { isStrongPassword, MIN_PASSWORD_LENGTH, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/password-policy";
+import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { sendNewRegistrationAlert, ADMIN_NOTIFICATION_EMAIL } from "@/lib/email";
 
 // We MUST use the Service Role Key here to safely bypass RLS 
 // and to be allowed to create Auth users on the backend.
@@ -8,25 +12,72 @@ const supabaseAdmin = createClient(
   process.env.SUPABASE_SERVICE_ROLE_KEY! 
 );
 
+const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+
 export async function POST(request: Request) {
   try {
-    const { companyName, address, fullName, email, phone, password } = await request.json();
+    // Rate limit per IP (5 registrations per minute)
+    const ip = getClientIp(request);
+    const rate = rateLimit(`register:${ip}`, 5, 60_000);
+    if (!rate.allowed) {
+      return NextResponse.json({ error: "Too many registration attempts. Try again later." }, { status: 429 });
+    }
+
+    const { companyName, address, fullName, email, phone, password, logoUrl } = await request.json();
 
     if (!companyName || !fullName || !email || !password) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    }
+
+    // Email format validation
+    if (!EMAIL_REGEX.test(String(email).trim())) {
+      return NextResponse.json({ error: "Invalid email address" }, { status: 400 });
+    }
+
+    // Password strength validation
+    if (!isStrongPassword(password)) {
+      return NextResponse.json({ error: PASSWORD_REQUIREMENTS_MESSAGE }, { status: 400 });
+    }
+
+    // Phone validation (optional but validated if provided)
+    if (phone && !isValidKenyanPhone(phone)) {
+      return NextResponse.json({ error: "Invalid phone number format" }, { status: 400 });
+    }
+
+    const trimmedEmail = String(email).trim().toLowerCase();
+
+    // Check for duplicate email in auth
+    const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers({
+      page: 1,
+      perPage: 1,
+    });
+    const emailExists = (existingUsers?.users || []).some(u => u.email?.toLowerCase() === trimmedEmail);
+    if (emailExists) {
+      return NextResponse.json({ error: "Account already exists for this email" }, { status: 409 });
+    }
+
+    // Check for duplicate company name
+    const { data: existingCompany } = await supabaseAdmin
+      .from("companies")
+      .select("id")
+      .eq("name", companyName.trim())
+      .maybeSingle();
+    if (existingCompany) {
+      return NextResponse.json({ error: "Company name already registered" }, { status: 409 });
     }
 
     // 1. Create the Company (Locked & Pending, saving all contact info)
     const { data: company, error: companyError } = await supabaseAdmin
       .from("companies")
       .insert([{
-        name: companyName,
-        address: address,         // Saved physical address
-        contact_name: fullName,   // Saved admin name
-        contact_email: email,     // Saved email
-        contact_phone: phone,     // Saved phone number
-        is_locked: true, 
-        subscription_status: "pending_approval", 
+        name: companyName.trim(),
+        address: address?.trim() || null,
+        contact_name: fullName.trim(),
+        contact_email: trimmedEmail,
+        contact_phone: phone ? requireKenyanPhoneNumber(phone) : null,
+        logo_url: logoUrl || null,
+        is_locked: true,
+        subscription_status: "pending_approval",
         amount_paid: 0
       }])
       .select()
@@ -36,14 +87,14 @@ export async function POST(request: Request) {
 
     // 2. Create the Admin User in Supabase Auth
     const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
-      email: email,
+      email: trimmedEmail,
       password: password,
-      email_confirm: true, 
+      email_confirm: true,
     });
 
     if (authError) {
       await supabaseAdmin.from("companies").delete().eq("id", company.id);
-      throw authError;
+      return NextResponse.json({ error: "Failed to create account" }, { status: 500 });
     }
 
     // 3. Create the Profile linking the User to the new Company
@@ -52,18 +103,65 @@ export async function POST(request: Request) {
       .insert([{
         id: authData.user.id,
         company_id: company.id,
-        full_name: fullName,
+        full_name: fullName.trim(),
         role: "company_admin" 
       }]);
 
     if (profileError) {
-      throw profileError;
+      // Rollback auth user and company
+      await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
+      await supabaseAdmin.from("companies").delete().eq("id", company.id);
+      return NextResponse.json({ error: "Failed to create profile" }, { status: 500 });
+    }
+
+    // 4. Send emails (non-blocking: do not fail registration if email fails)
+    try {
+      // Determine admin notification recipients
+      const adminEmails: string[] = [];
+      if (ADMIN_NOTIFICATION_EMAIL) {
+        adminEmails.push(ADMIN_NOTIFICATION_EMAIL);
+      } else {
+        // Fallback: query superadmin emails
+        const { data: superAdminProfiles } = await supabaseAdmin
+          .from("profiles")
+          .select("id")
+          .or("role.eq.super_admin,role.eq.superadmin");
+
+        const superAdminIds = (superAdminProfiles || []).map(p => p.id);
+
+        if (superAdminIds.length > 0) {
+          const { data: superAdminUsers } = await supabaseAdmin.auth.admin.listUsers({
+            page: 1,
+            perPage: 1000,
+          });
+          const superAdminEmails = (superAdminUsers?.users || [])
+            .filter(u => superAdminIds.includes(u.id) && u.email)
+            .map(u => u.email!);
+          adminEmails.push(...superAdminEmails);
+        }
+      }
+
+      // Alert each admin
+      await Promise.all(adminEmails.map(adminEmail =>
+        sendNewRegistrationAlert({
+          to: adminEmail,
+          companyName: company.name,
+          contactName: fullName.trim(),
+          contactEmail: trimmedEmail,
+          contactPhone: phone ? requireKenyanPhoneNumber(phone) : undefined,
+          companyId: company.id,
+        })
+      ));
+    } catch (emailErr) {
+      // Email failures should not block registration
+      console.error("Registration email error:", emailErr);
     }
 
     return NextResponse.json({ success: true, companyId: company.id });
 
   } catch (error: any) {
     console.error("Registration Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+    // Generic error message - never leak internals to client
+    return NextResponse.json({ error: "Registration failed" }, { status: 500 });
   }
 }

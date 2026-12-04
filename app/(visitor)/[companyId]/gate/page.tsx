@@ -368,7 +368,7 @@ function CheckInFormContent() {
   }
 
   return (
-    <Card className="w-full max-w-md shadow-2xl relative border-t-4 border-t-blue-600 bg-white/95 backdrop-blur-sm z-10">
+    <Card className="w-full max-w-md shadow-xl relative bg-white z-10">
       <CardHeader className="text-center pb-6">
         <CardDescription className="uppercase tracking-widest font-bold text-xs text-blue-600 mb-1">Welcome To</CardDescription>
         <CardTitle className="text-2xl font-black text-zinc-900 tracking-tight">{companyName}</CardTitle>

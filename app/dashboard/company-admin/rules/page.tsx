@@ -156,7 +156,7 @@ export default function BuildingRulesPage() {
         <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
           
           {/* STANDARD RULES */}
-          <Card className="shadow-sm border-0 border-t-4 border-t-blue-600 bg-white h-fit">
+          <Card className="shadow-sm border bg-white h-fit">
             <CardHeader className="pb-4">
               <CardTitle className="text-lg flex items-center">
                 <ShieldCheck className="mr-2 h-5 w-5 text-blue-600" /> Standard Questions
@@ -221,7 +221,7 @@ export default function BuildingRulesPage() {
           </Card>
 
           {/* CUSTOM FORM BUILDER */}
-          <Card className="shadow-sm border-0 border-t-4 border-t-amber-500 bg-white h-fit">
+          <Card className="shadow-sm border bg-white h-fit">
             <CardHeader className="pb-4">
               <CardTitle className="flex items-center text-lg font-bold">
                 <ListPlus className="mr-2 h-5 w-5 text-amber-500" /> Custom Form Builder

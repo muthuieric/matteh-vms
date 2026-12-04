@@ -221,7 +221,6 @@ export default function BlacklistPage() {
       {showRedFlagModal && (
         <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
           <Card className="w-full max-w-md shadow-2xl relative border-0 rounded-xl overflow-hidden bg-white">
-            <div className="absolute top-0 left-0 w-full h-1.5 bg-red-600"></div>
             <button 
               onClick={() => setShowRedFlagModal(false)} 
               className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors"

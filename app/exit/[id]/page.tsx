@@ -135,10 +135,7 @@ export default function ExitPassPage() {
                   className="rounded-xl"
                   unoptimized
                 />
-                {/* Scanning overlay animation */}
-                <div className="absolute top-0 left-0 w-full h-1 bg-blue-500/50 animate-[scan_2s_ease-in-out_infinite] shadow-[0_0_15px_rgba(59,130,246,0.5)]"></div>
-              </div>
-
+              
               <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 w-full flex items-start gap-3">
                 <div className="bg-blue-600 text-white rounded-full w-6 h-6 flex items-center justify-center shrink-0 mt-0.5">
                   <span className="font-bold text-xs">i</span>
@@ -147,6 +144,7 @@ export default function ExitPassPage() {
                   Present this QR code to the security guard or automated gate scanner when exiting the premises.
                 </p>
               </div>
+            </div>
             </>
           )}
 
