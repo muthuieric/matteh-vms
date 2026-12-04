@@ -36,7 +36,7 @@ export function isLockBrokenError(error: unknown): boolean {
   ) {
     const message =
       typeof (error as { message?: unknown }).message === "string"
-        ? (error as { message: string }).message
+        ? ((error as unknown) as { message: string }).message
         : "";
     return message.includes(LOCK_BROKEN_MESSAGE);
   }
