@@ -14,8 +14,8 @@ const PLANS: Record<PlanTier, PlanConfig> = {
     tier: "basic",
     name: "Basic",
     monthlyPrice: 0,
-    includedVisitors: 500,
-    overageRate: 2,
+    includedVisitors: 0,
+    overageRate: 3,
     isTrial: false,
   },
   premium: {

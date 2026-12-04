@@ -120,7 +120,25 @@ export async function getCurrentBillingSummary(
   const planTier = company?.plan_tier || "basic";
   const normalizedTier = normalizePlan(planTier);
   const { start, end } = periodBounds();
-  const visitorCount = await getVisitorCount(supabase, companyId);
+
+  // Count unpaid visitors since the last successful payment (matches client)
+  const { data: lastPaid } = await supabase
+    .from("transactions")
+    .select("created_at")
+    .eq("company_id", companyId)
+    .in("status", ["COMPLETED", "SUCCESS", "PAID"])
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  const countStartDate = lastPaid?.created_at || start;
+
+  const { count } = await supabase
+    .from("visitors")
+    .select("*", { count: "exact", head: true })
+    .eq("company_id", companyId)
+    .gte("created_at", countStartDate);
+  const visitorCount = count || 0;
+
   const charge = calculateMonthlyCharge(normalizedTier, visitorCount);
   const isTrial = isTrialPlan(normalizedTier);
 

@@ -4,6 +4,7 @@ import { useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
 import { supabase } from "@/lib/supabase";
+import { isLockBrokenError } from "@/lib/supabase-error-handler";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
@@ -69,6 +70,12 @@ export default function LoginPage() {
       }
       
     } catch (err: unknown) {
+      // Supabase's internal lock may be "stolen" by a concurrent request
+      // during token refresh — this is benign and should not surface to the user.
+      if (isLockBrokenError(err)) {
+        setLoading(false);
+        return;
+      }
       console.error(err);
       const message = err instanceof Error ? err.message : "Invalid login credentials.";
       setError(message);

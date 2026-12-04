@@ -293,6 +293,7 @@ export default function SettingsPage() {
                 <form onSubmit={handleUpdatePassword} className="space-y-5">
                   <div className="space-y-2">
                     <Label className="font-semibold text-zinc-700">New Password</Label>
+                    <div className="relative">
                     <Input 
                       type={showNewPassword ? "text" : "password"} 
                       required 
@@ -309,9 +310,11 @@ export default function SettingsPage() {
                     >
                       {showNewPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                     </button>
+                    </div>
                   </div>
                   <div className="space-y-2">
                     <Label className="font-semibold text-zinc-700">Confirm New Password</Label>
+                    <div className="relative">
                     <Input 
                       type={showConfirmPassword ? "text" : "password"} 
                       required 
@@ -328,6 +331,7 @@ export default function SettingsPage() {
                     >
                       {showConfirmPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                     </button>
+                    </div>
                   </div>
                   <div className="pt-4">
                     <Button 

@@ -13,6 +13,8 @@ export function isPremiumVerification(method: VerificationMethod): boolean {
   return method === "sms_otp";
 }
 
+import { getAppUrl } from "@/lib/app-url";
+
 export async function sendOtp(
   supabase: SupabaseClient,
   companyId: string,
@@ -30,17 +32,21 @@ export async function sendOtp(
   });
 
   // Send via SMS gateway (Onfon / Africa's Talking)
-  try {
-    await fetch("/api/sms", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({
-        phone,
-        message: `Your Karibu VMS verification code is ${code}. Valid for 5 minutes.`,
-      }),
-    });
-  } catch {
-    // SMS failure should not block flow; code is stored
+  const { data: { session } } = await supabase.auth.getSession();
+  const res = await fetch(`${getAppUrl()}/api/sms`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+    },
+    body: JSON.stringify({
+      phone,
+      message: `Your Karibu VMS verification code is ${code}. Valid for 5 minutes.`,
+    }),
+  });
+  if (!res.ok) {
+    const body = await res.text().catch(() => "");
+    throw new Error(`SMS gateway failed (${res.status}): ${body}`);
   }
 
   return { code, expiresAt };

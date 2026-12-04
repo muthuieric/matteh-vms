@@ -274,9 +274,13 @@ export default function ManageCompaniesPage() {
     if (!window.confirm(`Are you sure you want to DELETE "${companyName}"? This will permanently remove the company, all visitors, transactions, and related data. This cannot be undone.`)) return;
 
     try {
+      const { data: { session } } = await supabase.auth.getSession();
       const response = await fetch(`/api/companies/${companyId}`, {
         method: "DELETE",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
       });
 
       const data = await response.json();

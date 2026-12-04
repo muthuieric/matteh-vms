@@ -34,9 +34,9 @@ const SortableHeader = ({
   };
 
   return (
-    <TableHead className="whitespace-nowrap cursor-pointer select-none hover:bg-zinc-100 flex items-center gap-1" onClick={() => onSort(sortKey)}>
+    <span className="whitespace-nowrap cursor-pointer select-none hover:bg-zinc-100 inline-flex items-center gap-1" onClick={() => onSort(sortKey)}>
       {children} {getSortIcon(sortKey)}
-    </TableHead>
+    </span>
   );
 };
 

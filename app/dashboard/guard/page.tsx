@@ -330,9 +330,13 @@ export default function GuardDashboard() {
       setVerifyingId(id);
       setOtpInput("");
 
+      const { data: { session } } = await supabase.auth.getSession();
       const response = await fetch("/api/sms", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
+        headers: {
+          "Content-Type": "application/json",
+          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+        },
         body: JSON.stringify({ 
           phone: phone, 
           message: `Your building entry code is: ${code}` 

@@ -496,6 +496,14 @@ CREATE POLICY "transactions_company" ON public.transactions
     OR EXISTS (SELECT 1 FROM public.profiles WHERE id = (select auth.uid()) AND role = 'super_admin')
   );
 
+-- support_tickets: enable RLS with company-level policy
+DROP POLICY IF EXISTS "support_tickets_company" ON public.support_tickets;
+CREATE POLICY "support_tickets_company" ON public.support_tickets
+  FOR ALL USING (
+    company_id IN (SELECT company_id FROM public.profiles WHERE id = (select auth.uid()))
+    OR EXISTS (SELECT 1 FROM public.profiles WHERE id = (select auth.uid()) AND role = 'super_admin')
+  );
+
 -- ---------- REALTIME ----------
 DO $$
 BEGIN

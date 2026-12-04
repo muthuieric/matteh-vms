@@ -110,7 +110,7 @@ export async function POST(request: Request) {
     const message = error instanceof Error ? error.message : "Unknown error";
     console.error("SMS Error:", message);
     return NextResponse.json(
-      { error: "Failed to send SMS" },
+      { error: message || "Failed to send SMS" },
       { status: 500 }
     );
   }

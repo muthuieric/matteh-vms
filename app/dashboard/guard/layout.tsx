@@ -75,29 +75,7 @@ export default function GuardLayout({ children }: { children: React.ReactNode })
 
   return (
     <div className="flex flex-col h-screen overflow-hidden">
-      {/* Guard Header with Company Branding */}
-      <div className="bg-zinc-900 text-white p-4 shrink-0 z-20 shadow-md">
-        <div className="flex items-center justify-between">
-          <div className="flex items-center gap-3">
-            {logoUrl ? (
-              <Image src={logoUrl} alt={`${companyName} Logo`} width={32} height={32} className="h-8 w-auto rounded border border-zinc-700 bg-white" />
-            ) : (
-              <div className="h-8 w-8 bg-amber-500 rounded-lg flex items-center justify-center text-white font-bold text-xs">
-                {companyName?.[0] || "V"}
-              </div>
-            )}
-            <div>
-              <h2 className="text-sm font-bold text-zinc-100 tracking-tight">{companyName || "Guard Station"}</h2>
-              <p className="text-[10px] text-zinc-400 uppercase tracking-wider">Visitor Management</p>
-            </div>
-          </div>
-          <div className="flex items-center gap-4">
-            <Button variant="outline" size="sm" onClick={handleLogout}>
-              <LogOut className="w-4 h-4" /> Sign Out
-            </Button>
-          </div>
-        </div>
-      </div>
+
       <main className="flex-1 overflow-y-auto bg-zinc-50">
         {children}
       </main>

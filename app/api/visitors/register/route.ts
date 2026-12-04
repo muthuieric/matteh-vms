@@ -151,7 +151,7 @@ export async function POST(request: Request) {
           .eq("id", visitor.id);
       }
     } else if (method === "sms_otp" && normalizedPhone) {
-      await sendOtp(supabaseAdmin, companyId, normalizedPhone).catch(() => {});
+      await sendOtp(supabaseAdmin, companyId, normalizedPhone).catch((e) => console.error("sendOtp failed:", e));
     }
 
     return NextResponse.json({
