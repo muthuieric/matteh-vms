@@ -15,11 +15,28 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import { X, UserCircle, LogOut, Search, Clock, CheckCircle2, UserPlus, Info, DoorOpen, QrCode, Printer, ShieldCheck, Keyboard, Key } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
+import { useCompanyProfile } from "@/hooks/useCompanyProfile";
+import { ConfirmDialog } from "@/components/ui/dialogs";
 import { useToast } from "@/components/ui/toast";
 
-// Import the modal component for manual registration
 import AddVisitorModal from "@/components/AddVisitorModal";
+
+import {
+  X,
+  UserCircle,
+  LogOut,
+  Search,
+  Clock,
+  CheckCircle2,
+  UserPlus,
+  Info,
+  DoorOpen,
+  QrCode,
+  Printer,
+  ShieldCheck,
+  Keyboard,
+} from "lucide-react";
 
 type Visitor = {
   id: string;
@@ -34,34 +51,28 @@ type Visitor = {
   company_id: string;
   photo_url?: string;
   host_name?: string;
-  host_confirmed?: boolean; // NEW: Added host_confirmed
+  host_confirmed?: boolean;
   purpose?: string;
   vehicle_reg?: string;
-  custom_data?: Record<string, string>; // Holds dynamic form answers
-  gate_id?: string | null; // NEW: Added gate_id to track entry point
+  custom_data?: Record<string, string>;
+  gate_id?: string | null;
 };
 
 export default function GuardDashboard() {
   const router = useRouter();
   const { toast } = useToast();
+  const { companyId, company, isLocked, loading: profileLoading } = useCompanyProfile();
+
   const [visitors, setVisitors] = useState<Visitor[]>([]);
   const [loading, setLoading] = useState(true);
-  
-  // State to securely hold the logged-in guard's assigned building/company
-  const [companyId, setCompanyId] = useState<string | null>(null);
-  
-  // NEW: State to hold the guard's specific assigned gate
+
   const [guardGateId, setGuardGateId] = useState<string | null>(null);
   const [guardGateName, setGuardGateName] = useState<string>("All Gates");
 
-  // State to hold our custom field mapping
   const [customFieldLabels, setCustomFieldLabels] = useState<Record<string, string>>({});
-  
-  // Search and Filter State
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "checked_in">("all");
 
-  // Dynamic Form Rules (Fetched from Admin Settings)
   const [requirePhoto, setRequirePhoto] = useState<boolean>(false);
   const [askPhone, setAskPhone] = useState<boolean>(true);
   const [askId, setAskId] = useState<boolean>(true);
@@ -69,30 +80,30 @@ export default function GuardDashboard() {
   const [askPurpose, setAskPurpose] = useState<boolean>(false);
   const [askVehicle, setAskVehicle] = useState<boolean>(false);
 
-  // NEW: State for checking if the account is locked
-  const [isLocked, setIsLocked] = useState<boolean>(false);
-
-  // OTP & Request States
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
-  const [sendingOtpId, setSendingOtpId] = useState<string | null>(null); 
+  const [sendingOtpId, setSendingOtpId] = useState<string | null>(null);
   const [otpInput, setOtpInput] = useState("");
 
-  // Modals State
   const [showAddModal, setShowAddModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [enlargedPhoto, setEnlargedPhoto] = useState<string | null>(null);
   const [infoModalVisitor, setInfoModalVisitor] = useState<Visitor | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [showConfirmDialog, setShowConfirmDialog] = useState(false);
+  const [confirmAction, setConfirmAction] = useState<(() => void) | null>(null);
+  const [confirmTitle, setConfirmTitle] = useState("");
+  const [confirmDescription, setConfirmDescription] = useState("");
 
-  // Refs for keyboard shortcuts
   const searchInputRef = useRef<HTMLInputElement>(null);
+  const isLockedRef = useRef(isLocked);
 
-  // Keyboard shortcuts
+  useEffect(() => {
+    isLockedRef.current = isLocked;
+  }, [isLocked]);
+
   useEffect(() => {
     const handleKeyDown = (e: KeyboardEvent) => {
-      // Don't trigger shortcuts when typing in inputs
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
-        // Except for Escape to close modals
         if (e.key === "Escape") {
           if (showAddModal) setShowAddModal(false);
           if (showQrModal) setShowQrModal(false);
@@ -151,53 +162,47 @@ export default function GuardDashboard() {
   }, [showAddModal, showQrModal, enlargedPhoto, infoModalVisitor, showShortcuts, isLocked]);
 
   useEffect(() => {
+    if (!companyId) {
+      setLoading(false);
+      return;
+    }
+
     const initializeDashboard = async () => {
-      // 1. Get the currently logged-in guard's authentication session
+      // Resolve the guard's own profile to find their assigned gate_id.
       const { data: authData, error: authError } = await supabase.auth.getUser();
-      
       if (authError || !authData.user) {
-        console.error("Authentication error:", authError);
         setLoading(false);
         return;
       }
 
-      // 2. Look up their assigned company_id AND gate_id in the profiles table
-      const { data: profileData, error: profileError } = await supabase
+      const { data: profileData } = await supabase
         .from("profiles")
-        .select("company_id, gate_id")
+        .select("gate_id")
         .eq("id", authData.user.id)
         .single();
 
-      if (profileError || !profileData?.company_id) {
-        console.error("Could not load guard profile:", profileError);
-        setLoading(false);
-        return;
-      }
-
-      const currentCompanyId = profileData.company_id;
-      const currentGateId = profileData.gate_id;
-      
-      setCompanyId(currentCompanyId);
+      const currentGateId = profileData?.gate_id ?? null;
       setGuardGateId(currentGateId);
 
-      // 2.5 Fetch the Gate Name if they are assigned to one
       if (currentGateId) {
         const { data: gateData } = await supabase
           .from("gates")
           .select("name")
           .eq("id", currentGateId)
           .single();
-          
+
         if (gateData) setGuardGateName(gateData.name);
       }
 
-      // 3. Fetch company rules & custom fields mapping
+      // Load company settings scoped by companyId.
       const { data: companyData } = await supabase
         .from("companies")
-        .select("require_photo, ask_phone, ask_id, ask_host, ask_purpose, ask_vehicle, custom_fields, is_locked, subscription_ends_at")
-        .eq("id", currentCompanyId)
-        .single();
-        
+        .select(
+          "require_photo, ask_phone, ask_id, ask_host, ask_purpose, ask_vehicle, custom_fields, is_locked, subscription_ends_at"
+        )
+        .eq("id", companyId)
+        .maybeSingle();
+
       if (companyData) {
         setRequirePhoto(companyData.require_photo || false);
         setAskPhone(companyData.ask_phone !== false);
@@ -206,48 +211,41 @@ export default function GuardDashboard() {
         setAskPurpose(companyData.ask_purpose || false);
         setAskVehicle(companyData.ask_vehicle || false);
 
-        // CHECK LOCK STATUS
-        const isExpired = companyData.subscription_ends_at ? new Date(companyData.subscription_ends_at) < new Date() : false;
-        setIsLocked(companyData.is_locked || isExpired);
-
         if (companyData.custom_fields) {
           const labelMap: Record<string, string> = {};
-          // @ts-ignore
-          companyData.custom_fields.forEach((f: any) => {
+          companyData.custom_fields.forEach((f: { id: string; label: string }) => {
             labelMap[f.id] = f.label;
           });
           setCustomFieldLabels(labelMap);
         }
       }
 
-      // AUTO CHECKOUT SCRIPT: Expire OTPs for visitors who forgot to sign out
       const startOfToday = new Date();
       startOfToday.setHours(0, 0, 0, 0);
+
       try {
         await supabase
           .from("visitors")
-          .update({ 
-            status: "auto_checked_out", 
+          .update({
+            status: "auto_checked_out",
             checked_out_at: new Date().toISOString(),
-            otp_code: null // Expire the OTP automatically
+            otp_code: null,
           })
-          .eq("company_id", currentCompanyId)
+          .eq("company_id", companyId)
           .in("status", ["pending", "checked_in"])
           .lt("created_at", startOfToday.toISOString());
       } catch (err) {
         console.error("Auto-checkout script failed:", err);
       }
 
-      // 4. Fetch ONLY the visitors for this specific guard's building (AND specific gate if assigned)
       let query = supabase
         .from("visitors")
         .select("*")
-        .eq("company_id", currentCompanyId) 
+        .eq("company_id", companyId)
         .gte("created_at", startOfToday.toISOString())
         .in("status", ["pending", "checked_in"])
         .order("created_at", { ascending: false });
 
-      // Apply Gate Filter if the guard is assigned to a specific gate
       if (currentGateId) {
         query = query.eq("gate_id", currentGateId);
       }
@@ -257,18 +255,17 @@ export default function GuardDashboard() {
       if (!visitorError) {
         setVisitors(visitorData || []);
       }
-      setLoading(false);
 
-      // Set up Real-time listener for instant updates
       const channel = supabase
         .channel("guard-dashboard")
         .on(
           "postgres_changes",
           { event: "*", schema: "public", table: "visitors" },
           (payload) => {
+            if (isLockedRef.current) return;
+
             if (payload.eventType === "INSERT") {
               const newVisitor = payload.new as Visitor;
-              // FILTER REALTIME INSERTS: Only show if unassigned OR if the gate_id matches
               if (!currentGateId || newVisitor.gate_id === currentGateId) {
                 setVisitors((prev) => [newVisitor, ...prev]);
                 toast({
@@ -279,16 +276,18 @@ export default function GuardDashboard() {
                 });
               }
             } else if (payload.eventType === "UPDATE") {
-              if (payload.new.status === "checked_out" || payload.new.status === "auto_checked_out") {
+              if (
+                payload.new.status === "checked_out" ||
+                payload.new.status === "auto_checked_out"
+              ) {
                 setVisitors((prev) => prev.filter((v) => v.id !== payload.new.id));
               } else {
                 setVisitors((prev) =>
                   prev.map((v) => (v.id === payload.new.id ? (payload.new as Visitor) : v))
                 );
               }
-              
-              // Update modal if the updated visitor is currently being viewed
-              setInfoModalVisitor((prev) => 
+
+              setInfoModalVisitor((prev) =>
                 prev?.id === payload.new.id ? (payload.new as Visitor) : prev
               );
             } else if (payload.eventType === "DELETE") {
@@ -298,147 +297,179 @@ export default function GuardDashboard() {
         )
         .subscribe();
 
-      // Clean up function inside the useEffect block to grab the correct channel scope
-      return () => { supabase.removeChannel(channel); };
+      setLoading(false);
+
+      return () => {
+        supabase.removeChannel(channel);
+      };
     };
 
     const cleanup = initializeDashboard();
-    return () => { cleanup.then(fn => fn && fn()); };
-  }, [toast]);
+    return () => {
+      cleanup.then((fn) => fn && fn());
+    };
+  }, [companyId, toast]);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
-    window.location.href = "/login";
+    router.push("/login");
   };
 
-  // --- OTP LOGIC WITH DOUBLE-CLICK PREVENTION ---
-  const handleSendOTP = useCallback(async (id: string, phone: string) => {
-    if (sendingOtpId === id) return; 
-    
-    setSendingOtpId(id); 
+  const handleSendOTP = useCallback(
+    async (id: string, phone: string) => {
+      if (sendingOtpId === id) return;
 
-    try {
-      let code = "";
-      let isUnique = false;
-      while (!isUnique) {
-        code = Math.floor(1000 + Math.random() * 9000).toString();
-        const { data } = await supabase.from("visitors").select("id").eq("otp_code", code).in("status", ["pending", "checked_in"]);
-        if (!data || data.length === 0) isUnique = true; 
+      setSendingOtpId(id);
+
+      try {
+        let code = "";
+        let isUnique = false;
+        while (!isUnique) {
+          code = Math.floor(1000 + Math.random() * 9000).toString();
+          const { data } = await supabase
+            .from("visitors")
+            .select("id")
+            .eq("otp_code", code)
+            .eq("company_id", companyId)
+            .in("status", ["pending", "checked_in"]);
+          if (!data || data.length === 0) isUnique = true;
+        }
+
+        await supabase.from("visitors").update({ otp_code: code }).eq("id", id);
+        setVerifyingId(id);
+        setOtpInput("");
+
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const response = await fetch("/api/sms", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+          },
+          body: JSON.stringify({
+            phone: phone,
+            message: `Your building entry code is: ${code}`,
+          }),
+        });
+
+        if (!response.ok) {
+          throw new Error("Failed to send SMS");
+        }
+
+        toast({
+          type: "success",
+          title: "OTP sent",
+          description: `Verification code sent to ${phone}`,
+        });
+      } catch (err) {
+        console.error(err);
+        toast({
+          type: "error",
+          title: "SMS failed",
+          description: "Could not send verification code. Please try again.",
+        });
+      } finally {
+        setSendingOtpId(null);
       }
-      
-      await supabase.from("visitors").update({ otp_code: code }).eq("id", id);
-      setVerifyingId(id);
-      setOtpInput("");
+    },
+    [sendingOtpId, toast, companyId]
+  );
 
-      const { data: { session } } = await supabase.auth.getSession();
-      const response = await fetch("/api/sms", {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-        },
-        body: JSON.stringify({ 
-          phone: phone, 
-          message: `Your building entry code is: ${code}` 
-        }),
-      });
-
-      if (!response.ok) {
-        throw new Error("Failed to send SMS");
+  const handleConfirmOTP = useCallback(
+    async (visitor: Visitor) => {
+      const { data } = await supabase
+        .from("visitors")
+        .select("otp_code")
+        .eq("id", visitor.id)
+        .eq("company_id", companyId)
+        .single();
+      if (!data || data.otp_code !== otpInput.trim()) {
+        toast({
+          type: "error",
+          title: "Invalid OTP",
+          description: "The verification code is incorrect. Please try again.",
+        });
+        return;
       }
 
-      toast({
-        type: "success",
-        title: "OTP sent",
-        description: `Verification code sent to ${phone}`,
-      });
-    } catch (err) {
-      console.error(err);
-      toast({
-        type: "error",
-        title: "SMS failed",
-        description: "Could not send verification code. Please try again.",
-      });
-    } finally {
-      setSendingOtpId(null); 
-    }
-  }, [sendingOtpId, toast]);
+      try {
+        await supabase
+          .from("visitors")
+          .update({
+            status: "checked_in",
+            checked_in_at: new Date().toISOString(),
+          })
+          .eq("id", visitor.id)
+          .eq("company_id", companyId);
 
-  const handleConfirmOTP = useCallback(async (visitor: Visitor) => {
-    const { data } = await supabase.from("visitors").select("otp_code").eq("id", visitor.id).single();
-    if (!data || data.otp_code !== otpInput.trim()) {
-      toast({
-        type: "error",
-        title: "Invalid OTP",
-        description: "The verification code is incorrect. Please try again.",
-      });
-      return;
-    }
-    
-    try {
-      await supabase.from("visitors").update({ 
-        status: "checked_in",
-        checked_in_at: new Date().toISOString()
-      }).eq("id", visitor.id);
-      
-      toast({
-        type: "success",
-        title: "Visitor checked in",
-        description: `${visitor.name} has been granted access`,
-      });
-      
-      setVerifyingId(null);
-    } catch (err) {
-      console.error(err);
-      toast({
-        type: "error",
-        title: "Check-in failed",
-        description: "Could not check in visitor. Please try again.",
-      });
-    }
-  }, [otpInput, toast]);
+        toast({
+          type: "success",
+          title: "Visitor checked in",
+          description: `${visitor.name} has been granted access`,
+        });
 
-  const handleCheckOut = useCallback(async (id: string) => {
-    try {
-      await supabase.from("visitors").update({ 
-        status: "checked_out", 
-        checked_out_at: new Date().toISOString(),
-        otp_code: null // Expire (delete) the OTP upon checkout
-      }).eq("id", id);
-      
-      toast({
-        type: "success",
-        title: "Visitor checked out",
-        description: "Visitor has been checked out successfully",
-      });
-    } catch (err) {
-      console.error(err);
-      toast({
-        type: "error",
-        title: "Checkout failed",
-        description: "Could not check out visitor. Please try again.",
-      });
-    }
-  }, [toast]);
+        setVerifyingId(null);
+      } catch (err) {
+        console.error(err);
+        toast({
+          type: "error",
+          title: "Check-in failed",
+          description: "Could not check in visitor. Please try again.",
+        });
+      }
+    },
+    [otpInput, toast, companyId]
+  );
+
+  const handleCheckOut = useCallback(
+    async (id: string) => {
+      try {
+        await supabase
+          .from("visitors")
+          .update({
+            status: "checked_out",
+            checked_out_at: new Date().toISOString(),
+            otp_code: null,
+          })
+          .eq("id", id)
+          .eq("company_id", companyId);
+
+        toast({
+          type: "success",
+          title: "Visitor checked out",
+          description: "Visitor has been checked out successfully",
+        });
+      } catch (err) {
+        console.error(err);
+        toast({
+          type: "error",
+          title: "Checkout failed",
+          description: "Could not check out visitor. Please try again.",
+        });
+      }
+    },
+    [toast, companyId]
+  );
 
   const handlePrintQr = useCallback(() => {
-    const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ''}`;
+    const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`;
     const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(url)}`;
-    
-    // Open a new window for printing
-    const printWindow = window.open('', '', 'width=800,height=800');
+
+    const printWindow = window.open("", "", "width=800,height=800");
     if (printWindow) {
       printWindow.document.write(`
         <html>
           <head>
             <title>Print Gate QR Code</title>
             <style>
-              body { font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; color: #18181b; }
-              .container { text-align: center; border: 2px dashed #e4e4e7; padding: 40px; border-radius: 24px; max-width: 500px; }
-              h1 { margin-bottom: 8px; font-size: 36px; font-weight: 900; letter-spacing: -0.02em; }
-              p { color: #71717a; margin-bottom: 32px; font-size: 18px; font-weight: 500; }
-              img { width: 300px; height: 300px; display: block; margin: 0 auto; border-radius: 12px; }
-              .footer { margin-top: 32px; font-size: 16px; color: #a1a1aa; font-weight: 600; text-transform: uppercase; letter-spacing: 1px; }
+              body { font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; color: #0D2842; }
+              .container { text-align: center; border: 2px dashed #DCE2EA; padding: 40px; border-radius: 16px; max-width: 500px; }
+              h1 { margin-bottom: 8px; font-size: 32px; font-weight: 800; letter-spacing: -0.02em; }
+              p { color: #4A5B70; margin-bottom: 28px; font-size: 16px; font-weight: 500; }
+              img { width: 280px; height: 280px; display: block; margin: 0 auto; border-radius: 12px; }
+              .footer { margin-top: 28px; font-size: 14px; color: #0A6A90; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; }
               @media print {
                 .container { border: none; padding: 0; }
               }
@@ -459,7 +490,7 @@ export default function GuardDashboard() {
   }, [companyId, guardGateId, guardGateName]);
 
   const handleCopyLink = useCallback(() => {
-    const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ''}`;
+    const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`;
     navigator.clipboard.writeText(url);
     toast({
       type: "success",
@@ -468,38 +499,53 @@ export default function GuardDashboard() {
     });
   }, [companyId, guardGateId, toast]);
 
-  // --- UI Calculated Variables with Search & Status Filter ---
+  const handleDeleteVisitor = (id: string) => {
+    setConfirmTitle("Delete Visitor");
+    setConfirmDescription("This will permanently remove the visitor record. This action cannot be undone.");
+    setConfirmAction(() => {
+      return async () => {
+        try {
+          await supabase.from("visitors").delete().eq("id", id).eq("company_id", companyId);
+          toast({
+            type: "success",
+            title: "Visitor deleted",
+            description: "The visitor record has been removed.",
+          });
+        } catch {
+          toast({
+            type: "error",
+            title: "Delete failed",
+            description: "Could not delete the visitor record. Please try again.",
+          });
+        }
+      };
+    });
+    setShowConfirmDialog(true);
+  };
+
   const filteredVisitors = visitors.filter((v) => {
     const query = searchTerm.toLowerCase();
-    
-    let matchesSearch = v.name?.toLowerCase().includes(query) ||
-                        v.phone?.includes(searchTerm) ||
-                        v.id_number?.includes(searchTerm) ||
-                        v.host_name?.toLowerCase().includes(query) ||
-                        v.vehicle_reg?.toLowerCase().includes(query);
 
-    // Search within custom fields
+    let matchesSearch =
+      v.name?.toLowerCase().includes(query) ||
+      v.phone?.includes(searchTerm) ||
+      v.id_number?.includes(searchTerm) ||
+      v.host_name?.toLowerCase().includes(query) ||
+      v.vehicle_reg?.toLowerCase().includes(query);
+
     if (!matchesSearch && v.custom_data) {
-      matchesSearch = Object.values(v.custom_data).some(val => 
-        val && val.toLowerCase().includes(query)
+      matchesSearch = Object.values(v.custom_data).some(
+        (val) => val && typeof val === "string" && val.toLowerCase().includes(query)
       );
     }
 
     const matchesStatus = statusFilter === "all" || v.status === statusFilter;
     return matchesSearch && matchesStatus;
   });
-  
-  const totalToday = visitors.length;
-  const checkedInCount = visitors.filter(v => v.status === "checked_in").length;
-  const pendingCount = visitors.filter(v => v.status === "pending").length;
 
-  if (!companyId && !loading) {
-    return (
-      <div className="flex min-h-screen items-center justify-center bg-zinc-50">
-        <p className="text-red-600 font-medium">Error: Could not load guard profile. Are you logged in?</p>
-      </div>
-    );
-  }
+  const totalToday = visitors.length;
+  const checkedInCount = visitors.filter((v) => v.status === "checked_in").length;
+  const pendingCount = visitors.filter((v) => v.status === "pending").length;
 
   const shortcuts = [
     { key: "F", description: "Focus search" },
@@ -513,176 +559,229 @@ export default function GuardDashboard() {
     { key: "?", description: "Show shortcuts" },
   ];
 
-  return (
-    <div className="min-h-screen bg-zinc-50 p-6">
-      <div className="max-w-7xl mx-auto space-y-6">
-        
-        {/* Header Section */}
-        <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
-          <div>
-            <h1 className="text-3xl font-bold text-zinc-900">Gate Dashboard</h1>
-            <p className="text-zinc-500 flex items-center gap-1.5 mt-1">
-              <DoorOpen className="w-4 h-4" /> 
-              Live monitoring • <span className="font-semibold text-zinc-700">{guardGateName}</span>
-            </p>
-          </div>
-          <div className="flex flex-wrap items-center gap-3 w-full sm:w-auto">
-            <Button variant="outline" onClick={handleLogout} className="flex-1 sm:flex-initial border-zinc-200 text-zinc-600 hover:bg-red-50 hover:text-red-600 hover:border-red-200 bg-white/80 backdrop-blur-sm">
-              <LogOut className="w-4 h-4 mr-2" /> Sign Out
-            </Button>
-            <Button variant="outline" onClick={() => setShowQrModal(true)} className="flex-1 sm:flex-initial bg-white hover:bg-zinc-100 text-zinc-900 border-zinc-200 shadow-sm">
-              <QrCode className="w-4 h-4 mr-2" /> Show QR
-            </Button>
-            {!isLocked && (
-              <Button onClick={() => setShowAddModal(true)} className="flex-1 sm:flex-initial bg-blue-600 hover:bg-blue-700 shadow-md">
-                <UserPlus className="w-4 h-4 mr-2 hidden sm:inline-block" /> + New Visitor
-              </Button>
-            )}
-            <Button variant="ghost" size="icon" onClick={() => setShowShortcuts(true)} className="text-zinc-500 hover:text-zinc-700" title="Keyboard shortcuts (?)">
-              <Keyboard className="w-4 h-4" />
-            </Button>
-          </div>
-        </div>
+  const headerActions = (
+    <div className="flex flex-wrap items-center gap-3">
+      <Button
+        variant="outline"
+        onClick={handleLogout}
+        className="h-10 px-4 rounded-lg border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white"
+      >
+        <LogOut className="w-4 h-4 mr-2" /> Sign out
+      </Button>
+      <Button
+        variant="outline"
+        onClick={() => setShowQrModal(true)}
+        className="h-10 px-4 rounded-lg border-white/25 bg-[#FFFFFF] text-[#0D2842] font-semibold hover:bg-[#E8EEF4]"
+      >
+        <QrCode className="w-4 h-4 mr-2 text-[#0A6A90]" /> Show QR
+      </Button>
+      {!isLocked && (
+        <button
+          type="button"
+          onClick={() => setShowAddModal(true)}
+          className="inline-flex items-center justify-center h-10 px-5 rounded-lg bg-[#0D2842] text-white text-sm font-semibold border-0 border-b-4 border-b-[#F68220] hover:bg-[#0A7BA7] transition-colors cursor-pointer"
+        >
+          <UserPlus className="w-4 h-4 mr-2 text-[#F68220]" /> New visitor
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => setShowShortcuts(true)}
+        className="inline-flex items-center justify-center h-10 w-10 rounded-lg border border-white/20 bg-white/5 text-[#C9D3DF] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
+        title="Keyboard shortcuts (?)"
+        aria-label="Keyboard shortcuts"
+      >
+        <Keyboard className="w-4 h-4" />
+      </button>
+    </div>
+  );
 
-        {/* Dashboard Stats - HIDDEN IF LOCKED */}
+  return (
+    <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] overflow-x-hidden">
+      <PageHeader
+        sectionLabel="GATE OPERATIONS"
+        title={company?.name ? `${company.name} Gate Dashboard` : "Gate Dashboard"}
+        description="Manage live visitor check-ins, OTP verification, and gate activity for your assigned station."
+        actions={headerActions}
+      />
+
+      <main className="max-w-7xl mx-auto px-6 sm:px-10 py-8 space-y-8">
         {!isLocked && (
           <div className="grid grid-cols-1 sm:grid-cols-3 gap-6">
-            <Card className="bg-white/90 backdrop-blur-sm border-zinc-200/60 shadow-sm">
-              <CardContent className="p-6 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-zinc-500">Total Today</p>
-                  <h3 className="text-3xl font-bold text-zinc-900 mt-1">{totalToday}</h3>
-                </div>
-                <div className="p-3 bg-zinc-100/80 text-zinc-600 rounded-full">
-                  <UserPlus className="w-6 h-6" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card className="bg-white/90 backdrop-blur-sm border-zinc-200/60 shadow-sm">
-              <CardContent className="p-6 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-zinc-500">Pending</p>
-                  <h3 className="text-3xl font-bold text-zinc-900 mt-1">{pendingCount}</h3>
-                </div>
-                <div className="p-3 bg-amber-100/80 text-amber-600 rounded-full">
-                  <Clock className="w-6 h-6" />
-                </div>
-              </CardContent>
-            </Card>
-            <Card className="bg-white/90 backdrop-blur-sm border-zinc-200/60 shadow-sm">
-              <CardContent className="p-6 flex items-center justify-between">
-                <div>
-                  <p className="text-sm font-medium text-zinc-500">Checked In</p>
-                  <h3 className="text-3xl font-bold text-zinc-900 mt-1">{checkedInCount}</h3>
-                </div>
-                <div className="p-3 bg-green-100/80 text-green-600 rounded-full">
-                  <CheckCircle2 className="w-6 h-6" />
-                </div>
-              </CardContent>
-            </Card>
+            <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] p-6 flex items-center justify-between">
+              <div>
+                <p className="text-[12px] font-semibold tracking-[0.12em] text-[#0A6A90] uppercase">
+                  Total Today
+                </p>
+                <h3 className="text-3xl font-bold text-[#0D2842] mt-1.5">{totalToday}</h3>
+              </div>
+              <div className="p-3 bg-[#E8EEF4] text-[#0A6A90] rounded-lg border border-[#DCE2EA]">
+                <UserPlus className="w-6 h-6" />
+              </div>
+            </div>
+
+            <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] p-6 flex items-center justify-between">
+              <div>
+                <p className="text-[12px] font-semibold tracking-[0.12em] text-[#B4500A] uppercase">
+                  Pending
+                </p>
+                <h3 className="text-3xl font-bold text-[#0D2842] mt-1.5">{pendingCount}</h3>
+              </div>
+              <div className="p-3 bg-[#FFF4EB] text-[#B4500A] rounded-lg border border-[#F68220]/30">
+                <Clock className="w-6 h-6" />
+              </div>
+            </div>
+
+            <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] p-6 flex items-center justify-between">
+              <div>
+                <p className="text-[12px] font-semibold tracking-[0.12em] text-[#0A6A90] uppercase">
+                  Checked In
+                </p>
+                <h3 className="text-3xl font-bold text-[#0D2842] mt-1.5">{checkedInCount}</h3>
+              </div>
+              <div className="p-3 bg-[#E8EEF4] text-[#0D2842] rounded-lg border border-[#DCE2EA]">
+                <CheckCircle2 className="w-6 h-6" />
+              </div>
+            </div>
           </div>
         )}
 
-        {/* Live Visitor Table */}
-        <Card className="bg-white/90 backdrop-blur-sm border-zinc-200/60 shadow-sm">
-          <CardHeader className="flex flex-col gap-4 border-b border-zinc-100/50 pb-4">
+        <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden">
+          <div className="p-6 sm:p-8 border-b border-[#DCE2EA] flex flex-col gap-4">
             <div className="flex flex-col md:flex-row justify-between items-start md:items-center gap-4 w-full">
-              <CardTitle>Today's Active Visitors</CardTitle>
-              
+              <div>
+                <p className="m-0 text-[12px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
+                  ACTIVE LOG
+                </p>
+                <h2 className="m-0 mt-1 text-xl font-bold text-[#0D2842]">
+                  Today&rsquo;s Active Visitors
+                </h2>
+              </div>
+
               <div className="flex flex-col sm:flex-row items-center gap-3 w-full md:w-auto">
                 <div className="relative w-full sm:w-64">
-                  <Search className="absolute left-2.5 top-2.5 h-4 w-4 text-zinc-500" />
-                  <Input 
+                  <Search className="absolute left-3 top-3 h-4 w-4 text-[#4A5B70]" />
+                  <Input
                     ref={searchInputRef}
-                    placeholder="Search... (press F)" 
-                    className="pl-9 w-full bg-white/80"
+                    placeholder="Search... (press F)"
+                    className="h-[42px] pl-9 w-full rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
                     value={searchTerm}
                     onChange={(e) => setSearchTerm(e.target.value)}
                   />
                 </div>
-                
-                <div className="flex w-full sm:w-auto bg-zinc-100/80 p-1 rounded-md border border-zinc-200/60 overflow-x-auto">
+
+                <div className="flex w-full sm:w-auto bg-[#F5F7FA] p-1 rounded-lg border border-[#DCE2EA] overflow-x-auto">
                   <button
+                    type="button"
                     onClick={() => setStatusFilter("all")}
-                    className={`flex-1 sm:flex-none px-4 py-1.5 text-sm font-medium rounded transition-colors whitespace-nowrap ${statusFilter === "all" ? "bg-white shadow-sm text-zinc-900" : "text-zinc-500 hover:text-zinc-900"}`}
+                    className={`flex-1 sm:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      statusFilter === "all"
+                        ? "bg-[#0D2842] text-white"
+                        : "text-[#4A5B70] hover:text-[#0D2842]"
+                    }`}
                   >
                     All
                   </button>
                   <button
+                    type="button"
                     onClick={() => setStatusFilter("pending")}
-                    className={`flex-1 sm:flex-none px-4 py-1.5 text-sm font-medium rounded transition-colors whitespace-nowrap ${statusFilter === "pending" ? "bg-white shadow-sm text-amber-700" : "text-zinc-500 hover:text-zinc-900"}`}
+                    className={`flex-1 sm:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      statusFilter === "pending"
+                        ? "bg-[#F68220] text-[#0D2842] font-semibold"
+                        : "text-[#4A5B70] hover:text-[#0D2842]"
+                    }`}
                   >
                     Pending
                   </button>
                   <button
+                    type="button"
                     onClick={() => setStatusFilter("checked_in")}
-                    className={`flex-1 sm:flex-none px-4 py-1.5 text-sm font-medium rounded transition-colors whitespace-nowrap ${statusFilter === "checked_in" ? "bg-white shadow-sm text-green-700" : "text-zinc-500 hover:text-zinc-900"}`}
+                    className={`flex-1 sm:flex-none px-4 py-1.5 text-sm font-medium rounded-md transition-colors whitespace-nowrap cursor-pointer ${
+                      statusFilter === "checked_in"
+                        ? "bg-[#0A6A90] text-white"
+                        : "text-[#4A5B70] hover:text-[#0D2842]"
+                    }`}
                   >
                     Checked In
                   </button>
                 </div>
               </div>
             </div>
-          </CardHeader>
-          <CardContent className="pt-6">
+          </div>
+
+          <div className="p-6 sm:p-8">
             {loading ? (
-              <p className="text-zinc-500 py-4">Loading secure data...</p>
+              <p className="text-[#4A5B70] py-6 text-sm">Loading visitor records...</p>
             ) : filteredVisitors.length === 0 ? (
-              <div className="text-center py-8">
-                <UserCircle className="w-12 h-12 text-zinc-300 mx-auto mb-2" />
-                <p className="text-zinc-500">No active visitors match your search.</p>
+              <div className="text-center py-10">
+                <UserCircle className="w-12 h-12 text-[#C3CCD8] mx-auto mb-2.5" />
+                <p className="text-[#4A5B70] text-sm">No active visitors match your search.</p>
               </div>
             ) : (
               <div className="overflow-x-auto">
                 <Table>
                   <TableHeader>
-                    <TableRow className="border-zinc-200/50">
-                      <TableHead>Arrived</TableHead>
-                      <TableHead>Visitor Details</TableHead>
-                      <TableHead>Phone & ID</TableHead>
-                      <TableHead>Status</TableHead>
-                      <TableHead className="text-right">Action</TableHead>
+                    <TableRow className="border-[#DCE2EA]">
+                      <TableHead className="text-[#0D2842] font-semibold">Arrived</TableHead>
+                      <TableHead className="text-[#0D2842] font-semibold">Visitor Details</TableHead>
+                      <TableHead className="text-[#0D2842] font-semibold">Phone &amp; ID</TableHead>
+                      <TableHead className="text-[#0D2842] font-semibold">Status</TableHead>
+                      <TableHead className="text-right text-[#0D2842] font-semibold">Action</TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
                     {filteredVisitors.map((visitor) => {
-                      const hasCustomData = visitor.custom_data && Object.values(visitor.custom_data).some(val => val.trim() !== "");
-                      const hasExtraInfo = visitor.host_name || visitor.purpose || visitor.vehicle_reg || hasCustomData;
+                      const hasCustomData =
+                        visitor.custom_data &&
+                        Object.values(visitor.custom_data).some(
+                          (val) =>
+                            typeof val === "string"
+                              ? val.trim() !== ""
+                              : val != null && String(val).trim() !== ""
+                        );
+                      const hasExtraInfo =
+                        visitor.host_name || visitor.purpose || visitor.vehicle_reg || hasCustomData;
 
                       return (
-                        <TableRow key={visitor.id} className="border-zinc-200/50 hover:bg-zinc-50/50">
-                          {/* Arrival Time */}
-                          <TableCell className="font-medium text-zinc-500 whitespace-nowrap">
-                            {new Date(visitor.created_at).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" })}
+                        <TableRow
+                          key={visitor.id}
+                          className="border-[#DCE2EA] hover:bg-[#F5F7FA]"
+                        >
+                          <TableCell className="font-medium text-[#4A5B70] whitespace-nowrap">
+                            {new Date(visitor.created_at).toLocaleTimeString([], {
+                              hour: "2-digit",
+                              minute: "2-digit",
+                            })}
                           </TableCell>
-                          
-                          {/* Photo, Name, and Info Button */}
+
                           <TableCell>
                             <div className="flex items-center gap-3">
                               {visitor.photo_url ? (
-                                <Image 
-                                  src={visitor.photo_url} 
-                                  alt={`${visitor.name}'s photo`} 
+                                <Image
+                                  src={visitor.photo_url}
+                                  alt={`${visitor.name}'s photo`}
                                   width={40}
                                   height={40}
-                                  className="w-10 h-10 rounded-full object-cover border-2 border-zinc-200 cursor-pointer hover:opacity-80 transition-opacity bg-white shrink-0"
+                                  className="w-10 h-10 rounded-full object-cover border border-[#C3CCD8] cursor-pointer hover:opacity-80 transition-opacity bg-[#FFFFFF] shrink-0"
                                   onClick={() => setEnlargedPhoto(visitor.photo_url!)}
                                   unoptimized
                                 />
                               ) : (
-                                <div className="w-10 h-10 rounded-full bg-zinc-100 flex items-center justify-center border-2 border-zinc-200 text-zinc-400 shrink-0">
+                                <div className="w-10 h-10 rounded-full bg-[#E8EEF4] flex items-center justify-center border border-[#DCE2EA] text-[#0A6A90] shrink-0">
                                   <UserCircle className="w-6 h-6" />
                                 </div>
                               )}
-                              
+
                               <div className="flex items-center gap-2">
-                                <span className="font-semibold whitespace-nowrap">{visitor.name}</span>
-                                
-                                {/* Info button - visible on all screens if there is extra info */}
+                                <span className="font-semibold text-[#0D2842] whitespace-nowrap">
+                                  {visitor.name}
+                                </span>
+
                                 {hasExtraInfo && (
                                   <button
+                                    type="button"
                                     onClick={() => setInfoModalVisitor(visitor)}
-                                    className="text-blue-600 bg-blue-50 hover:bg-blue-100 p-1.5 rounded-full transition-colors shrink-0 shadow-sm border border-blue-100"
+                                    className="text-[#0A6A90] bg-[#E8EEF4] hover:bg-[#DCE2EA] p-1.5 rounded-full transition-colors shrink-0 border border-[#DCE2EA] cursor-pointer"
                                     title="View Visit Info"
                                   >
                                     <Info className="w-3.5 h-3.5" />
@@ -693,15 +792,23 @@ export default function GuardDashboard() {
                           </TableCell>
 
                           <TableCell>
-                            <div className="text-sm whitespace-nowrap">{visitor.phone || "—"}</div>
-                            <div className="text-xs text-zinc-500 whitespace-nowrap">{visitor.id_number || "No ID"}</div>
+                            <div className="text-sm font-medium text-[#0D2842] whitespace-nowrap">
+                              {visitor.phone || "—"}
+                            </div>
+                            <div className="text-xs text-[#4A5B70] whitespace-nowrap">
+                              {visitor.id_number || "No ID"}
+                            </div>
                           </TableCell>
-                          
+
                           <TableCell>
                             {visitor.status === "pending" ? (
-                              <span className="inline-flex items-center rounded-full bg-amber-100/80 px-2.5 py-0.5 text-xs font-semibold text-amber-800 whitespace-nowrap border border-amber-200/50">Pending</span>
+                              <span className="inline-flex items-center rounded-md bg-[#FFF4EB] px-2.5 py-1 text-xs font-semibold text-[#B4500A] whitespace-nowrap border border-[#F68220]/30">
+                                Pending
+                              </span>
                             ) : (
-                              <span className="inline-flex items-center rounded-full bg-green-100/80 px-2.5 py-0.5 text-xs font-semibold text-green-800 whitespace-nowrap border border-green-200/50">Checked In</span>
+                              <span className="inline-flex items-center rounded-md bg-[#E8EEF4] px-2.5 py-1 text-xs font-semibold text-[#0A6A90] whitespace-nowrap border border-[#0A6A90]/20">
+                                Checked In
+                              </span>
                             )}
                           </TableCell>
 
@@ -709,27 +816,60 @@ export default function GuardDashboard() {
                             {visitor.status === "pending" ? (
                               verifyingId === visitor.id ? (
                                 <div className="flex items-center justify-end gap-2">
-                                  <input 
-                                    type="text" maxLength={4} placeholder="OTP"
-                                    className="w-16 rounded border px-2 py-1 text-center text-sm bg-white"
-                                    value={otpInput} onChange={(e) => setOtpInput(e.target.value)}
+                                  <input
+                                    type="text"
+                                    maxLength={4}
+                                    placeholder="OTP"
+                                    className="w-16 rounded-lg border border-[#C3CCD8] px-2 py-1 text-center text-sm text-[#0D2842] bg-[#FFFFFF]"
+                                    value={otpInput}
+                                    onChange={(e) => setOtpInput(e.target.value)}
                                     autoFocus
                                   />
-                                  <Button size="sm" onClick={() => handleConfirmOTP(visitor)}>Confirm</Button>
-                                  <Button size="sm" variant="ghost" onClick={() => setVerifyingId(null)}>Cancel</Button>
+                                  <button
+                                    type="button"
+                                    onClick={() => handleConfirmOTP(visitor)}
+                                    className="h-8 px-3 rounded-lg bg-[#0D2842] text-white text-xs font-semibold border-b-2 border-b-[#F68220] hover:bg-[#0A7BA7] cursor-pointer"
+                                  >
+                                    Confirm
+                                  </button>
+                                  <Button
+                                    size="sm"
+                                    variant="ghost"
+                                    onClick={() => setVerifyingId(null)}
+                                    className="text-[#4A5B70]"
+                                  >
+                                    Cancel
+                                  </Button>
                                 </div>
                               ) : (
-                                <Button 
-                                  size="sm" 
-                                  onClick={() => handleSendOTP(visitor.id, visitor.phone)} 
+                                <Button
+                                  size="sm"
+                                  onClick={() => handleSendOTP(visitor.id, visitor.phone)}
                                   disabled={sendingOtpId === visitor.id}
-                                  className="whitespace-nowrap bg-white hover:bg-zinc-100 text-zinc-900 border border-zinc-200 shadow-sm disabled:opacity-50"
+                                  className="whitespace-nowrap bg-[#FFFFFF] hover:bg-[#F5F7FA] text-[#0D2842] font-semibold border border-[#0D2842] rounded-lg disabled:opacity-50"
                                 >
                                   {sendingOtpId === visitor.id ? "Sending..." : "Verify & Send OTP"}
                                 </Button>
                               )
                             ) : (
-                              <Button size="sm" variant="secondary" onClick={() => handleCheckOut(visitor.id)} className="whitespace-nowrap bg-white/60 hover:bg-zinc-100 text-zinc-700 shadow-sm">Check Out</Button>
+                              <Button
+                                size="sm"
+                                variant="outline"
+                                onClick={() => handleCheckOut(visitor.id)}
+                                className="whitespace-nowrap bg-[#F5F7FA] hover:bg-[#E8EEF4] text-[#0D2842] font-semibold border border-[#C3CCD8] rounded-lg"
+                              >
+                                Check Out
+                              </Button>
+                            )}
+                            {visitor.status === "pending" && (
+                              <button
+                                type="button"
+                                onClick={() => handleDeleteVisitor(visitor.id)}
+                                className="ml-2 h-8 px-2 rounded-lg border border-[#C3CCD8] bg-[#FFFFFF] text-[#4A5B70] text-xs font-semibold hover:bg-[#FFF4EB] hover:text-[#B4500A] transition-colors cursor-pointer shrink-0"
+                                title="Delete visitor"
+                              >
+                                <X className="w-4 h-4" />
+                              </button>
                             )}
                           </TableCell>
                         </TableRow>
@@ -739,13 +879,12 @@ export default function GuardDashboard() {
                 </Table>
               </div>
             )}
-          </CardContent>
-        </Card>
-      </div>
+          </div>
+        </div>
+      </main>
 
-      {/* --- ADD VISITOR MODAL COMPONENT --- */}
-      <AddVisitorModal 
-        isOpen={showAddModal} 
+      <AddVisitorModal
+        isOpen={showAddModal}
         onClose={() => setShowAddModal(false)}
         companyId={companyId}
         requirePhoto={requirePhoto}
@@ -757,22 +896,39 @@ export default function GuardDashboard() {
         guardGateId={guardGateId}
       />
 
-      {/* --- QR CODE MODAL --- */}
       {showQrModal && companyId && (
-        <div className="fixed inset-0 bg-black/60 z-[70] flex items-center justify-center p-4 backdrop-blur-sm" onClick={() => setShowQrModal(false)}>
-          <Card className="w-full max-w-sm shadow-2xl relative border-0 rounded-xl overflow-hidden bg-white" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => setShowQrModal(false)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors">
+        <div
+          className="fixed inset-0 bg-[#0D2842]/75 z-[70] flex items-center justify-center p-4 backdrop-blur-xs"
+          onClick={() => setShowQrModal(false)}
+        >
+          <Card
+            className="w-full max-w-sm shadow-2xl relative border border-[#DCE2EA] rounded-[12px] overflow-hidden bg-[#FFFFFF]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setShowQrModal(false)}
+              className="absolute top-4 right-4 text-[#4A5B70] hover:text-[#0D2842] bg-[#F5F7FA] hover:bg-[#E8EEF4] rounded-lg p-1.5 transition-colors cursor-pointer"
+            >
               <X size={18} />
             </button>
             <CardHeader className="pt-8 pb-2 text-center">
-              <CardTitle className="text-2xl font-black text-zinc-900 tracking-tight">Scan to Register</CardTitle>
-              <CardDescription className="text-zinc-500 font-medium">Visitor Self-Check-In</CardDescription>
+              <p className="text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
+                {guardGateName}
+              </p>
+              <CardTitle className="text-2xl font-bold text-[#0D2842] tracking-tight">
+                Scan to Register
+              </CardTitle>
+              <CardDescription className="text-[#4A5B70]">
+                Visitor Self-Check-In
+              </CardDescription>
             </CardHeader>
             <CardContent className="flex flex-col items-center justify-center p-6 space-y-6">
-              <div className="p-4 bg-white border-2 border-zinc-200 rounded-2xl shadow-sm">
-                {/* Generates QR Code dynamically pointing to this specific gate */}
-                <Image 
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(`${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ''}`)}`}
+              <div className="p-4 bg-[#FFFFFF] border border-[#DCE2EA] rounded-xl">
+                <Image
+                  src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
+                    `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`
+                  )}`}
                   alt="Check-in QR Code"
                   width={250}
                   height={250}
@@ -780,55 +936,74 @@ export default function GuardDashboard() {
                   unoptimized
                 />
               </div>
-              <p className="text-sm text-zinc-500 text-center max-w-[250px]">
-                Have the visitor scan this code with their smartphone camera to open the registration form.
+              <p className="text-sm text-[#4A5B70] text-center max-w-[260px]">
+                Have the visitor scan this code with their phone camera to open the registration form.
               </p>
-              <div className="flex gap-3 w-full mt-2">
-                <Button variant="outline" className="flex-1" onClick={handleCopyLink}>
+              <div className="flex gap-3 w-full">
+                <Button
+                  variant="outline"
+                  className="flex-1 h-11 rounded-lg border-[#0D2842] text-[#0D2842] font-semibold"
+                  onClick={handleCopyLink}
+                >
                   Copy Link
                 </Button>
-                <Button className="flex-1 bg-zinc-900 hover:bg-zinc-800 text-white" onClick={handlePrintQr}>
-                  <Printer className="w-4 h-4 mr-2" /> Print QR
-                </Button>
+                <button
+                  type="button"
+                  className="flex-1 h-11 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-sm font-semibold border-b-4 border-b-[#F68220] inline-flex items-center justify-center transition-colors cursor-pointer"
+                  onClick={handlePrintQr}
+                >
+                  <Printer className="w-4 h-4 mr-2 text-[#F68220]" /> Print QR
+                </button>
               </div>
             </CardContent>
           </Card>
         </div>
       )}
 
-      {/* --- EXTRA VISIT INFO MODAL --- */}
       {infoModalVisitor && (
-        <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4 backdrop-blur-sm">
-          <Card className="w-full max-w-sm shadow-2xl relative border-0 overflow-hidden bg-white max-h-[80vh] overflow-y-auto">
-            <button onClick={() => setInfoModalVisitor(null)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors">
+        <div className="fixed inset-0 bg-[#0D2842]/75 z-[70] flex items-center justify-center p-4 backdrop-blur-xs">
+          <Card className="w-full max-w-sm shadow-2xl relative border border-[#DCE2EA] rounded-[12px] overflow-hidden bg-[#FFFFFF] max-h-[80vh] overflow-y-auto">
+            <button
+              type="button"
+              onClick={() => setInfoModalVisitor(null)}
+              className="absolute top-4 right-4 text-[#4A5B70] hover:text-[#0D2842] bg-[#F5F7FA] hover:bg-[#E8EEF4] rounded-lg p-1.5 transition-colors cursor-pointer"
+            >
               <X size={18} />
             </button>
-            <CardHeader className="pt-8 pb-4 border-b border-zinc-100/50">
-              <CardTitle className="text-xl font-bold">Visit Details</CardTitle>
-              <CardDescription>Extra information provided by {infoModalVisitor.name}.</CardDescription>
+            <CardHeader className="pt-8 pb-4 border-b border-[#DCE2EA]">
+              <p className="text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
+                Visitor Record
+              </p>
+              <CardTitle className="text-xl font-bold text-[#0D2842]">Visit Details</CardTitle>
+              <CardDescription className="text-[#4A5B70]">
+                Extra information provided by {infoModalVisitor.name}.
+              </CardDescription>
             </CardHeader>
-            <CardContent className="p-6 space-y-5 bg-zinc-50/50">
-              
-              {/* Standard Fields */}
+            <CardContent className="p-6 space-y-5 bg-[#F5F7FA]">
               {infoModalVisitor.host_name && (
                 <div>
-                  <p className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-1">Host Name</p>
-                  <p className="font-medium text-zinc-900 text-lg leading-snug">{infoModalVisitor.host_name}</p>
+                  <p className="text-xs font-semibold text-[#0A6A90] uppercase tracking-[0.12em] mb-1">
+                    Host Name
+                  </p>
+                  <p className="font-semibold text-[#0D2842] text-base">
+                    {infoModalVisitor.host_name}
+                  </p>
                 </div>
               )}
 
-              {/* HOST STATUS INDICATOR (NEW) */}
               {infoModalVisitor.host_name && (
                 <div>
-                  <p className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-1">Host Status</p>
+                  <p className="text-xs font-semibold text-[#0A6A90] uppercase tracking-[0.12em] mb-1">
+                    Host Status
+                  </p>
                   {infoModalVisitor.host_confirmed ? (
-                    <div className="flex items-center text-green-600 font-semibold text-base mt-1">
-                      <ShieldCheck className="w-5 h-5 mr-1.5" /> 
+                    <div className="flex items-center text-[#0A6A90] font-semibold text-sm mt-1">
+                      <ShieldCheck className="w-5 h-5 mr-1.5" />
                       Host confirmed arrival
                     </div>
                   ) : (
-                    <div className="flex items-center text-amber-600 font-medium text-base mt-1">
-                      <Clock className="w-5 h-5 mr-1.5" /> 
+                    <div className="flex items-center text-[#B4500A] font-semibold text-sm mt-1">
+                      <Clock className="w-5 h-5 mr-1.5 text-[#F68220]" />
                       Pending host confirmation
                     </div>
                   )}
@@ -837,90 +1012,145 @@ export default function GuardDashboard() {
 
               {infoModalVisitor.purpose && (
                 <div>
-                  <p className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-1">Purpose of Visit</p>
-                  <p className="font-medium text-zinc-900 text-lg leading-snug">{infoModalVisitor.purpose}</p>
-                </div>
-              )}
-              {infoModalVisitor.vehicle_reg && (
-                <div>
-                  <p className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-1">Vehicle Registration</p>
-                  <p className="font-mono font-medium text-zinc-900 text-lg leading-snug">{infoModalVisitor.vehicle_reg}</p>
+                  <p className="text-xs font-semibold text-[#0A6A90] uppercase tracking-[0.12em] mb-1">
+                    Purpose of Visit
+                  </p>
+                  <p className="font-medium text-[#0D2842] text-base">
+                    {infoModalVisitor.purpose}
+                  </p>
                 </div>
               )}
 
-              {/* DYNAMIC CUSTOM FIELDS */}
-              {infoModalVisitor.custom_data && Object.entries(infoModalVisitor.custom_data).map(([fieldId, value]) => {
-                if (!value.trim()) return null; // Don't show empty fields
-                const label = customFieldLabels[fieldId] || "Custom Field";
-                return (
-                  <div key={fieldId}>
-                    <p className="text-xs font-bold text-zinc-400 uppercase tracking-widest mb-1">{label}</p>
-                    <p className="font-medium text-zinc-900 text-lg leading-snug">{value}</p>
-                  </div>
-                );
-              })}
-              
+              {infoModalVisitor.vehicle_reg && (
+                <div>
+                  <p className="text-xs font-semibold text-[#0A6A90] uppercase tracking-[0.12em] mb-1">
+                    Vehicle Registration
+                  </p>
+                  <p className="font-mono font-semibold text-[#0D2842] text-base">
+                    {infoModalVisitor.vehicle_reg}
+                  </p>
+                </div>
+              )}
+
+              {infoModalVisitor.custom_data &&
+                Object.entries(infoModalVisitor.custom_data).map(([fieldId, value]) => {
+                  if (
+                    typeof value !== "string" ||
+                    value.trim() === ""
+                  ) {
+                    return null;
+                  }
+                  const label = customFieldLabels[fieldId] || "Custom Field";
+                  return (
+                    <div key={fieldId}>
+                      <p className="text-xs font-semibold text-[#0A6A90] uppercase tracking-[0.12em] mb-1">
+                        {label}
+                      </p>
+                      <p className="font-medium text-[#0D2842] text-base">{value}</p>
+                    </div>
+                  );
+                })}
             </CardContent>
           </Card>
         </div>
       )}
 
-      {/* --- ENLARGED PHOTO LIGHTBOX MODAL --- */}
       {enlargedPhoto && (
-        <div 
-          className="fixed inset-0 bg-black/90 z-[80] flex flex-col items-center justify-center p-4 cursor-pointer backdrop-blur-sm" 
+        <div
+          className="fixed inset-0 bg-[#0D2842]/95 z-[80] flex flex-col items-center justify-center p-4 cursor-pointer backdrop-blur-xs"
           onClick={() => setEnlargedPhoto(null)}
         >
           <div className="relative max-w-2xl w-full flex flex-col items-center">
-            <button 
-              className="absolute -top-12 right-0 text-white/70 hover:text-white transition-colors p-2"
-              onClick={(e) => { e.stopPropagation(); setEnlargedPhoto(null); }}
+            <button
+              type="button"
+              className="absolute -top-12 right-0 text-white/80 hover:text-[#F68220] transition-colors p-2 cursor-pointer"
+              onClick={(e) => {
+                e.stopPropagation();
+                setEnlargedPhoto(null);
+              }}
             >
               <X size={32} />
             </button>
-            <Image 
-              src={enlargedPhoto} 
-              alt="Enlarged security photo" 
+            <Image
+              src={enlargedPhoto}
+              alt="Enlarged security photo"
               width={1000}
               height={1000}
-              className="w-full h-auto rounded-lg shadow-[0_0_50px_rgba(0,0,0,0.5)] border-4 border-zinc-800 object-contain max-h-[85vh]" 
-              onClick={(e) => e.stopPropagation()} 
+              className="w-full h-auto rounded-xl shadow-2xl border-2 border-[#F68220] object-contain max-h-[85vh]"
+              onClick={(e) => e.stopPropagation()}
               unoptimized
             />
           </div>
         </div>
       )}
 
-      {/* --- KEYBOARD SHORTCUTS MODAL --- */}
       {showShortcuts && (
-        <div className="fixed inset-0 bg-black/50 z-[70] flex items-center justify-center p-4 backdrop-blur-sm" onClick={() => setShowShortcuts(false)}>
-          <Card className="w-full max-w-md shadow-2xl relative border-0 overflow-hidden bg-white" onClick={(e) => e.stopPropagation()}>
-            <button onClick={() => setShowShortcuts(false)} className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors">
+        <div
+          className="fixed inset-0 bg-[#0D2842]/75 z-[70] flex items-center justify-center p-4 backdrop-blur-xs"
+          onClick={() => setShowShortcuts(false)}
+        >
+          <Card
+            className="w-full max-w-md shadow-2xl relative border border-[#DCE2EA] rounded-[12px] overflow-hidden bg-[#FFFFFF]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <button
+              type="button"
+              onClick={() => setShowShortcuts(false)}
+              className="absolute top-4 right-4 text-[#4A5B70] hover:text-[#0D2842] bg-[#F5F7FA] hover:bg-[#E8EEF4] rounded-lg p-1.5 transition-colors cursor-pointer"
+            >
               <X size={18} />
             </button>
             <CardHeader className="pt-8 pb-2 text-center">
-              <CardTitle className="text-2xl font-black text-zinc-900 tracking-tight flex items-center justify-center gap-2">
-                <Keyboard className="w-6 h-6" /> Keyboard Shortcuts
+              <p className="text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
+                NAVIGATION
+              </p>
+              <CardTitle className="text-2xl font-bold text-[#0D2842] tracking-tight flex items-center justify-center gap-2">
+                <Keyboard className="w-5 h-5 text-[#F68220]" /> Keyboard Shortcuts
               </CardTitle>
             </CardHeader>
             <CardContent className="p-6 space-y-4">
               <div className="grid grid-cols-2 gap-3">
                 {shortcuts.map(({ key, description }) => (
-                  <div key={key} className="flex items-center gap-3 p-3 bg-zinc-50 rounded-lg border border-zinc-100">
-                    <kbd className="px-2.5 py-1 bg-zinc-900 text-white text-xs font-mono rounded border border-zinc-700 min-w-[48px] text-center">
+                  <div
+                    key={key}
+                    className="flex items-center gap-3 p-3 bg-[#F5F7FA] rounded-lg border border-[#DCE2EA]"
+                  >
+                    <kbd className="px-2.5 py-1 bg-[#0D2842] text-white text-xs font-mono rounded border-b-2 border-b-[#F68220] min-w-[44px] text-center">
                       {key}
                     </kbd>
-                    <span className="text-sm text-zinc-700">{description}</span>
+                    <span className="text-xs font-medium text-[#0D2842]">{description}</span>
                   </div>
                 ))}
               </div>
-              <p className="text-xs text-zinc-500 text-center pt-2 border-t border-zinc-100">
-                Press <kbd className="px-1.5 py-0.5 bg-zinc-100 rounded text-zinc-700 font-mono">?</kbd> to toggle this help
+              <p className="text-xs text-[#4A5B70] text-center pt-3 border-t border-[#DCE2EA]">
+                Press{" "}
+                <kbd className="px-1.5 py-0.5 bg-[#E8EEF4] rounded text-[#0D2842] font-mono">
+                  ?
+                </kbd>{" "}
+                to toggle this help
               </p>
             </CardContent>
           </Card>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={showConfirmDialog}
+        title={confirmTitle}
+        description={confirmDescription}
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        onConfirm={() => {
+          if (confirmAction) {
+            void confirmAction();
+          }
+          setConfirmAction(null);
+        }}
+        onClose={() => {
+          setShowConfirmDialog(false);
+          setConfirmAction(null);
+        }}
+      />
     </div>
   );
 }

@@ -2,12 +2,11 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { AlertOctagon, Flag, Loader2, Plus, X } from "lucide-react";
+import { AlertOctagon, Flag, Loader2, Plus, X, ShieldAlert, Search } from "lucide-react";
 import PhoneInput from "react-phone-input-2";
 import "react-phone-input-2/lib/style.css";
 
@@ -23,6 +22,7 @@ export default function BlacklistPage() {
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [redFlags, setRedFlags] = useState<RedFlag[]>([]);
   const [loading, setLoading] = useState(true);
+  const [searchQuery, setSearchQuery] = useState("");
 
   // Red Flag Form State
   const [showRedFlagModal, setShowRedFlagModal] = useState(false);
@@ -36,7 +36,7 @@ export default function BlacklistPage() {
   const fetchData = async () => {
     setLoading(true);
     const { data: authData } = await supabase.auth.getUser();
-    
+
     if (authData?.user) {
       const { data: profileData } = await supabase
         .from("profiles")
@@ -46,8 +46,7 @@ export default function BlacklistPage() {
 
       if (profileData?.company_id) {
         setCompanyId(profileData.company_id);
-        
-        // Fetch via secure API Route instead of direct client-side query
+
         try {
           const res = await fetch(`/api/red-flags?company_id=${profileData.company_id}`);
           if (res.ok) {
@@ -68,23 +67,21 @@ export default function BlacklistPage() {
 
     setIsSubmittingRedFlag(true);
     try {
-      // Format phone number before saving
       let finalPhone = newRedFlag.phone;
-      if (finalPhone && !finalPhone.startsWith('+')) {
+      if (finalPhone && !finalPhone.startsWith("+")) {
         finalPhone = `+${finalPhone}`;
       }
 
-      // Securely create via API route to bypass RLS blocks
-      const response = await fetch('/api/red-flags', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
+      const response = await fetch("/api/red-flags", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           company_id: companyId,
           name: newRedFlag.name,
           id_number: newRedFlag.id_number,
           phone: finalPhone,
-          reason: newRedFlag.reason
-        })
+          reason: newRedFlag.reason,
+        }),
       });
 
       const result = await response.json();
@@ -95,7 +92,7 @@ export default function BlacklistPage() {
 
       setNewRedFlag({ name: "", id_number: "", phone: "", reason: "" });
       setShowRedFlagModal(false);
-      fetchData(); // Refresh list
+      fetchData();
     } catch (error: any) {
       console.error(error);
       alert(error.message || "Failed to add red flag. Make sure the API route exists.");
@@ -105,13 +102,14 @@ export default function BlacklistPage() {
   };
 
   const handleDeleteRedFlag = async (id: string, name: string) => {
-    const confirmDelete = window.confirm(`Are you sure you want to remove the red flag for ${name}? They will be allowed to enter the building again.`);
+    const confirmDelete = window.confirm(
+      `Are you sure you want to remove the red flag for ${name}? They will be allowed to enter the building again.`
+    );
     if (!confirmDelete) return;
 
     try {
-      // Securely delete via API route
       const response = await fetch(`/api/red-flags?id=${id}`, {
-        method: 'DELETE',
+        method: "DELETE",
       });
 
       const result = await response.json();
@@ -127,83 +125,190 @@ export default function BlacklistPage() {
     }
   };
 
+  const filteredRedFlags = redFlags.filter((flag) => {
+    const q = searchQuery.toLowerCase().trim();
+    if (!q) return true;
+    return (
+      flag.name?.toLowerCase().includes(q) ||
+      flag.id_number?.toLowerCase().includes(q) ||
+      flag.phone?.toLowerCase().includes(q) ||
+      flag.reason?.toLowerCase().includes(q)
+    );
+  });
+
   if (!companyId && !loading) {
     return (
-      <div className="min-h-screen p-6 flex items-center justify-center">
-        <div className="bg-red-50 text-red-700 p-6 rounded-xl border border-red-200 text-center max-w-md shadow-sm">
-          <AlertOctagon className="w-10 h-10 mb-3 mx-auto" />
-          <h2 className="font-bold text-lg">Profile Error</h2>
-          <p className="text-sm mt-1">Could not verify your building manager profile. Please log in again.</p>
+      <div className="min-h-screen bg-[#0D2842] p-6 flex items-center justify-center">
+        <div className="bg-[#102A47] text-white p-8 rounded-[12px] border border-[#0A7BA7]/40 text-center max-w-md shadow-2xl">
+          <div className="w-12 h-12 rounded-lg bg-[#FFF4EB] text-[#B4500A] flex items-center justify-center mx-auto mb-4">
+            <AlertOctagon className="w-6 h-6 text-[#F68220]" />
+          </div>
+          <p className="text-[11px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
+            Session Notice
+          </p>
+          <h2 className="font-bold text-lg text-white mt-1">Profile Error</h2>
+          <p className="text-sm text-[#C9D3DF] mt-1.5">
+            Could not verify your building manager profile. Please log in again.
+          </p>
         </div>
       </div>
     );
   }
 
   return (
-    <div className="min-h-screen bg-zinc-50 p-4 md:p-6 pb-20">
-      <div className="max-w-6xl mx-auto space-y-6 md:space-y-8">
-        
-        {/* Header Section */}
-        <div className="flex flex-col sm:flex-row sm:justify-between sm:items-end border-b border-zinc-200 pb-4 gap-4">
-          <div className="flex items-center gap-3">
-            <div className="p-3 bg-red-100 text-red-700 rounded-lg shrink-0">
-              <AlertOctagon className="h-6 w-6" />
+    <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] pb-20 overflow-x-hidden">
+      {/* Top Navy Header Band matching RegisterPage, GuardDashboard & BillingPage */}
+      <header className="relative bg-[#0D2842] text-white border-b border-white/10 overflow-hidden">
+        <div
+          className="pointer-events-none absolute right-0 bottom-0 w-0 h-0 border-solid border-transparent border-[#0A7BA7]/40"
+          style={{ borderWidth: "0 0 120px 120px" }}
+          aria-hidden="true"
+        />
+
+        <div className="relative z-10 max-w-6xl mx-auto px-6 sm:px-8 py-8">
+          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-5">
+            <div className="flex flex-col gap-2.5">
+              <div className="flex items-center gap-3">
+                <span className="px-2.5 py-1 rounded border border-white/25 bg-white/10 text-[11px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
+                  MATTEH VMS
+                </span>
+                <span className="w-8 h-[3px] bg-[#F68220]" />
+                <span className="text-xs tracking-[0.14em] text-[#B8C4D2] uppercase">
+                  Gate Security Controls
+                </span>
+              </div>
+              <h1 className="m-0 text-2xl sm:text-3xl font-bold tracking-[-0.01em] text-white">
+                Restricted Access
+              </h1>
+              <p className="m-0 text-sm text-[#C9D3DF]">
+                Manage red-flagged individuals restricted from checking in across your gates.
+              </p>
             </div>
-            <div>
-              <h1 className="text-2xl md:text-3xl font-bold text-zinc-900">Restricted Access</h1>
-              <p className="text-zinc-500 mt-1 text-sm md:text-base">Manage blacklisted individuals blocked from checking in.</p>
+
+            <div className="flex items-center gap-3 self-start sm:self-auto">
+              <div className="hidden md:flex items-center gap-2 rounded-lg bg-[#102A47] border border-[#0A7BA7]/35 px-3.5 py-2.5 text-xs font-semibold text-[#C9D3DF]">
+                <ShieldAlert className="w-4 h-4 text-[#F68220]" />
+                <span>{redFlags.length} Active Flags</span>
+              </div>
+
+              <button
+                type="button"
+                onClick={() => setShowRedFlagModal(true)}
+                className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-sm font-semibold border border-white/20 border-b-4 border-b-[#F68220] transition-colors cursor-pointer"
+              >
+                <Plus className="mr-2 h-4 w-4 text-[#F68220]" /> Add Red Flag
+              </button>
             </div>
           </div>
-          <Button onClick={() => setShowRedFlagModal(true)} variant="destructive" className="w-full sm:w-auto h-11 shadow-sm">
-            <Plus className="mr-2 h-5 w-5" /> Add Red Flag
-          </Button>
         </div>
+      </header>
 
-        {/* RED FLAGS / BLACKLIST TABLE */}
-        <Card className="shadow-sm border-zinc-200 bg-white overflow-hidden">
-          <CardHeader className="bg-white border-b border-zinc-100 pb-5">
-            <CardTitle className="text-xl">Blacklisted Visitors</CardTitle>
-            <CardDescription>These individuals will be strictly prohibited from passing the security gates.</CardDescription>
-          </CardHeader>
-          <CardContent className="p-0 sm:p-6 sm:pt-6 bg-zinc-50/30">
+      <main className="max-w-6xl mx-auto px-6 sm:px-8 py-8 space-y-6">
+        {/* RED FLAGS / BLACKLIST TABLE CARD */}
+        <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden">
+          <div className="p-6 sm:p-7 border-b border-[#DCE2EA] flex flex-col md:flex-row md:items-center justify-between gap-4">
+            <div>
+              <p className="m-0 text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
+                WATCHLIST DIRECTORY
+              </p>
+              <h2 className="m-0 mt-1 text-xl font-bold text-[#0D2842]">
+                Restricted Visitors
+              </h2>
+              <p className="m-0 mt-1 text-sm text-[#4A5B70]">
+                Visitors matching these records are flagged and blocked from gate check-in.
+              </p>
+            </div>
+
+            {redFlags.length > 0 && (
+              <div className="relative w-full md:w-64">
+                <Search className="absolute left-3 top-3 h-4 w-4 text-[#4A5B70]" />
+                <Input
+                  value={searchQuery}
+                  onChange={(e) => setSearchQuery(e.target.value)}
+                  placeholder="Search name, ID, phone..."
+                  className="h-[42px] pl-9 rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
+                />
+              </div>
+            )}
+          </div>
+
+          <div className="p-6 sm:p-7 bg-[#F5F7FA]/50">
             {loading ? (
-               <div className="flex justify-center py-12"><Loader2 className="w-8 h-8 animate-spin text-zinc-400" /></div>
+              <div className="flex justify-center py-12">
+                <Loader2 className="w-8 h-8 animate-spin text-[#0A6A90]" />
+              </div>
             ) : redFlags.length === 0 ? (
-               <div className="text-center py-16 text-zinc-500 bg-white sm:rounded-xl border border-dashed border-zinc-200 m-0 sm:m-2">
-                 <div className="bg-zinc-50 w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4 border border-zinc-100 shadow-sm">
-                    <Flag className="w-8 h-8 text-zinc-300" />
-                 </div>
-                 <p className="font-bold text-zinc-800 text-lg">No visitors blacklisted.</p>
-                 <p className="text-sm mt-1 max-w-sm mx-auto text-zinc-500">Your building is safe and clear of any restricted individuals.</p>
-               </div>
+              <div className="text-center py-16 text-[#4A5B70] bg-[#FFFFFF] rounded-[12px] border border-dashed border-[#C3CCD8] px-4">
+                <div className="bg-[#E8EEF4] w-14 h-14 rounded-xl flex items-center justify-center mx-auto mb-4 border border-[#DCE2EA]">
+                  <Flag className="w-7 h-7 text-[#0A6A90]" />
+                </div>
+                <p className="m-0 font-bold text-[#0D2842] text-lg">No visitors restricted.</p>
+                <p className="m-0 text-sm mt-1 max-w-sm mx-auto text-[#4A5B70]">
+                  Your building currently has no red-flagged individuals on the restriction list.
+                </p>
+              </div>
+            ) : filteredRedFlags.length === 0 ? (
+              <div className="text-center py-12 bg-[#FFFFFF] rounded-[12px] border border-[#DCE2EA] px-4">
+                <p className="m-0 text-sm text-[#4A5B70]">
+                  No restricted visitors match &ldquo;{searchQuery}&rdquo;.
+                </p>
+              </div>
             ) : (
-              <div className="rounded-none sm:rounded-md border-y sm:border overflow-x-auto bg-white shadow-sm">
+              <div className="rounded-[12px] border border-[#DCE2EA] overflow-x-auto bg-[#FFFFFF]">
                 <Table>
-                  <TableHeader className="bg-zinc-50">
-                    <TableRow>
-                      <TableHead className="whitespace-nowrap pl-4 sm:pl-6">Name</TableHead>
-                      <TableHead className="whitespace-nowrap">ID Number</TableHead>
-                      <TableHead className="whitespace-nowrap">Phone Number</TableHead>
-                      <TableHead className="whitespace-nowrap">Reason for Restriction</TableHead>
-                      <TableHead className="whitespace-nowrap text-right pr-4 sm:pr-6">Actions</TableHead>
+                  <TableHeader className="bg-[#F8FAFC]">
+                    <TableRow className="border-[#DCE2EA]">
+                      <TableHead className="whitespace-nowrap pl-5 font-semibold text-[#0D2842]">
+                        Name
+                      </TableHead>
+                      <TableHead className="whitespace-nowrap font-semibold text-[#0D2842]">
+                        ID Number
+                      </TableHead>
+                      <TableHead className="whitespace-nowrap font-semibold text-[#0D2842]">
+                        Phone Number
+                      </TableHead>
+                      <TableHead className="whitespace-nowrap font-semibold text-[#0D2842]">
+                        Reason for Restriction
+                      </TableHead>
+                      <TableHead className="whitespace-nowrap text-right pr-5 font-semibold text-[#0D2842]">
+                        Actions
+                      </TableHead>
                     </TableRow>
                   </TableHeader>
                   <TableBody>
-                    {redFlags.map((flag) => (
-                      <TableRow key={flag.id} className="hover:bg-red-50/30 transition-colors">
-                        <TableCell className="font-bold text-zinc-900 whitespace-nowrap pl-4 sm:pl-6">{flag.name}</TableCell>
-                        <TableCell className="font-mono text-zinc-600 whitespace-nowrap bg-zinc-50/50">{flag.id_number}</TableCell>
-                        <TableCell className="font-mono text-zinc-600 whitespace-nowrap">{flag.phone}</TableCell>
-                        <TableCell className="text-zinc-600 max-w-[300px] truncate" title={flag.reason}>{flag.reason}</TableCell>
-                        <TableCell className="text-right whitespace-nowrap pr-4 sm:pr-6">
-                          <Button 
-                            variant="outline" 
+                    {filteredRedFlags.map((flag) => (
+                      <TableRow
+                        key={flag.id}
+                        className="border-[#DCE2EA] hover:bg-[#FFF4EB]/45 transition-colors"
+                      >
+                        <TableCell className="font-bold text-[#0D2842] whitespace-nowrap pl-5">
+                          <div className="flex items-center gap-2.5">
+                            <span className="w-2 h-2 rounded-full bg-[#F68220] shrink-0" />
+                            <span>{flag.name}</span>
+                          </div>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-[#0D2842] whitespace-nowrap">
+                          <span className="px-2.5 py-1 rounded bg-[#F5F7FA] border border-[#DCE2EA]">
+                            {flag.id_number}
+                          </span>
+                        </TableCell>
+                        <TableCell className="font-mono text-xs text-[#4A5B70] whitespace-nowrap">
+                          {flag.phone}
+                        </TableCell>
+                        <TableCell className="max-w-[300px] truncate" title={flag.reason}>
+                          <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-[#FFF4EB] text-[#B4500A] border border-[#F68220]/30">
+                            {flag.reason}
+                          </span>
+                        </TableCell>
+                        <TableCell className="text-right whitespace-nowrap pr-5">
+                          <Button
+                            variant="outline"
                             size="sm"
                             onClick={() => handleDeleteRedFlag(flag.id, flag.name)}
-                            className="h-8 px-3 text-zinc-600 border-zinc-200 hover:bg-zinc-100 hover:text-zinc-900 transition-colors shadow-sm"
-                            title="Remove from Blacklist"
+                            className="h-8 px-3 rounded-lg text-[#0D2842] border-[#C3CCD8] bg-[#FFFFFF] hover:bg-[#E8EEF4] transition-colors"
+                            title="Remove from Restriction List"
                           >
-                            <X className="h-4 w-4 sm:mr-1" />
+                            <X className="h-4 w-4 sm:mr-1 text-[#0A6A90]" />
                             <span className="hidden sm:inline font-semibold">Pardon</span>
                           </Button>
                         </TableCell>
@@ -213,93 +318,122 @@ export default function BlacklistPage() {
                 </Table>
               </div>
             )}
-          </CardContent>
-        </Card>
-      </div>
+          </div>
+        </div>
+      </main>
 
       {/* --- ADD RED FLAG MODAL --- */}
       {showRedFlagModal && (
-        <div className="fixed inset-0 bg-black/60 z-50 flex items-center justify-center p-4 backdrop-blur-sm">
-          <Card className="w-full max-w-md shadow-2xl relative border-0 rounded-xl overflow-hidden bg-white">
-            <button 
-              onClick={() => setShowRedFlagModal(false)} 
-              className="absolute top-4 right-4 text-zinc-400 hover:text-zinc-900 bg-zinc-100 hover:bg-zinc-200 rounded-full p-1.5 transition-colors"
+        <div
+          className="fixed inset-0 bg-[#0D2842]/75 z-50 flex items-center justify-center p-4 backdrop-blur-xs"
+          onClick={() => setShowRedFlagModal(false)}
+        >
+          <div
+            className="w-full max-w-md shadow-2xl relative border border-[#DCE2EA] rounded-[12px] overflow-hidden bg-[#FFFFFF]"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="h-1.5 w-full bg-[#F68220]" />
+
+            <button
+              type="button"
+              onClick={() => setShowRedFlagModal(false)}
+              className="absolute top-5 right-4 text-[#4A5B70] hover:text-[#0D2842] bg-[#F5F7FA] hover:bg-[#E8EEF4] rounded-lg p-1.5 transition-colors cursor-pointer"
             >
               <X size={18} />
             </button>
-            <CardHeader className="pt-8 pb-4">
-              <CardTitle className="text-xl font-bold text-red-700 flex items-center gap-2">
-                <AlertOctagon className="h-5 w-5" /> Block Visitor
-              </CardTitle>
-              <CardDescription className="text-zinc-500">Prevent a specific individual from registering at any gate.</CardDescription>
-            </CardHeader>
-            <CardContent>
+
+            <div className="pt-7 px-7 pb-4 border-b border-[#DCE2EA]">
+              <p className="m-0 text-[11px] font-semibold tracking-[0.14em] text-[#B4500A] uppercase">
+                SECURITY RESTRICTION
+              </p>
+              <h2 className="m-0 mt-1 text-xl font-bold text-[#0D2842] flex items-center gap-2">
+                <AlertOctagon className="h-5 w-5 text-[#F68220]" /> Add Red Flag
+              </h2>
+              <p className="m-0 mt-1 text-sm text-[#4A5B70]">
+                Prevent a specific individual from registering at any gate.
+              </p>
+            </div>
+
+            <div className="p-7">
               <form onSubmit={handleCreateRedFlag} className="space-y-4">
-                <div>
-                  <Label className="font-semibold text-zinc-700">Visitor Name <span className="text-red-500">*</span></Label>
-                  <Input 
-                    required 
-                    placeholder="e.g. John Doe" 
-                    value={newRedFlag.name} 
-                    onChange={(e) => setNewRedFlag({...newRedFlag, name: e.target.value})} 
-                    className="h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-red-600 transition-colors"
+                <div className="space-y-1.5">
+                  <Label className="text-[14px] font-medium text-[#0D2842]">
+                    Visitor Name <span className="text-[#B4500A]">*</span>
+                  </Label>
+                  <Input
+                    required
+                    placeholder="e.g. John Doe"
+                    value={newRedFlag.name}
+                    onChange={(e) => setNewRedFlag({ ...newRedFlag, name: e.target.value })}
+                    className="h-[46px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
                   />
                 </div>
-                
-                <div className="grid grid-cols-2 gap-3">
-                  <div>
-                    <Label className="font-semibold text-zinc-700">ID Number <span className="text-red-500">*</span></Label>
-                    <Input 
-                      required 
-                      placeholder="e.g. 12345678" 
-                      value={newRedFlag.id_number} 
-                      onChange={(e) => setNewRedFlag({...newRedFlag, id_number: e.target.value})} 
-                      className="h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-red-600 transition-colors"
+
+                <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
+                  <div className="space-y-1.5">
+                    <Label className="text-[14px] font-medium text-[#0D2842]">
+                      ID Number <span className="text-[#B4500A]">*</span>
+                    </Label>
+                    <Input
+                      required
+                      placeholder="e.g. 12345678"
+                      value={newRedFlag.id_number}
+                      onChange={(e) => setNewRedFlag({ ...newRedFlag, id_number: e.target.value })}
+                      className="h-[46px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
                     />
                   </div>
-                  <div>
-                    <Label className="font-semibold text-zinc-700">Phone Number <span className="text-red-500">*</span></Label>
-                    <PhoneInput 
-                      country="ke" 
-                      value={newRedFlag.phone} 
-                      onChange={phone => setNewRedFlag({ ...newRedFlag, phone })} 
-                      inputClass="!w-full !h-11 !text-zinc-900 !bg-zinc-50 !rounded-md !border !border-zinc-300 focus:!ring-2 focus:!ring-red-600 px-3" 
-                      containerClass="w-full" 
-                      buttonClass="!border-zinc-300 !bg-zinc-50 !rounded-l-md hover:!bg-zinc-100"
+                  <div className="space-y-1.5">
+                    <Label className="text-[14px] font-medium text-[#0D2842]">
+                      Phone Number <span className="text-[#B4500A]">*</span>
+                    </Label>
+                    <PhoneInput
+                      country="ke"
+                      value={newRedFlag.phone}
+                      onChange={(phone) => setNewRedFlag({ ...newRedFlag, phone })}
+                      inputClass="!w-full !h-[46px] !text-[#0D2842] !bg-[#F8FAFC] !rounded-lg !border !border-[#C3CCD8] focus:!bg-white px-3"
+                      containerClass="w-full"
+                      buttonClass="!border-[#C3CCD8] !bg-[#F1F4F8] !rounded-l-lg hover:!bg-[#E8EEF4]"
                     />
                   </div>
                 </div>
 
-                <p className="text-xs text-zinc-500 mt-1.5 leading-snug">
-                  The system will block future check-ins if the visitor matches ANY of these details.
+                <p className="m-0 text-xs text-[#4A5B70] leading-relaxed">
+                  Future check-ins will trigger an alert if the visitor matches any of these details.
                 </p>
 
-                <div>
-                  <Label className="font-semibold text-zinc-700">Reason for Restriction <span className="text-red-500">*</span></Label>
-                  <Input 
-                    required 
-                    placeholder="e.g. Hostile behavior, banned by management" 
-                    value={newRedFlag.reason} 
-                    onChange={(e) => setNewRedFlag({...newRedFlag, reason: e.target.value})} 
-                    className="h-11 bg-zinc-50 focus:bg-white focus:ring-2 focus:ring-red-600 transition-colors"
+                <div className="space-y-1.5">
+                  <Label className="text-[14px] font-medium text-[#0D2842]">
+                    Reason for Restriction <span className="text-[#B4500A]">*</span>
+                  </Label>
+                  <Input
+                    required
+                    placeholder="e.g. Hostile behavior, restricted by management"
+                    value={newRedFlag.reason}
+                    onChange={(e) => setNewRedFlag({ ...newRedFlag, reason: e.target.value })}
+                    className="h-[46px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
                   />
                 </div>
-                
-                <div className="pt-4">
-                  <Button type="submit" variant="destructive" className="w-full h-12 text-base font-bold shadow-sm transition-transform active:scale-[0.98]" disabled={isSubmittingRedFlag}>
+
+                <div className="pt-3">
+                  <button
+                    type="submit"
+                    disabled={isSubmittingRedFlag}
+                    className="w-full h-[50px] rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-[15px] font-semibold border-b-4 border-b-[#F68220] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
+                  >
                     {isSubmittingRedFlag ? (
-                      <><Loader2 className="w-5 h-5 mr-2 animate-spin" /> Saving...</>
+                      <>
+                        <Loader2 className="w-5 h-5 mr-2 animate-spin text-[#F68220]" /> Saving...
+                      </>
                     ) : (
-                      "Add to Blacklist"
+                      "Add Red Flag"
                     )}
-                  </Button>
+                  </button>
                 </div>
               </form>
-            </CardContent>
-          </Card>
+            </div>
+          </div>
         </div>
       )}
-
     </div>
   );
 }

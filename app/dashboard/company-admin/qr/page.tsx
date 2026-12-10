@@ -1,79 +1,72 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
-import { Printer, Copy, CheckCircle2, QrCode, LogOut, Loader2 } from "lucide-react";
+import { useState, useMemo } from "react";
+import { CheckCircle2, Copy, Printer, QrCode, LogOut, Loader2, ShieldAlert } from "lucide-react";
+import { copyTextToClipboard } from "@/lib/clipboard";
+import { PageHeader } from "@/components/PageHeader";
+import { useCompanyProfile } from "@/hooks/useCompanyProfile";
+import { useToast } from "@/components/ui/toast";
 
 export default function QRCodeGenerator() {
-  const [companyId, setCompanyId] = useState<string | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { toast } = useToast();
+  const { companyId, company, loading } = useCompanyProfile();
+
   const [copiedGate, setCopiedGate] = useState(false);
   const [copiedCheckout, setCopiedCheckout] = useState(false);
-  
-  const [gateUrl, setGateUrl] = useState<string>("");
-  const [checkoutUrl, setCheckoutUrl] = useState<string>("");
 
-  useEffect(() => {
-    const fetchCompanyId = async () => {
-      const { data: authData } = await supabase.auth.getUser();
-      if (authData?.user) {
-        const { data: profileData } = await supabase
-          .from("profiles")
-          .select("company_id")
-          .eq("id", authData.user.id)
-          .single();
+  const baseUrl = typeof window !== "undefined" ? window.location.origin : "";
+  const gateUrl = useMemo(() => (companyId ? `${baseUrl}/${companyId}/gate` : ""), [companyId, baseUrl]);
+  const checkoutUrl = useMemo(() => (companyId ? `${baseUrl}/${companyId}/checkout` : ""), [companyId, baseUrl]);
 
-        if (profileData?.company_id) {
-          setCompanyId(profileData.company_id);
-          const baseUrl = window.location.origin;
-          setGateUrl(`${baseUrl}/${profileData.company_id}/gate`);
-          setCheckoutUrl(`${baseUrl}/${profileData.company_id}/checkout`);
-        }
-      }
-      setLoading(false);
-    };
-    
-    fetchCompanyId();
-  }, []);
+  const handleCopyGate = async () => {
+    const success = await copyTextToClipboard(gateUrl);
+    setCopiedGate(success);
+    setTimeout(() => setCopiedGate(false), 2000);
+    toast({
+      type: success ? "success" : "error",
+      title: success ? "Gate link copied" : "Copy failed",
+      description: success
+        ? "The entry gate link is on your clipboard."
+        : "Unable to copy the link. Please try again.",
+    });
+  };
 
-  const handlePrint = () => window.print();
-
-  // Bulletproof copy function (works in all browsers and secure iframes)
-  const handleCopy = (text: string, setCopiedState: (val: boolean) => void) => {
-    try {
-      const textArea = document.createElement("textarea");
-      textArea.value = text;
-      document.body.appendChild(textArea);
-      textArea.focus();
-      textArea.select();
-      document.execCommand('copy');
-      document.body.removeChild(textArea);
-      
-      setCopiedState(true);
-      setTimeout(() => setCopiedState(false), 2000);
-    } catch (err) {
-      console.error('Failed to copy text', err);
-    }
+  const handleCopyCheckout = async () => {
+    const success = await copyTextToClipboard(checkoutUrl);
+    setCopiedCheckout(success);
+    setTimeout(() => setCopiedCheckout(false), 2000);
+    toast({
+      type: success ? "success" : "error",
+      title: success ? "Checkout link copied" : "Copy failed",
+      description: success
+        ? "The exit gate link is on your clipboard."
+        : "Unable to copy the link. Please try again.",
+    });
   };
 
   if (loading) {
     return (
-      <div className="h-full p-4 flex flex-col items-center justify-center text-zinc-500">
-        <Loader2 className="w-8 h-8 animate-spin mb-4 text-blue-600" />
-        <p className="font-medium">Generating your secure QR codes...</p>
+      <div className="min-h-screen bg-[#F5F7FA] p-6 flex flex-col items-center justify-center text-[#4A5B70]">
+        <Loader2 className="w-8 h-8 animate-spin mb-3 text-[#0A6A90]" />
+        <p className="m-0 font-medium text-sm">Generating your secure QR codes...</p>
       </div>
     );
   }
 
   if (!companyId) {
     return (
-      <div className="h-full p-4 flex flex-col items-center justify-center">
-        <div className="bg-red-50 text-red-600 p-6 rounded-xl border border-red-200 text-center max-w-md">
-          <p className="font-bold text-lg mb-1">Profile Error</p>
-          <p className="text-sm">Could not verify your building assignment. Please try logging in again.</p>
+      <div className="min-h-screen bg-[#0D2842] p-6 flex items-center justify-center">
+        <div className="bg-[#102A47] text-white p-8 rounded-[12px] border border-[#0A7BA7]/40 flex flex-col items-center max-w-md text-center shadow-2xl">
+          <div className="w-12 h-12 rounded-lg bg-[#FFF4EB] text-[#B4500A] flex items-center justify-center mb-3">
+            <ShieldAlert className="w-6 h-6 text-[#F68220]" />
+          </div>
+          <p className="text-[11px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
+            Session Notice
+          </p>
+          <h2 className="font-bold text-lg text-white mt-1">Profile Error</h2>
+          <p className="text-sm text-[#C9D3DF] mt-1.5">
+            Could not verify your building assignment. Please try logging in again.
+          </p>
         </div>
       </div>
     );
@@ -83,155 +76,220 @@ export default function QRCodeGenerator() {
   const checkoutQrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&margin=20&data=${encodeURIComponent(checkoutUrl)}`;
 
   return (
-    <div className="h-full bg-zinc-50 p-4 md:p-6 flex flex-col items-center">
-      
-      {/* Print CSS to make them print on separate pages beautifully */}
-      <style dangerouslySetInnerHTML={{__html: `
-        @media print {
-          @page { size: A4 portrait; margin: 0; }
-          body { background-color: white !important; -webkit-print-color-adjust: exact; }
-          .hide-on-print { display: none !important; }
-          .print-poster-container { 
-            max-width: 100% !important; 
-            box-shadow: none !important; 
-            border: none !important; 
-            break-inside: avoid; 
-            page-break-after: always;
-            height: 100vh;
-            display: flex;
-            flex-direction: column;
-            justify-content: center;
-          }
-          .print-poster-container:last-child { page-break-after: auto; }
+    <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] pb-16 overflow-x-hidden">
+      <PageHeader
+        sectionLabel="GATE QR & PASSES"
+        title="Gate QR & Pass Codes"
+        description="Print and display these posters at your building's entrance and exit points for contactless check-in and check-out."
+        actions={
+          <button
+            type="button"
+            onClick={() => handleCopyGate()}
+            className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-sm font-semibold border-0 border-b-4 border-b-[#F68220] transition-colors cursor-pointer self-start sm:self-auto shrink-0"
+          >
+            <Printer className="mr-2 h-4 w-4 text-[#F68220]" /> Print Posters
+          </button>
         }
-      `}} />
-
-      <div className="max-w-5xl w-full space-y-4 md:space-y-6">
-
-        {/* --- HEADER --- */}
-        <div className="border-b border-zinc-200 pb-3 flex flex-col sm:flex-row sm:justify-between sm:items-end gap-3 hide-on-print">
-          <div>
-            <h1 className="text-xl md:text-2xl font-bold text-zinc-900">Printable Gate Codes</h1>
-            <p className="text-xs md:text-sm text-zinc-500 mt-0.5">Display these posters at your building's entrance and exit points.</p>
-          </div>
-          <Button onClick={handlePrint} size="sm" className="bg-zinc-900 text-white hover:bg-zinc-800 shadow-sm w-full sm:w-auto h-9 px-4 text-xs font-medium">
-            <Printer className="mr-2 h-4 w-4" /> Print Posters
-          </Button>
-        </div>
-
-        <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 lg:gap-6">
-          
+      />
+      <main className="max-w-5xl w-full mx-auto px-6 sm:px-8 py-8">
+        <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 lg:gap-8">
           {/* --- ENTRY POSTER --- */}
-          <div className="space-y-3">
-            {/* The print: classes ensure it expands to massive size ONLY when printing */}
-            <Card className="print-poster-container shadow-md border-0 border-t-4 print:border-t-8 border-t-blue-600 bg-white overflow-hidden rounded-xl">
-              <CardHeader className="text-center pb-0 pt-5 print:pt-10">
-                <div className="w-12 h-12 print:w-16 print:h-16 bg-blue-50 rounded-xl print:rounded-2xl flex items-center justify-center mx-auto mb-2 print:mb-4 hide-on-print">
-                  <QrCode className="w-6 h-6 print:w-8 print:h-8 text-blue-600" />
-                </div>
-                <CardTitle className="text-2xl print:text-5xl font-black tracking-tight uppercase text-zinc-900">
-                  Visitor Check-In
-                </CardTitle>
-                <CardDescription className="text-xs print:text-xl text-zinc-600 mt-1 print:mt-4 font-medium max-w-[280px] print:max-w-sm mx-auto leading-snug print:leading-relaxed">
-                  Scan this code with your phone camera to register before entering.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col items-center space-y-4 print:space-y-10 pt-4 print:pt-8 pb-6 print:pb-14">
-                <div className="p-2 bg-white border-4 print:border-8 border-zinc-100 rounded-2xl print:rounded-3xl shadow-sm inline-block">
-                  <img src={gateQrCodeUrl} alt="Gate Check-in QR" className="w-36 h-36 print:w-72 print:h-72 object-contain rounded-lg print:rounded-xl" />
-                </div>
-                
-                <div className="w-full max-w-[240px] print:max-w-xs space-y-2 print:space-y-3 text-left bg-zinc-50 p-3 print:p-6 rounded-xl print:rounded-2xl border border-zinc-100">
-                  <div className="flex items-center gap-2 print:gap-3">
-                    <span className="flex items-center justify-center w-5 h-5 print:w-6 print:h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-[10px] print:text-xs">1</span>
-                    <p className="text-[11px] print:text-sm font-bold text-zinc-700 uppercase tracking-wide">Scan with Camera</p>
-                  </div>
-                  <div className="flex items-center gap-2 print:gap-3">
-                    <span className="flex items-center justify-center w-5 h-5 print:w-6 print:h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-[10px] print:text-xs">2</span>
-                    <p className="text-[11px] print:text-sm font-bold text-zinc-700 uppercase tracking-wide">Enter Your Details</p>
-                  </div>
-                  <div className="flex items-center gap-2 print:gap-3">
-                    <span className="flex items-center justify-center w-5 h-5 print:w-6 print:h-6 rounded-full bg-blue-100 text-blue-700 font-bold text-[10px] print:text-xs">3</span>
-                    <p className="text-[11px] print:text-sm font-bold text-zinc-700 uppercase tracking-wide">Show Screen to Guard</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+          <div className="space-y-4">
+            <div className="print-poster-container bg-[#FFFFFF] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] rounded-[12px] overflow-hidden">
+              {/* Top Navy Banner Strip inside Poster */}
+              <div className="bg-[#0D2842] px-6 py-4 print:py-7 border-b-4 border-b-[#0A6A90] flex items-center justify-center gap-2.5">
+                <span className="px-2 py-0.5 rounded border border-white/25 bg-white/10 text-[10px] print:text-sm font-semibold tracking-[0.14em] text-[#F68220] uppercase">
+                  MATTEH VMS
+                </span>
+                <span className="text-[11px] print:text-sm font-semibold tracking-[0.14em] text-[#B8C4D2] uppercase">
+                  ENTRY GATE
+                </span>
+              </div>
 
-            <Card className="hide-on-print shadow-sm border-zinc-200">
-              <CardHeader className="p-3 pb-1.5">
-                <CardTitle className="text-xs font-bold text-zinc-800">Direct Entry Link</CardTitle>
-              </CardHeader>
-              <CardContent className="p-3 pt-0 flex gap-2">
-                <Input value={gateUrl} readOnly className="bg-zinc-50 font-mono text-[10px] sm:text-xs h-8 text-zinc-600 focus-visible:ring-0" />
-                <Button 
-                  variant={copiedGate ? "default" : "outline"} 
-                  size="sm"
-                  className={`h-8 px-2.5 ${copiedGate ? "bg-green-600 hover:bg-green-700 text-white border-green-600" : "text-zinc-700"}`}
-                  onClick={() => handleCopy(gateUrl, setCopiedGate)}
+              <div className="text-center pb-0 pt-6 print:pt-12 px-6">
+                <div className="w-12 h-12 bg-[#E8EEF4] border border-[#DCE2EA] rounded-xl flex items-center justify-center mx-auto mb-3 hide-on-print">
+                  <QrCode className="w-6 h-6 text-[#0A6A90]" />
+                </div>
+                <h2 className="m-0 text-2xl print:text-5xl font-black tracking-tight uppercase text-[#0D2842]">
+                  Visitor Check-In
+                </h2>
+                <p className="m-0 text-xs print:text-xl text-[#4A5B70] mt-2 print:mt-4 font-medium max-w-[290px] print:max-w-md mx-auto leading-relaxed">
+                  Scan this code with your phone camera to register before entering.
+                </p>
+              </div>
+
+              <div className="flex flex-col items-center space-y-5 print:space-y-10 pt-5 print:pt-10 pb-7 print:pb-16 px-6">
+                <div className="p-3 print:p-5 bg-[#FFFFFF] border-4 print:border-8 border-[#E8EEF4] rounded-2xl print:rounded-3xl inline-block">
+                  <img
+                    src={gateQrCodeUrl}
+                    alt="Gate Check-in QR"
+                    className="w-40 h-40 print:w-72 print:h-72 object-contain rounded-lg print:rounded-xl"
+                  />
+                </div>
+
+                <div className="w-full max-w-[260px] print:max-w-sm space-y-2.5 print:space-y-4 text-left bg-[#F8FAFC] p-4 print:p-6 rounded-xl print:rounded-2xl border border-[#DCE2EA]">
+                  <div className="flex items-center gap-2.5 print:gap-3.5">
+                    <span className="flex items-center justify-center w-5 h-5 print:w-7 print:h-7 rounded-full bg-[#0D2842] text-white font-bold text-[10px] print:text-xs shrink-0">
+                      1
+                    </span>
+                    <p className="m-0 text-[11px] print:text-sm font-bold text-[#0D2842] uppercase tracking-wide">
+                      Scan with Camera
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5 print:gap-3.5">
+                    <span className="flex items-center justify-center w-5 h-5 rounded-full bg-[#0D2842] text-white font-bold text-[10px] print:text-xs shrink-0">
+                      2
+                    </span>
+                    <p className="m-0 text-[11px] print:text-sm font-bold text-[#0D2842] uppercase tracking-wide">
+                      Enter Your Details
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5 print:gap-3.5">
+                    <span className="flex items-center justify-center w-5 h-5 rounded-full bg-[#0A6A90] text-white font-bold text-[10px] print:text-xs shrink-0">
+                      3
+                    </span>
+                    <p className="m-0 text-[11px] print:text-sm font-bold text-[#0D2842] uppercase tracking-wide">
+                      Show Screen to Guard
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Direct Entry Link Card */}
+            <div className="hide-on-print bg-[#FFFFFF] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] rounded-[12px] p-4">
+              <p className="m-0 mb-2 text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
+                DIRECT ENTRY LINK
+              </p>
+              <div className="flex gap-2">
+                <input
+                  value={gateUrl}
+                  readOnly
+                  className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-[#C3CCD8] bg-[#F8FAFC] font-mono text-xs text-[#4A5B70] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleCopyGate()}
+                  className={`inline-flex items-center justify-center h-10 px-3.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                    copiedGate
+                      ? "bg-[#0A6A90] text-white"
+                      : "bg-[#0D2842] hover:bg-[#0A7BA7] text-white border-0 border-b-4 border-b-[#F68220]"
+                  }`}
+                  title="Copy Direct Entry Link"
                 >
-                  {copiedGate ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                </Button>
-              </CardContent>
-            </Card>
+                  {copiedGate ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 mr-1.5" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4 mr-1.5 text-[#F68220]" /> Copy
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
 
           {/* --- EXIT POSTER --- */}
-          <div className="space-y-3">
-            <Card className="print-poster-container shadow-md border-0 border-t-4 print:border-t-8 border-t-amber-500 bg-white overflow-hidden rounded-xl">
-              <CardHeader className="text-center pb-0 pt-5 print:pt-10">
-                <div className="w-12 h-12 print:w-16 print:h-16 bg-amber-50 rounded-xl print:rounded-2xl flex items-center justify-center mx-auto mb-2 print:mb-4 hide-on-print">
-                  <LogOut className="w-6 h-6 print:w-8 print:h-8 text-amber-600" />
-                </div>
-                <CardTitle className="text-2xl print:text-5xl font-black tracking-tight uppercase text-zinc-900">
-                  Fast-Track Exit
-                </CardTitle>
-                <CardDescription className="text-xs print:text-xl text-zinc-600 mt-1 print:mt-4 font-medium max-w-[280px] print:max-w-sm mx-auto leading-snug print:leading-relaxed">
-                  Scan this code to securely check out using your SMS exit pin.
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="flex flex-col items-center space-y-4 print:space-y-10 pt-4 print:pt-8 pb-6 print:pb-14">
-                <div className="p-2 bg-white border-4 print:border-8 border-zinc-100 rounded-2xl print:rounded-3xl shadow-sm inline-block">
-                  <img src={checkoutQrCodeUrl} alt="Gate Checkout QR" className="w-36 h-36 print:w-72 print:h-72 object-contain rounded-lg print:rounded-xl" />
-                </div>
-                
-                <div className="w-full max-w-[240px] print:max-w-xs space-y-2 print:space-y-3 text-left bg-zinc-50 p-3 print:p-6 rounded-xl print:rounded-2xl border border-zinc-100">
-                  <div className="flex items-center gap-2 print:gap-3">
-                    <span className="flex items-center justify-center w-5 h-5 print:w-6 print:h-6 rounded-full bg-amber-100 text-amber-700 font-bold text-[10px] print:text-xs">1</span>
-                    <p className="text-[11px] print:text-sm font-bold text-zinc-700 uppercase tracking-wide">Scan with Camera</p>
-                  </div>
-                  <div className="flex items-center gap-2 print:gap-3">
-                    <span className="flex items-center justify-center w-5 h-5 print:w-6 print:h-6 rounded-full bg-amber-100 text-amber-700 font-bold text-[10px] print:text-xs">2</span>
-                    <p className="text-[11px] print:text-sm font-bold text-zinc-700 uppercase tracking-wide">Enter SMS OTP</p>
-                  </div>
-                  <div className="flex items-center gap-2 print:gap-3">
-                    <span className="flex items-center justify-center w-5 h-5 print:w-6 print:h-6 rounded-full bg-amber-100 text-amber-700 font-bold text-[10px] print:text-xs">3</span>
-                    <p className="text-[11px] print:text-sm font-bold text-zinc-700 uppercase tracking-wide">Exit Securely</p>
-                  </div>
-                </div>
-              </CardContent>
-            </Card>
+          <div className="space-y-4">
+            <div className="print-poster-container bg-[#FFFFFF] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] rounded-[12px] overflow-hidden">
+              {/* Top Navy Banner Strip inside Poster */}
+              <div className="bg-[#0D2842] px-6 py-4 print:py-7 border-b-4 border-b-[#F68220] flex items-center justify-center gap-2.5">
+                <span className="px-2 py-0.5 rounded border border-white/25 bg-white/10 text-[10px] print:text-sm font-semibold tracking-[0.14em] text-[#F68220] uppercase">
+                  MATTEH VMS
+                </span>
+                <span className="text-[11px] print:text-sm font-semibold tracking-[0.14em] text-[#B8C4D2] uppercase">
+                  EXIT GATE
+                </span>
+              </div>
 
-            <Card className="hide-on-print shadow-sm border-zinc-200">
-              <CardHeader className="p-3 pb-1.5">
-                <CardTitle className="text-xs font-bold text-zinc-800">Direct Checkout Link</CardTitle>
-              </CardHeader>
-              <CardContent className="p-3 pt-0 flex gap-2">
-                <Input value={checkoutUrl} readOnly className="bg-zinc-50 font-mono text-[10px] sm:text-xs h-8 text-zinc-600 focus-visible:ring-0" />
-                <Button 
-                  variant={copiedCheckout ? "default" : "outline"} 
-                  size="sm"
-                  className={`h-8 px-2.5 ${copiedCheckout ? "bg-green-600 hover:bg-green-700 text-white border-green-600" : "text-zinc-700"}`}
-                  onClick={() => handleCopy(checkoutUrl, setCopiedCheckout)}
+              <div className="text-center pb-0 pt-6 print:pt-12 px-6">
+                <div className="w-12 h-12 bg-[#FFF4EB] border border-[#F68220]/30 rounded-xl flex items-center justify-center mx-auto mb-3 hide-on-print">
+                  <LogOut className="w-6 h-6 text-[#B4500A]" />
+                </div>
+                <h2 className="m-0 text-2xl print:text-5xl font-black tracking-tight uppercase text-[#0D2842]">
+                  Fast-Track Exit
+                </h2>
+                <p className="m-0 text-xs print:text-xl text-[#4A5B70] mt-2 print:mt-4 font-medium max-w-[290px] print:max-w-md mx-auto leading-relaxed">
+                  Scan this code to securely check out using your SMS exit PIN.
+                </p>
+              </div>
+
+              <div className="flex flex-col items-center space-y-5 print:space-y-10 pt-5 print:pt-10 pb-7 print:pb-16 px-6">
+                <div className="p-3 print:p-5 bg-[#FFFFFF] border-4 print:border-8 border-[#FFF4EB] rounded-2xl print:rounded-3xl inline-block">
+                  <img
+                    src={checkoutQrCodeUrl}
+                    alt="Gate Checkout QR"
+                    className="w-40 h-40 print:w-72 print:h-72 object-contain rounded-lg print:rounded-xl"
+                  />
+                </div>
+
+                <div className="w-full max-w-[260px] print:max-w-sm space-y-2.5 print:space-y-4 text-left bg-[#F8FAFC] p-4 print:p-6 rounded-xl print:rounded-2xl border border-[#DCE2EA]">
+                  <div className="flex items-center gap-2.5 print:gap-3.5">
+                    <span className="flex items-center justify-center w-5 h-5 print:w-7 print:h-7 rounded-full bg-[#0D2842] text-white font-bold text-[10px] print:text-xs shrink-0">
+                      1
+                    </span>
+                    <p className="m-0 text-[11px] print:text-sm font-bold text-[#0D2842] uppercase tracking-wide">
+                      Scan with Camera
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5 print:gap-3.5">
+                    <span className="flex items-center justify-center w-5 h-5 rounded-full bg-[#0D2842] text-white font-bold text-[10px] print:text-xs shrink-0">
+                      2
+                    </span>
+                    <p className="m-0 text-[11px] print:text-sm font-bold text-[#0D2842] uppercase tracking-wide">
+                      Enter SMS OTP
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-2.5 print:gap-3.5">
+                    <span className="flex items-center justify-center w-5 h-5 rounded-full bg-[#F68220] text-[#0D2842] font-bold text-[10px] print:text-xs shrink-0">
+                      3
+                    </span>
+                    <p className="m-0 text-[11px] print:text-sm font-bold text-[#0D2842] uppercase tracking-wide">
+                      Exit Securely
+                    </p>
+                  </div>
+                </div>
+              </div>
+            </div>
+
+            {/* Direct Checkout Link Card */}
+            <div className="hide-on-print bg-[#FFFFFF] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] rounded-[12px] p-4">
+              <p className="m-0 mb-2 text-[11px] font-semibold tracking-[0.14em] text-[#B4500A] uppercase">
+                DIRECT CHECKOUT LINK
+              </p>
+              <div className="flex gap-2">
+                <input
+                  value={checkoutUrl}
+                  readOnly
+                  className="flex-1 min-w-0 h-10 px-3 rounded-lg border border-[#C3CCD8] bg-[#F8FAFC] font-mono text-xs text-[#4A5B70] focus:outline-none"
+                />
+                <button
+                  type="button"
+                  onClick={() => handleCopyCheckout()}
+                  className={`inline-flex items-center justify-center h-10 px-3.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer shrink-0 ${
+                    copiedCheckout
+                      ? "bg-[#0A6A90] text-white"
+                      : "bg-[#0D2842] hover:bg-[#0A7BA7] text-white border-0 border-b-4 border-b-[#F68220]"
+                  }`}
+                  title="Copy Direct Checkout Link"
                 >
-                  {copiedCheckout ? <CheckCircle2 className="h-3.5 w-3.5" /> : <Copy className="h-3.5 w-3.5" />}
-                </Button>
-              </CardContent>
-            </Card>
+                  {copiedCheckout ? (
+                    <>
+                      <CheckCircle2 className="h-4 w-4 mr-1.5" /> Copied
+                    </>
+                  ) : (
+                    <>
+                      <Copy className="h-4 w-4 mr-1.5 text-[#F68220]" /> Copy
+                    </>
+                  )}
+                </button>
+              </div>
+            </div>
           </div>
-          
         </div>
-      </div>
+      </main>
     </div>
   );
 }

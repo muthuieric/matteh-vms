@@ -2,10 +2,8 @@
 
 import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
-import { Loader2, CheckCircle2, XCircle, RefreshCcw, ArrowRight } from "lucide-react";
+import { Loader2, CheckCircle2, XCircle, RefreshCcw, ArrowRight, ShieldCheck } from "lucide-react";
 import { supabase } from "@/lib/supabase";
-import { Button } from "@/components/ui/button";
 
 function VerifyContent() {
   const searchParams = useSearchParams();
@@ -16,10 +14,11 @@ function VerifyContent() {
     setStatus("loading");
     setMessage("Checking your PayHero payment status...");
 
-    const { data: { session } } = await supabase.auth.getSession();
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
     const token = session?.access_token || "";
 
-    // PayHero may append a reference to the return URL; if absent, we cannot verify automatically.
     const reference =
       searchParams.get("reference") ||
       searchParams.get("CheckoutRequestID") ||
@@ -34,10 +33,13 @@ function VerifyContent() {
     }
 
     try {
-      const res = await fetch(`/api/payhero/status?reference=${encodeURIComponent(reference)}&nocache=${Date.now()}`, {
-        cache: "no-store",
-        headers: { Authorization: `Bearer ${token}` },
-      });
+      const res = await fetch(
+        `/api/payhero/status?reference=${encodeURIComponent(reference)}&nocache=${Date.now()}`,
+        {
+          cache: "no-store",
+          headers: { Authorization: `Bearer ${token}` },
+        }
+      );
       const data = await res.json();
 
       if (res.ok && data.success && data.status === "paid") {
@@ -45,7 +47,9 @@ function VerifyContent() {
         setMessage("Payment verified! Your account has been securely unlocked.");
       } else if (res.ok && data.success) {
         setStatus("failed");
-        setMessage(`Payment is still ${data.status || "pending"}. Complete the M-Pesa prompt and try again.`);
+        setMessage(
+          `Payment is still ${data.status || "pending"}. Complete the M-Pesa prompt and try again.`
+        );
       } else {
         setStatus("failed");
         setMessage(`Verification failed: ${data.error || "Please contact support."}`);
@@ -60,64 +64,121 @@ function VerifyContent() {
     verifyPayment();
   }, [searchParams]);
 
+  const topBarColor =
+    status === "success"
+      ? "bg-[#0A6A90]"
+      : status === "failed"
+      ? "bg-[#B4500A]"
+      : "bg-[#F68220]";
+
+  const badgeLabel =
+    status === "loading"
+      ? "CHECKING STATUS"
+      : status === "success"
+      ? "PAYMENT CONFIRMED"
+      : "VERIFICATION NOTICE";
+
   return (
-    <Card className="max-w-md w-full bg-zinc-900 border-zinc-800 shadow-2xl text-center">
-      <CardHeader>
-        <div className="mx-auto mb-4 flex justify-center">
-          {status === "loading" && <Loader2 className="w-16 h-16 text-amber-500 animate-spin" />}
-          {status === "success" && <CheckCircle2 className="w-16 h-16 text-green-500" />}
-          {status === "failed" && <XCircle className="w-16 h-16 text-red-500" />}
+    <div className="w-full max-w-md bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden shadow-2xl text-center">
+      <div className={`h-1.5 w-full ${topBarColor}`} />
+
+      <div className="bg-[#0D2842] px-6 py-4 border-b border-white/10 flex items-center justify-between">
+        <div className="flex items-center gap-2.5">
+          <span className="px-2 py-0.5 rounded border border-white/25 bg-white/10 text-[10px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
+            MATTEH VMS
+          </span>
+          <span className="text-[11px] font-semibold tracking-[0.12em] text-[#B8C4D2] uppercase">
+            {badgeLabel}
+          </span>
         </div>
-        <CardTitle className="text-2xl font-bold text-white">
-          {status === "loading" ? "Verifying Payment..." : status === "success" ? "Payment Successful" : "Verification Failed"}
-        </CardTitle>
-        <CardDescription className="text-zinc-400 mt-2 text-base">
+        <ShieldCheck className="w-4 h-4 text-[#F68220]" />
+      </div>
+
+      <div className="p-7 sm:p-8">
+        <div className="mx-auto mb-5 w-16 h-16 rounded-xl bg-[#F8FAFC] border border-[#DCE2EA] flex items-center justify-center">
+          {status === "loading" && (
+            <Loader2 className="w-9 h-9 text-[#F68220] animate-spin" />
+          )}
+          {status === "success" && (
+            <CheckCircle2 className="w-9 h-9 text-[#0A6A90]" />
+          )}
+          {status === "failed" && (
+            <XCircle className="w-9 h-9 text-[#B4500A]" />
+          )}
+        </div>
+
+        <h1 className="m-0 text-2xl font-bold tracking-[-0.01em] text-[#0D2842]">
+          {status === "loading"
+            ? "Verifying Payment..."
+            : status === "success"
+            ? "Payment Successful"
+            : "Verification Pending"}
+        </h1>
+
+        <p className="m-0 mt-2.5 text-sm leading-relaxed text-[#4A5B70]">
           {message}
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
+        </p>
+
         {status === "success" && (
-          <div className="mt-6">
-            <Button 
-              onClick={() => window.location.href = "/dashboard/company-admin"} 
-              className="bg-green-600 hover:bg-green-700 text-white w-full flex items-center justify-center gap-2"
+          <div className="mt-7">
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = "/dashboard/company-admin";
+              }}
+              className="w-full h-[50px] rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-[15px] font-semibold border-b-4 border-b-[#F68220] flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              Continue to Dashboard <ArrowRight className="w-4 h-4" />
-            </Button>
+              Continue to Dashboard <ArrowRight className="w-4 h-4 text-[#F68220]" />
+            </button>
           </div>
         )}
+
         {status === "failed" && (
-          <div className="space-y-3 mt-6">
-            <Button 
-              onClick={verifyPayment} 
-              className="bg-amber-600 hover:bg-amber-700 text-white w-full flex items-center justify-center gap-2"
+          <div className="space-y-3 mt-7">
+            <button
+              type="button"
+              onClick={verifyPayment}
+              className="w-full h-[50px] rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-[15px] font-semibold border-b-4 border-b-[#F68220] flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
-              <RefreshCcw className="w-4 h-4" /> Try Verifying Again
-            </Button>
-            <Button 
-              variant="outline"
-              onClick={() => window.location.href = "/dashboard/company-admin"} 
-              className="bg-transparent border-zinc-700 text-white hover:bg-zinc-800 w-full"
+              <RefreshCcw className="w-4 h-4 text-[#F68220]" /> Try Verifying Again
+            </button>
+
+            <button
+              type="button"
+              onClick={() => {
+                window.location.href = "/dashboard/company-admin";
+              }}
+              className="w-full h-[46px] rounded-lg border border-[#0D2842] bg-[#FFFFFF] hover:bg-[#F5F7FA] text-[#0D2842] text-sm font-semibold flex items-center justify-center transition-colors cursor-pointer"
             >
               Return to Dashboard
-            </Button>
+            </button>
           </div>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </div>
   );
 }
 
 export default function PaymentSuccessPage() {
   return (
-    <div className="min-h-screen bg-zinc-950 flex items-center justify-center p-4">
-      <Suspense fallback={
-        <Card className="max-w-md w-full bg-zinc-900 border-zinc-800 shadow-2xl p-8 text-center">
-          <Loader2 className="w-12 h-12 animate-spin text-amber-500 mx-auto" />
-        </Card>
-      }>
-        <VerifyContent />
-      </Suspense>
+    <div className="relative min-h-screen bg-[#0D2842] flex items-center justify-center p-4 overflow-hidden">
+      <div
+        className="pointer-events-none absolute right-0 bottom-0 w-0 h-0 border-solid border-transparent border-[#0A7BA7]/40"
+        style={{ borderWidth: "0 0 140px 140px" }}
+        aria-hidden="true"
+      />
+
+      <div className="relative z-10 w-full flex justify-center">
+        <Suspense
+          fallback={
+            <div className="max-w-md w-full bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] shadow-2xl p-10 text-center">
+              <Loader2 className="w-10 h-10 animate-spin text-[#F68220] mx-auto" />
+            </div>
+          }
+        >
+          <VerifyContent />
+        </Suspense>
+      </div>
     </div>
   );
 }
