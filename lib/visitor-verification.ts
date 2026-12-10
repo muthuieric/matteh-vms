@@ -41,7 +41,7 @@ export async function sendOtp(
     },
     body: JSON.stringify({
       phone,
-      message: `Your Karibu VMS verification code is ${code}. Valid for 5 minutes.`,
+      message: `Your matteh-vms verification code is ${code}. Valid for 5 minutes.`,
     }),
   });
   if (!res.ok) {

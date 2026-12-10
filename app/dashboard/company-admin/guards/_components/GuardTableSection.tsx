@@ -1,0 +1,134 @@
+"use client";
+
+import { Button } from "@/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableRow, TableHeader } from "@/components/ui/table";
+import { Loader2, UserX, Pencil, KeyRound, Trash2 } from "lucide-react";
+
+type GuardProfile = {
+  id: string;
+  full_name: string;
+  role: string;
+  gate_id: string | null;
+};
+
+interface GuardTableSectionProps {
+  guards: GuardProfile[];
+  loading: boolean;
+  onEditGuard: (guard: GuardProfile) => void;
+  onPasswordGuard: (guard: GuardProfile) => void;
+  onDeleteGuard: (id: string, name: string) => void;
+  getGateName: (gateId: string | null) => string;
+}
+
+export function GuardTableSection({
+  guards,
+  loading,
+  onEditGuard,
+  onPasswordGuard,
+  onDeleteGuard,
+  getGateName,
+}: GuardTableSectionProps) {
+  if (loading) {
+    return (
+      <div className="flex flex-col items-center justify-center py-12 text-[#4A5B70]">
+        <Loader2 className="w-8 h-8 animate-spin mb-3 text-[#0A6A90]" />
+        <p className="m-0 font-medium text-sm">Loading security profiles...</p>
+      </div>
+    );
+  }
+
+  if (guards.length === 0) {
+    return (
+      <div className="text-center py-16 bg-[#F8FAFC] sm:rounded-xl sm:border border-dashed border-[#C3CCD8] m-0 sm:m-2 px-4">
+        <div className="bg-[#E8EEF4] w-14 h-14 rounded-xl flex items-center justify-center mx-auto mb-3 border border-[#DCE2EA]">
+          <UserX className="w-7 h-7 text-[#0A6A90]" />
+        </div>
+        <p className="m-0 text-[#0D2842] font-bold text-lg">No guards registered</p>
+        <p className="m-0 text-sm text-[#4A5B70] mt-1 max-w-sm mx-auto">
+          Click &ldquo;Add New Guard&rdquo; to create sign-in credentials for your security team.
+        </p>
+      </div>
+    );
+  }
+
+  return (
+    <div className="rounded-none sm:rounded-[12px] border-y sm:border border-[#DCE2EA] overflow-x-auto bg-[#FFFFFF]">
+      <Table>
+        <TableHeader className="bg-[#F8FAFC]">
+          <TableRow className="border-[#DCE2EA]">
+            <TableHead className="whitespace-nowrap pl-4 sm:pl-6 font-semibold text-[#0D2842]">
+              Guard Details
+            </TableHead>
+            <TableHead className="whitespace-nowrap font-semibold text-[#0D2842]">
+              Assigned Gate
+            </TableHead>
+            <TableHead className="whitespace-nowrap text-right pr-4 sm:pr-6 font-semibold text-[#0D2842]">
+              Actions
+            </TableHead>
+          </TableRow>
+        </TableHeader>
+        <TableBody>
+          {guards.map((guard) => {
+            const isAssigned = Boolean(guard.gate_id);
+            return (
+              <TableRow
+                key={guard.id}
+                className="border-[#DCE2EA] hover:bg-[#F5F7FA] transition-colors"
+              >
+                <TableCell className="pl-4 sm:pl-6">
+                  <div className="font-bold whitespace-nowrap text-[#0D2842]">
+                    {guard.full_name}
+                  </div>
+                </TableCell>
+
+                <TableCell className="whitespace-nowrap">
+                  <span
+                    className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold border ${
+                      isAssigned
+                        ? "bg-[#E8EEF4] text-[#0A6A90] border-[#0A6A90]/25"
+                        : "bg-[#FFF4EB] text-[#B4500A] border-[#F68220]/30"
+                    }`}
+                  >
+                    {getGateName(guard.gate_id)}
+                  </span>
+                </TableCell>
+
+                <TableCell className="text-right pr-4 sm:pr-6 whitespace-nowrap">
+                  <div className="flex items-center justify-end gap-1.5">
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onEditGuard(guard)}
+                      className="h-8 px-2.5 rounded-lg text-[#0A6A90] border-[#DCE2EA] bg-[#FFFFFF] hover:bg-[#E8EEF4]"
+                      title="Edit Guard"
+                    >
+                      <Pencil className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onPasswordGuard(guard)}
+                      className="h-8 px-2.5 rounded-lg text-[#B4500A] border-[#F68220]/30 bg-[#FFF4EB]/60 hover:bg-[#FFF4EB]"
+                      title="Change Password"
+                    >
+                      <KeyRound className="h-4 w-4" />
+                    </Button>
+                    <Button
+                      variant="outline"
+                      size="sm"
+                      onClick={() => onDeleteGuard(guard.id, guard.full_name)}
+                      className="h-8 px-2.5 rounded-lg text-[#B4500A] border-[#DCE2EA] bg-[#FFFFFF] hover:bg-[#FFF4EB]"
+                      title="Permanently Delete"
+                    >
+                      <Trash2 className="h-4 w-4" />
+                    </Button>
+                  </div>
+                </TableCell>
+              </TableRow>
+            );
+          })}
+        </TableBody>
+      </Table>
+    </div>
+  );
+}

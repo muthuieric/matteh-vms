@@ -88,14 +88,19 @@ function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id
   };
 
   return (
-    <div className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 w-full max-w-sm sm:max-w-md pointer-events-none">
+    <div
+      role="region"
+      aria-label="Notifications"
+      aria-live="polite"
+      className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 w-[calc(100%-2rem)] max-w-sm sm:max-w-md pointer-events-none"
+    >
       {toasts.map((toast) => {
         const Icon = icons[toast.type];
         return (
           <div
             key={toast.id}
             className={cn(
-              "relative pointer-events-auto flex items-start gap-3 p-4 rounded-xl border shadow-lg animate-in slide-in-from-right duration-300",
+              "relative pointer-events-auto flex items-start gap-3 p-4 rounded-xl border bg-white shadow-lg",
               colors[toast.type]
             )}
           >
@@ -109,6 +114,7 @@ function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id
               )}
               {toast.action && (
                 <button
+                  type="button"
                   onClick={toast.action.onClick}
                   className="mt-2 text-xs font-medium underline hover:no-underline"
                 >
@@ -117,9 +123,10 @@ function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id
               )}
             </div>
             <button
+              type="button"
               onClick={() => onDismiss(toast.id)}
-              className="flex-shrink-0 opacity-50 hover:opacity-100 transition-opacity p-1"
-              aria-label="Dismiss"
+              className="flex-shrink-0 opacity-60 hover:opacity-100 transition-opacity p-1 rounded"
+              aria-label="Dismiss notification"
             >
               <X className="w-4 h-4" />
             </button>

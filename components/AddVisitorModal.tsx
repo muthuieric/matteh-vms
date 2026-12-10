@@ -3,8 +3,6 @@
 import { useState, useRef, useEffect } from "react";
 import Image from "next/image";
 import { supabase } from "@/lib/supabase";
-import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Camera, Loader2, X, UserCircle, ScanLine } from "lucide-react";
@@ -44,10 +42,16 @@ export default function AddVisitorModal({
   guardGateId = null,
 }: AddVisitorModalProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
-  const [newVisitor, setNewVisitor] = useState({ 
-    name: "", phone: "", id_number: "", doc_type: "National ID", host_id: "", purpose: "", vehicle_reg: "" 
+  const [newVisitor, setNewVisitor] = useState({
+    name: "",
+    phone: "",
+    id_number: "",
+    doc_type: "National ID",
+    host_id: "",
+    purpose: "",
+    vehicle_reg: "",
   });
-  
+
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
   const [customAnswers, setCustomAnswers] = useState<Record<string, string>>({});
 
@@ -65,7 +69,6 @@ export default function AddVisitorModal({
   const [isScanning, setIsScanning] = useState(false);
   const fileInputRef = useRef<HTMLInputElement>(null);
 
-  // NEW: Terms and Conditions State
   const [agreedToTerms, setAgreedToTerms] = useState(false);
 
   useEffect(() => {
@@ -86,9 +89,9 @@ export default function AddVisitorModal({
         .select("custom_fields")
         .eq("id", companyId)
         .single();
-        
+
       if (data?.custom_fields) {
-        const activeFields = (data.custom_fields as CustomField[]).filter(f => f.active);
+        const activeFields = (data.custom_fields as CustomField[]).filter((f) => f.active);
         setCustomFields(activeFields);
       }
     };
@@ -116,13 +119,16 @@ export default function AddVisitorModal({
     fetchDepartmentsAndHosts();
   }, [companyId, isOpen]);
 
-  const filteredDepartments = departments.map(dept => {
-    const deptHosts = hosts.filter(h => 
-      h.department_id === dept.id && 
-      h.name.toLowerCase().includes(hostSearchQuery.toLowerCase())
-    );
-    return { ...dept, hosts: deptHosts };
-  }).filter(dept => dept.hosts.length > 0);
+  const filteredDepartments = departments
+    .map((dept) => {
+      const deptHosts = hosts.filter(
+        (h) =>
+          h.department_id === dept.id &&
+          h.name.toLowerCase().includes(hostSearchQuery.toLowerCase())
+      );
+      return { ...dept, hosts: deptHosts };
+    })
+    .filter((dept) => dept.hosts.length > 0);
 
   if (!isOpen) return null;
 
@@ -134,8 +140,7 @@ export default function AddVisitorModal({
 
     try {
       const compressedFile = await compressImage(file);
-      
-      // FIX 1: Send as FormData instead of Base64 JSON to match the new backend
+
       const formDataPayload = new FormData();
       formDataPayload.append("file", compressedFile);
 
@@ -149,7 +154,6 @@ export default function AddVisitorModal({
       if (result.success && result.data) {
         setNewVisitor((prev) => ({
           ...prev,
-          // FIX 2: Use exact keys matching the new Google Cloud Vision route
           name: result.data.name || prev.name,
           id_number: result.data.id_number || prev.id_number,
         }));
@@ -163,10 +167,10 @@ export default function AddVisitorModal({
       alert("Error scanning ID. Please try manually.");
     }
   };
-  
+
   const handleAddVisitor = async (e: React.FormEvent) => {
     e.preventDefault();
-    
+
     if (!companyId) {
       alert("Could not identify your building assignment. Please refresh the page.");
       return;
@@ -193,10 +197,11 @@ export default function AddVisitorModal({
     try {
       let finalPhone = null;
       if (askPhone && newVisitor.phone) {
-        finalPhone = newVisitor.phone.startsWith('+') ? newVisitor.phone : `+${newVisitor.phone}`;
+        finalPhone = newVisitor.phone.startsWith("+")
+          ? newVisitor.phone
+          : `+${newVisitor.phone}`;
       }
 
-      // 1. ROBUST BLACKLIST SECURITY CHECK
       const redFlagsRes = await fetch(`/api/red-flags?company_id=${companyId}`);
       if (redFlagsRes.ok) {
         const redFlagsJson = await redFlagsRes.json();
@@ -204,33 +209,53 @@ export default function AddVisitorModal({
 
         if (blacklisted.length > 0) {
           const isBanned = blacklisted.find((flag: any) => {
-            const matchId = askId && flag.id_number && newVisitor.id_number && flag.id_number.trim() === newVisitor.id_number.trim();
-            const matchPhone = askPhone && flag.phone && finalPhone && flag.phone.trim() === finalPhone.trim();
-            const matchName = flag.name && newVisitor.name && flag.name.trim().toLowerCase() === newVisitor.name.trim().toLowerCase();
-            
+            const matchId =
+              askId &&
+              flag.id_number &&
+              newVisitor.id_number &&
+              flag.id_number.trim() === newVisitor.id_number.trim();
+            const matchPhone =
+              askPhone &&
+              flag.phone &&
+              finalPhone &&
+              flag.phone.trim() === finalPhone.trim();
+            const matchName =
+              flag.name &&
+              newVisitor.name &&
+              flag.name.trim().toLowerCase() === newVisitor.name.trim().toLowerCase();
+
             if (matchId || matchPhone) return true;
 
             if (matchName) {
-              const hasDifferentId = askId && newVisitor.id_number && flag.id_number && newVisitor.id_number.trim() !== flag.id_number.trim();
-              const hasDifferentPhone = askPhone && finalPhone && flag.phone && finalPhone.trim() !== flag.phone.trim();
+              const hasDifferentId =
+                askId &&
+                newVisitor.id_number &&
+                flag.id_number &&
+                flag.id_number.trim() !== newVisitor.id_number.trim();
+              const hasDifferentPhone =
+                askPhone &&
+                finalPhone &&
+                flag.phone &&
+                flag.phone.trim() !== finalPhone.trim();
               if (hasDifferentId || hasDifferentPhone) return false;
-              return true; 
+              return true;
             }
             return false;
           });
 
           if (isBanned) {
-            alert(`⚠️ ACCESS DENIED: This visitor is restricted from entering the building.\n\nReason: ${isBanned.reason}`);
+            alert(
+              `⚠️ ACCESS DENIED: This visitor is restricted from entering the building.\n\nReason: ${isBanned.reason}`
+            );
             setIsSubmitting(false);
-            return; 
+            return;
           }
         }
       }
 
-      // 2. Upload Selfie
       if (selfieFile) {
         const compressedFile = await compressImage(selfieFile);
-        
+
         const formDataPayload = new FormData();
         formDataPayload.append("file", compressedFile);
         formDataPayload.append("companyId", companyId);
@@ -239,7 +264,7 @@ export default function AddVisitorModal({
           method: "POST",
           body: formDataPayload,
         });
-        
+
         const uploadData = await uploadRes.json();
         if (uploadData.success) {
           uploadedPhotoUrl = uploadData.url;
@@ -248,8 +273,8 @@ export default function AddVisitorModal({
         }
       }
 
-      // 3. Insert Visitor Record
-      const finalGateId = guardGateId && guardGateId !== "" && guardGateId !== "unassigned" ? guardGateId : null;
+      const finalGateId =
+        guardGateId && guardGateId !== "" && guardGateId !== "unassigned" ? guardGateId : null;
 
       const { error } = await supabase.from("visitors").insert([
         {
@@ -265,21 +290,27 @@ export default function AddVisitorModal({
           status: "pending",
           photo_url: uploadedPhotoUrl,
           custom_data: customAnswers,
-          gate_id: finalGateId 
-        }
+          gate_id: finalGateId,
+        },
       ]);
 
       if (error) throw error;
 
-      // Reset form
-      setNewVisitor({ name: "", phone: "", id_number: "", doc_type: "National ID", host_id: "", purpose: "", vehicle_reg: "" });
-      setHostSearchQuery(""); 
+      setNewVisitor({
+        name: "",
+        phone: "",
+        id_number: "",
+        doc_type: "National ID",
+        host_id: "",
+        purpose: "",
+        vehicle_reg: "",
+      });
+      setHostSearchQuery("");
       setCustomAnswers({});
       setSelfieFile(null);
       setSelfiePreview(null);
       setAgreedToTerms(false);
       onClose();
-
     } catch (err: any) {
       console.error(err);
       alert(err.message || "Failed to add visitor.");
@@ -289,81 +320,114 @@ export default function AddVisitorModal({
   };
 
   return (
-    <div className="fixed inset-0 bg-black/50 z-[60] flex items-center justify-center p-4">
-      <Card className="w-full max-w-md shadow-2xl relative max-h-[90vh] overflow-y-auto">
-        <button onClick={onClose} className="absolute top-4 right-4 text-zinc-400 hover:text-black">
-          <X size={20} />
-        </button>
-        <CardHeader>
-          <CardTitle>Register Visitor</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <input 
-            type="file" accept="image/*" capture="environment" 
-            className="hidden" ref={fileInputRef} onChange={handleImageCapture} 
+    <div className="fixed inset-0 bg-[#0D2842]/70 z-[60] flex items-center justify-center p-4 backdrop-blur-xs">
+      <div className="w-full max-w-md rounded-[12px] border border-[#DCE2EA] bg-[#FFFFFF] text-[#26384D] shadow-2xl relative max-h-[90vh] overflow-y-auto">
+        <div className="bg-[#0D2842] text-white px-6 py-5 border-b-4 border-b-[#F68220] relative">
+          <button
+            type="button"
+            onClick={onClose}
+            className="absolute top-4 right-4 text-[#C9D3DF] hover:text-white bg-white/10 hover:bg-white/20 rounded-lg p-1.5 transition-colors cursor-pointer"
+          >
+            <X size={18} />
+          </button>
+          <p className="m-0 text-[10px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
+            MATTEH VMS GATE
+          </p>
+          <h2 className="m-0 mt-1 text-xl font-bold text-white">Register Visitor</h2>
+        </div>
+
+        <div className="p-6">
+          <input
+            type="file"
+            accept="image/*"
+            capture="environment"
+            className="hidden"
+            ref={fileInputRef}
+            onChange={handleImageCapture}
           />
-          
-          <Button 
-            variant="outline" 
-            className="w-full mb-6 border-dashed border-2 py-8 text-blue-600 border-blue-200 bg-blue-50 hover:bg-blue-100"
+
+          <button
+            type="button"
             onClick={() => fileInputRef.current?.click()}
             disabled={isScanning}
+            className="w-full mb-5 rounded-xl border-2 border-dashed border-[#0A6A90]/40 bg-[#E8EEF4] hover:bg-[#E8EEF4]/80 py-5 px-4 text-[#0D2842] font-semibold text-sm flex items-center justify-center transition-colors cursor-pointer disabled:opacity-60"
           >
             {isScanning ? (
-              <><Loader2 className="mr-2 h-5 w-5 animate-spin" /> Analyzing ID Card...</>
+              <>
+                <Loader2 className="mr-2 h-5 w-5 animate-spin text-[#0A6A90]" /> Analyzing ID Card...
+              </>
             ) : (
-              <><ScanLine className="mr-2 h-5 w-5" /> Auto-Fill using ID Card</>
+              <>
+                <ScanLine className="mr-2 h-5 w-5 text-[#0A6A90]" /> Auto-Fill using ID Card
+              </>
             )}
-          </Button>
+          </button>
 
-          <div className="relative mb-6">
-            <div className="absolute inset-0 flex items-center"><span className="w-full border-t" /></div>
-            <div className="relative flex justify-center text-xs uppercase"><span className="bg-white px-2 text-zinc-500">Or enter manually</span></div>
+          <div className="relative mb-5">
+            <div className="absolute inset-0 flex items-center">
+              <span className="w-full border-t border-[#DCE2EA]" />
+            </div>
+            <div className="relative flex justify-center text-[11px] font-semibold uppercase tracking-[0.12em]">
+              <span className="bg-[#FFFFFF] px-3 text-[#4A5B70]">Or enter manually</span>
+            </div>
           </div>
 
           <form onSubmit={handleAddVisitor} className="space-y-4">
             <div>
-              <Label className="mb-1 block font-semibold text-zinc-700">Full Name <span className="text-red-500">*</span></Label>
-              <Input required value={newVisitor.name} onChange={(e) => setNewVisitor({...newVisitor, name: e.target.value})} placeholder="e.g. John Doe" className="h-10 bg-zinc-50" />
+              <Label className="mb-1.5 block text-[14px] font-medium text-[#0D2842]">
+                Full Name <span className="text-[#B4500A]">*</span>
+              </Label>
+              <Input
+                required
+                value={newVisitor.name}
+                onChange={(e) => setNewVisitor({ ...newVisitor, name: e.target.value })}
+                placeholder="e.g. John Doe"
+                className="h-[44px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
+              />
             </div>
 
             {askPhone && (
               <div>
-                <Label className="mb-1 block font-semibold text-zinc-700">Phone Number <span className="text-red-500">*</span></Label>
-                <PhoneInput 
-                  country="ke" 
-                  value={newVisitor.phone} 
-                  onChange={phone => setNewVisitor({ ...newVisitor, phone })} 
-                  inputClass="!w-full !h-10 !text-zinc-900 !bg-zinc-50 !rounded-md !border !border-zinc-300 focus:!ring-2 focus:!ring-blue-600 px-3" 
-                  containerClass="w-full" 
-                  buttonClass="!border-zinc-300 !bg-zinc-50 !rounded-l-md hover:!bg-zinc-100"
+                <Label className="mb-1.5 block text-[14px] font-medium text-[#0D2842]">
+                  Phone Number <span className="text-[#B4500A]">*</span>
+                </Label>
+                <PhoneInput
+                  country="ke"
+                  value={newVisitor.phone}
+                  onChange={(phone) => setNewVisitor({ ...newVisitor, phone })}
+                  inputClass="!w-full !h-[44px] !text-[#0D2842] !bg-[#F8FAFC] !rounded-lg !border !border-[#C3CCD8] px-3"
+                  containerClass="w-full"
+                  buttonClass="!border-[#C3CCD8] !bg-[#F8FAFC] !rounded-l-lg hover:!bg-[#E8EEF4]"
                 />
               </div>
             )}
 
             {askId && (
-              <div className="grid grid-cols-2 gap-4">
+              <div className="grid grid-cols-2 gap-3.5">
                 <div>
-                  <Label className="mb-1 block font-semibold text-zinc-700">Document Type</Label>
+                  <Label className="mb-1.5 block text-[14px] font-medium text-[#0D2842]">
+                    Document Type
+                  </Label>
                   <select
-                    className="flex h-10 w-full rounded-md border border-zinc-300 bg-zinc-50 px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-600"
+                    className="flex h-[44px] w-full rounded-lg border border-[#C3CCD8] bg-[#F8FAFC] px-3 py-2 text-sm text-[#0D2842] focus:outline-none focus:border-[#0A6A90] focus:bg-white"
                     value={newVisitor.doc_type}
-                    onChange={(e) => setNewVisitor({...newVisitor, doc_type: e.target.value})}
+                    onChange={(e) => setNewVisitor({ ...newVisitor, doc_type: e.target.value })}
                   >
                     <option value="National ID">National ID</option>
                     <option value="Passport">Passport</option>
-                    <option value="Driver's License">Driver's License</option>
+                    <option value="Driver's License">Driver&apos;s License</option>
                   </select>
                 </div>
                 <div>
-                  {/* CHANGED: Now required and visually indicated */}
-                  <Label className="mb-1 block font-semibold text-zinc-700">ID / Document No. <span className="text-red-500">*</span></Label>
-                  <Input 
+                  <Label className="mb-1.5 block text-[14px] font-medium text-[#0D2842]">
+                    ID / Document No. <span className="text-[#B4500A]">*</span>
+                  </Label>
+                  <Input
                     required
-                    value={newVisitor.id_number} 
-                    onChange={(e) => setNewVisitor({...newVisitor, id_number: e.target.value})} 
-                    placeholder="Enter ID number" 
-                    className="h-10 bg-zinc-50"
+                    value={newVisitor.id_number}
+                    onChange={(e) => setNewVisitor({ ...newVisitor, id_number: e.target.value })}
+                    placeholder="Enter ID number"
+                    className="h-[44px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
                   />
                 </div>
               </div>
@@ -371,7 +435,9 @@ export default function AddVisitorModal({
 
             {askHost && (
               <div className="relative" ref={dropdownRef}>
-                <Label className="mb-1 block font-semibold text-zinc-700">Who are you visiting?</Label>
+                <Label className="mb-1.5 block text-[14px] font-medium text-[#0D2842]">
+                  Who are you visiting? <span className="text-[#B4500A]">*</span>
+                </Label>
                 <Input
                   type="text"
                   placeholder="Type to search for a host..."
@@ -379,29 +445,37 @@ export default function AddVisitorModal({
                   onChange={(e) => {
                     setHostSearchQuery(e.target.value);
                     setIsHostDropdownOpen(true);
-                    setNewVisitor({ ...newVisitor, host_id: "" }); 
+                    setNewVisitor({ ...newVisitor, host_id: "" });
                   }}
                   onFocus={() => setIsHostDropdownOpen(true)}
-                  className="h-10 bg-zinc-50"
+                  className="h-[44px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
                   autoComplete="off"
                 />
-                
-                <input type="text" className="hidden" required value={newVisitor.host_id} onChange={() => {}} />
+
+                <input
+                  type="text"
+                  className="hidden"
+                  required
+                  value={newVisitor.host_id}
+                  onChange={() => {}}
+                />
 
                 {isHostDropdownOpen && (
-                  <div className="absolute z-10 w-full mt-1 bg-white border border-zinc-200 rounded-md shadow-lg max-h-60 overflow-y-auto">
+                  <div className="absolute z-10 w-full mt-1 bg-[#FFFFFF] border border-[#DCE2EA] rounded-lg shadow-xl max-h-60 overflow-y-auto">
                     {filteredDepartments.length === 0 ? (
-                      <div className="p-3 text-sm text-zinc-500 text-center">No matching hosts found.</div>
+                      <div className="p-3 text-sm text-[#4A5B70] text-center">
+                        No matching hosts found.
+                      </div>
                     ) : (
                       filteredDepartments.map((dept) => (
                         <div key={dept.id}>
-                          <div className="px-3 py-1.5 text-xs font-bold bg-zinc-100 text-zinc-500 uppercase tracking-wider sticky top-0">
+                          <div className="px-3 py-1.5 text-[11px] font-semibold bg-[#F8FAFC] text-[#0A6A90] uppercase tracking-[0.12em] sticky top-0 border-b border-[#DCE2EA]">
                             {dept.name}
                           </div>
                           {dept.hosts.map((host: any) => (
                             <div
                               key={host.id}
-                              className="px-3 py-2 text-sm text-zinc-900 hover:bg-blue-50 cursor-pointer border-b border-zinc-50 last:border-0"
+                              className="px-3 py-2 text-sm text-[#0D2842] hover:bg-[#E8EEF4] cursor-pointer border-b border-[#DCE2EA]/50 last:border-0 font-medium"
                               onClick={() => {
                                 setNewVisitor({ ...newVisitor, host_id: host.id });
                                 setHostSearchQuery(host.name);
@@ -421,90 +495,114 @@ export default function AddVisitorModal({
 
             {askPurpose && (
               <div>
-                <Label className="mb-1 block font-semibold text-zinc-700">Purpose of Visit</Label>
-                <Input 
-                  value={newVisitor.purpose} 
-                  onChange={(e) => setNewVisitor({...newVisitor, purpose: e.target.value})} 
-                  placeholder="e.g. Meeting, Delivery, Interview" 
-                  className="h-10 bg-zinc-50"
+                <Label className="mb-1.5 block text-[14px] font-medium text-[#0D2842]">
+                  Purpose of Visit
+                </Label>
+                <Input
+                  value={newVisitor.purpose}
+                  onChange={(e) => setNewVisitor({ ...newVisitor, purpose: e.target.value })}
+                  placeholder="e.g. Meeting, Delivery, Interview"
+                  className="h-[44px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
                 />
               </div>
             )}
 
             {askVehicle && (
               <div>
-                <Label className="mb-1 block font-semibold text-zinc-700">Vehicle Registration</Label>
-                <Input 
-                  value={newVisitor.vehicle_reg} 
-                  onChange={(e) => setNewVisitor({...newVisitor, vehicle_reg: e.target.value})} 
-                  placeholder="e.g. KCA 123A (Leave blank if walk-in)" 
-                  className="h-10 bg-zinc-50 uppercase"
+                <Label className="mb-1.5 block text-[14px] font-medium text-[#0D2842]">
+                  Vehicle Registration
+                </Label>
+                <Input
+                  value={newVisitor.vehicle_reg}
+                  onChange={(e) => setNewVisitor({ ...newVisitor, vehicle_reg: e.target.value })}
+                  placeholder="e.g. KCA 123A (Leave blank if walk-in)"
+                  className="h-[44px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white uppercase font-mono"
                 />
               </div>
             )}
 
             {customFields.map((field) => (
               <div key={field.id}>
-                <Label className="mb-1 block font-semibold text-zinc-700">{field.label}</Label>
-                <Input 
-                  value={customAnswers[field.id] || ""} 
-                  onChange={(e) => setCustomAnswers({...customAnswers, [field.id]: e.target.value})} 
-                  placeholder={`Enter ${field.label.toLowerCase()}`} 
-                  className="h-10 bg-zinc-50"
+                <Label className="mb-1.5 block text-[14px] font-medium text-[#0D2842]">
+                  {field.label}
+                </Label>
+                <Input
+                  value={customAnswers[field.id] || ""}
+                  onChange={(e) =>
+                    setCustomAnswers({ ...customAnswers, [field.id]: e.target.value })
+                  }
+                  placeholder={`Enter ${field.label.toLowerCase()}`}
+                  className="h-[44px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
                 />
               </div>
             ))}
 
             {requirePhoto && (
-              <div className="space-y-3 pt-2 pb-2">
-                <Label className="flex justify-between items-center font-semibold text-zinc-700">
-                  Security Photo
-                  <span className="text-xs text-red-500 font-bold uppercase tracking-wider">* Required</span>
+              <div className="space-y-2.5 pt-1">
+                <Label className="flex justify-between items-center text-[14px] font-medium text-[#0D2842]">
+                  <span>Security Photo</span>
+                  <span className="text-[11px] text-[#B4500A] font-semibold uppercase tracking-[0.12em]">
+                    * Required
+                  </span>
                 </Label>
-                
-                <div className="flex items-center gap-4 bg-zinc-50 p-3 rounded-xl border border-zinc-200">
-                  <div className="w-16 h-16 rounded-full bg-white border-2 border-dashed border-zinc-300 flex items-center justify-center overflow-hidden shrink-0 shadow-sm">
+
+                <div className="flex items-center gap-4 bg-[#F8FAFC] p-3.5 rounded-xl border border-[#DCE2EA]">
+                  <div className="w-16 h-16 rounded-full bg-white border-2 border-dashed border-[#C3CCD8] flex items-center justify-center overflow-hidden shrink-0">
                     {selfiePreview ? (
-                      <Image 
-                        src={selfiePreview} 
-                        alt="Selfie preview" 
+                      <Image
+                        src={selfiePreview}
+                        alt="Selfie preview"
                         width={64}
                         height={64}
-                        className="w-full h-full object-cover" 
+                        className="w-full h-full object-cover"
                         unoptimized
                       />
                     ) : (
-                      <UserCircle className="w-8 h-8 text-zinc-300" />
+                      <UserCircle className="w-8 h-8 text-[#0A6A90]" />
                     )}
                   </div>
-                  
+
                   <div className="flex-1">
-                    <input 
-                      type="file" accept="image/*" capture="user" 
-                      className="hidden" ref={selfieInputRef} onChange={(e) => {
+                    <input
+                      type="file"
+                      accept="image/*"
+                      capture="user"
+                      className="hidden"
+                      ref={selfieInputRef}
+                      onChange={(e) => {
                         const file = e.target.files?.[0];
                         if (file) {
                           setSelfieFile(file);
                           setSelfiePreview(URL.createObjectURL(file));
                         }
-                      }} 
+                      }}
                     />
-                    <Button 
-                      type="button" variant="outline" className="w-full text-xs h-10 bg-white hover:bg-zinc-100 shadow-sm border-zinc-300 text-zinc-700 font-bold"
+                    <button
+                      type="button"
                       onClick={() => selfieInputRef.current?.click()}
+                      className="w-full text-xs h-10 bg-white hover:bg-[#E8EEF4] rounded-lg border border-[#C3CCD8] text-[#0D2842] font-semibold inline-flex items-center justify-center transition-colors cursor-pointer"
                     >
-                      <Camera className="w-4 h-4 mr-2" /> Take Photo
-                    </Button>
+                      <Camera className="w-4 h-4 mr-2 text-[#0A6A90]" /> Take Photo
+                    </button>
                   </div>
                 </div>
               </div>
             )}
 
-            {/* NEW: Terms and Conditions Checkbox Area */}
-            <div className="space-y-3 pt-4 border-t border-zinc-200">
-              <div className="text-xs text-zinc-500 h-24 overflow-y-auto p-3 bg-zinc-50 border border-zinc-200 rounded-md leading-relaxed shadow-inner">
-                <p className="font-bold mb-1 text-zinc-700">Terms and Conditions of Entry</p>
-                <p>By registering, the visitor agrees to comply with all building security policies and procedures. The visitor consents to the collection, processing, and temporary storage of their personal data (including identification details and facial capture, if applicable) strictly for building security and safety audit purposes. Management reserves the right to deny entry, conduct searches, or escort individuals off the premises for non-compliance. Data is handled in accordance with local data protection laws.</p>
+            <div className="space-y-3 pt-4 border-t border-[#DCE2EA]">
+              <div className="text-xs text-[#4A5B70] h-24 overflow-y-auto p-3.5 bg-[#F8FAFC] border border-[#DCE2EA] rounded-lg leading-relaxed">
+                <p className="m-0 font-bold mb-1 text-[#0D2842]">
+                  Terms and Conditions of Entry
+                </p>
+                <p className="m-0">
+                  By registering, the visitor agrees to comply with all building security policies and
+                  procedures. The visitor consents to the collection, processing, and temporary
+                  storage of their personal data (including identification details and facial capture,
+                  if applicable) strictly for building security and safety audit purposes. Management
+                  reserves the right to deny entry, conduct searches, or escort individuals off the
+                  premises for non-compliance. Data is handled in accordance with local data
+                  protection laws.
+                </p>
               </div>
               <div className="flex items-start gap-2.5">
                 <input
@@ -513,20 +611,34 @@ export default function AddVisitorModal({
                   required
                   checked={agreedToTerms}
                   onChange={(e) => setAgreedToTerms(e.target.checked)}
-                  className="mt-0.5 shrink-0 h-4 w-4 rounded border-zinc-300 text-blue-600 focus:ring-blue-600 cursor-pointer"
+                  className="mt-0.5 shrink-0 h-4 w-4 rounded border-[#C3CCD8] text-[#0A6A90] focus:ring-[#0A6A90] cursor-pointer"
                 />
-                <Label htmlFor="terms" className="text-sm text-zinc-700 leading-snug cursor-pointer font-medium">
-                  The visitor has agreed to the Terms and Conditions and consents to data processing. <span className="text-red-500">*</span>
+                <Label
+                  htmlFor="terms"
+                  className="text-xs text-[#26384D] leading-snug cursor-pointer font-medium"
+                >
+                  The visitor has agreed to the Terms and Conditions and consents to data
+                  processing. <span className="text-[#B4500A]">*</span>
                 </Label>
               </div>
             </div>
 
-            <Button type="submit" className="w-full mt-6 h-12 text-base font-bold bg-blue-600 hover:bg-blue-700 shadow-sm transition-transform active:scale-[0.98]" disabled={isSubmitting || !agreedToTerms}>
-              {isSubmitting ? <><Loader2 className="mr-2 h-4 w-4 animate-spin"/> Checking Security...</> : "Register Visitor"}
-            </Button>
+            <button
+              type="submit"
+              disabled={isSubmitting || !agreedToTerms}
+              className="w-full mt-5 h-[50px] rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-[15px] font-semibold border-b-4 border-b-[#F68220] flex items-center justify-center gap-2 transition-colors cursor-pointer disabled:bg-[#E8EEF4] disabled:text-[#4A5B70] disabled:border-b-0 disabled:border disabled:border-[#DCE2EA] disabled:cursor-not-allowed"
+            >
+              {isSubmitting ? (
+                <>
+                  <Loader2 className="h-4 w-4 animate-spin text-[#F68220]" /> Checking Security...
+                </>
+              ) : (
+                "Register Visitor"
+              )}
+            </button>
           </form>
-        </CardContent>
-      </Card>
+        </div>
+      </div>
     </div>
   );
 }

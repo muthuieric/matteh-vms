@@ -12,8 +12,9 @@ function getPassSecret(): string {
 }
 
 export function createVisitorPassToken(visitorId: string): string {
+  const now = Date.now();
   const payload = Buffer.from(
-    JSON.stringify({ visitorId, iat: Date.now() })
+    JSON.stringify({ visitorId, iat: now, exp: now + 24 * 60 * 60 * 1000 })
   ).toString("base64url");
   const sig = crypto
     .createHmac("sha256", getPassSecret())
@@ -37,6 +38,7 @@ export function verifyVisitorPassToken(token: string): string | null {
       return null;
     }
     const json = JSON.parse(Buffer.from(body, "base64url").toString("utf8"));
+    if (json.exp && Date.now() > json.exp) return null;
     return json.visitorId || null;
   } catch {
     return null;
@@ -54,12 +56,14 @@ export async function createPass(
 ): Promise<{ token: string; code: string }> {
   const token = createVisitorPassToken(visitorId);
   const code = generatePassCode();
+  const expiresAt = new Date(Date.now() + 24 * 60 * 60 * 1000).toISOString();
   await supabase.from("visitor_passes").insert({
     visitor_id: visitorId,
     company_id: companyId,
     token,
     code,
     status: "pending",
+    expires_at: expiresAt,
   });
   return { token, code };
 }

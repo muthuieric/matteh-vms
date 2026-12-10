@@ -1,0 +1,493 @@
+"use client";
+
+import { useEffect, useState, useRef, useCallback } from "react";
+import { useRouter } from "next/navigation";
+import { supabase } from "@/lib/supabase";
+import { useCompanyProfile } from "@/hooks/useCompanyProfile";
+import { useToast } from "@/components/ui/toast";
+
+export type Visitor = {
+  id: string;
+  name: string;
+  phone: string;
+  status: "pending" | "checked_in" | "checked_out" | "auto_checked_out";
+  created_at: string;
+  checked_in_at?: string;
+  document_type: string;
+  id_number?: string;
+  otp_code?: string;
+  company_id: string;
+  photo_url?: string;
+  host_name?: string;
+  host_confirmed?: boolean;
+  purpose?: string;
+  vehicle_reg?: string;
+  custom_data?: Record<string, string>;
+  gate_id?: string | null;
+};
+
+type Shortcut = { key: string; description: string };
+
+export function useGuardDashboard() {
+  const router = useRouter();
+  const { toast } = useToast();
+  const { companyId, company, isLocked, loading: profileLoading } = useCompanyProfile();
+
+  const [visitors, setVisitors] = useState<Visitor[]>([]);
+  const [loading, setLoading] = useState(true);
+
+  const [guardGateId, setGuardGateId] = useState<string | null>(null);
+  const [guardGateName, setGuardGateName] = useState<string>("All Gates");
+
+  const [customFieldLabels, setCustomFieldLabels] = useState<Record<string, string>>({});
+  const [searchTerm, setSearchTerm] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "checked_in">("all");
+
+  const [requirePhoto, setRequirePhoto] = useState<boolean>(false);
+  const [askPhone, setAskPhone] = useState<boolean>(true);
+  const [askId, setAskId] = useState<boolean>(true);
+  const [askHost, setAskHost] = useState<boolean>(false);
+  const [askPurpose, setAskPurpose] = useState<boolean>(false);
+  const [askVehicle, setAskVehicle] = useState<boolean>(false);
+
+  const [verifyingId, setVerifyingId] = useState<string | null>(null);
+  const [sendingOtpId, setSendingOtpId] = useState<string | null>(null);
+  const [otpInput, setOtpInput] = useState("");
+
+  const searchInputRef = useRef<HTMLInputElement>(null);
+  const isLockedRef = useRef(isLocked);
+
+  useEffect(() => {
+    isLockedRef.current = isLocked;
+  }, [isLocked]);
+
+  useEffect(() => {
+    if (!companyId) {
+      setLoading(false);
+      return;
+    }
+
+    const initializeDashboard = async () => {
+      const { data: authData, error: authError } = await supabase.auth.getUser();
+      if (authError || !authData.user) {
+        setLoading(false);
+        return;
+      }
+
+      const { data: profileData } = await supabase
+        .from("profiles")
+        .select("gate_id")
+        .eq("id", authData.user.id)
+        .single();
+
+      const currentGateId = profileData?.gate_id ?? null;
+      setGuardGateId(currentGateId);
+
+      if (currentGateId) {
+        const { data: gateData } = await supabase
+          .from("gates")
+          .select("name")
+          .eq("id", currentGateId)
+          .single();
+
+        if (gateData) setGuardGateName(gateData.name);
+      }
+
+      const { data: companyData } = await supabase
+        .from("companies")
+        .select(
+          "require_photo, ask_phone, ask_id, ask_host, ask_purpose, ask_vehicle, custom_fields, is_locked, subscription_ends_at"
+        )
+        .eq("id", companyId)
+        .maybeSingle();
+
+      if (companyData) {
+        setRequirePhoto(companyData.require_photo || false);
+        setAskPhone(companyData.ask_phone !== false);
+        setAskId(companyData.ask_id !== false);
+        setAskHost(companyData.ask_host || false);
+        setAskPurpose(companyData.ask_purpose || false);
+        setAskVehicle(companyData.ask_vehicle || false);
+
+        if (companyData.custom_fields) {
+          const labelMap: Record<string, string> = {};
+          companyData.custom_fields.forEach((f: { id: string; label: string }) => {
+            labelMap[f.id] = f.label;
+          });
+          setCustomFieldLabels(labelMap);
+        }
+      }
+
+      const startOfToday = new Date();
+      startOfToday.setHours(0, 0, 0, 0);
+
+      try {
+        await supabase
+          .from("visitors")
+          .update({
+            status: "auto_checked_out",
+            checked_out_at: new Date().toISOString(),
+            otp_code: null,
+          })
+          .eq("company_id", companyId)
+          .in("status", ["pending", "checked_in"])
+          .lt("created_at", startOfToday.toISOString());
+      } catch (err) {
+        console.error("Auto-checkout script failed:", err);
+      }
+
+      let query = supabase
+        .from("visitors")
+        .select("*")
+        .eq("company_id", companyId)
+        .gte("created_at", startOfToday.toISOString())
+        .in("status", ["pending", "checked_in"])
+        .order("created_at", { ascending: false });
+
+      if (currentGateId) {
+        query = query.eq("gate_id", currentGateId);
+      }
+
+      const { data: visitorData, error: visitorError } = await query;
+
+      if (!visitorError) {
+        setVisitors(visitorData || []);
+      }
+
+      const channel = supabase
+        .channel("guard-dashboard")
+        .on(
+          "postgres_changes",
+          { event: "*", schema: "public", table: "visitors" },
+          (payload) => {
+            if (isLockedRef.current) return;
+
+            if (payload.eventType === "INSERT") {
+              const newVisitor = payload.new as Visitor;
+              if (!currentGateId || newVisitor.gate_id === currentGateId) {
+                setVisitors((prev) => [newVisitor, ...prev]);
+                toast({
+                  type: "info",
+                  title: "New visitor arrived",
+                  description: `${newVisitor.name} is waiting for verification`,
+                  duration: 4000,
+                });
+              }
+            } else if (payload.eventType === "UPDATE") {
+              if (
+                payload.new.status === "checked_out" ||
+                payload.new.status === "auto_checked_out"
+              ) {
+                setVisitors((prev) => prev.filter((v) => v.id !== payload.new.id));
+              } else {
+                setVisitors((prev) =>
+                  prev.map((v) => (v.id === payload.new.id ? (payload.new as Visitor) : v))
+                );
+              }
+            } else if (payload.eventType === "DELETE") {
+              setVisitors((prev) => prev.filter((v) => v.id !== payload.old.id));
+            }
+          }
+        )
+        .subscribe();
+
+      setLoading(false);
+
+      return () => {
+        supabase.removeChannel(channel);
+      };
+    };
+
+    const cleanup = initializeDashboard();
+    return () => {
+      cleanup.then((fn) => fn && fn());
+    };
+  }, [companyId, toast]);
+
+  const handleLogout = async () => {
+    await supabase.auth.signOut();
+    router.push("/login");
+  };
+
+  const handleSendOTP = useCallback(
+    async (id: string, phone: string) => {
+      if (sendingOtpId === id) return;
+
+      setSendingOtpId(id);
+
+      try {
+        let code = "";
+        let isUnique = false;
+        while (!isUnique) {
+          code = Math.floor(1000 + Math.random() * 9000).toString();
+          const { data } = await supabase
+            .from("visitors")
+            .select("id")
+            .eq("otp_code", code)
+            .eq("company_id", companyId)
+            .in("status", ["pending", "checked_in"]);
+          if (!data || data.length === 0) isUnique = true;
+        }
+
+        await supabase.from("visitors").update({ otp_code: code }).eq("id", id);
+        setVerifyingId(id);
+        setOtpInput("");
+
+        const {
+          data: { session },
+        } = await supabase.auth.getSession();
+        const response = await fetch("/api/sms", {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
+          },
+          body: JSON.stringify({
+            phone: phone,
+            message: `Your building entry code is: ${code}`,
+          }),
+        });
+
+        if (!response.ok) {
+          throw new Error("Failed to send SMS");
+        }
+
+        toast({
+          type: "success",
+          title: "OTP sent",
+          description: `Verification code sent to ${phone}`,
+        });
+      } catch (err) {
+        console.error(err);
+        toast({
+          type: "error",
+          title: "SMS failed",
+          description: "Could not send verification code. Please try again.",
+        });
+      } finally {
+        setSendingOtpId(null);
+      }
+    },
+    [sendingOtpId, toast, companyId]
+  );
+
+  const handleConfirmOTP = useCallback(
+    async (visitor: Visitor) => {
+      const { data } = await supabase
+        .from("visitors")
+        .select("otp_code")
+        .eq("id", visitor.id)
+        .eq("company_id", companyId)
+        .single();
+      if (!data || data.otp_code !== otpInput.trim()) {
+        toast({
+          type: "error",
+          title: "Invalid OTP",
+          description: "The verification code is incorrect. Please try again.",
+        });
+        return;
+      }
+
+      try {
+        await supabase
+          .from("visitors")
+          .update({
+            status: "checked_in",
+            checked_in_at: new Date().toISOString(),
+          })
+          .eq("id", visitor.id)
+          .eq("company_id", companyId);
+
+        toast({
+          type: "success",
+          title: "Visitor checked in",
+          description: `${visitor.name} has been granted access`,
+        });
+
+        setVerifyingId(null);
+      } catch (err) {
+        console.error(err);
+        toast({
+          type: "error",
+          title: "Check-in failed",
+          description: "Could not check in visitor. Please try again.",
+        });
+      }
+    },
+    [otpInput, toast, companyId]
+  );
+
+  const handleCheckOut = useCallback(
+    async (id: string) => {
+      try {
+        await supabase
+          .from("visitors")
+          .update({
+            status: "checked_out",
+            checked_out_at: new Date().toISOString(),
+            otp_code: null,
+          })
+          .eq("id", id)
+          .eq("company_id", companyId);
+
+        toast({
+          type: "success",
+          title: "Visitor checked out",
+          description: "Visitor has been checked out successfully",
+        });
+      } catch (err) {
+        console.error(err);
+        toast({
+          type: "error",
+          title: "Checkout failed",
+          description: "Could not check out visitor. Please try again.",
+        });
+      }
+    },
+    [toast, companyId]
+  );
+
+  const handlePrintQr = useCallback(() => {
+    const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`;
+    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(url)}`;
+
+    const printWindow = window.open("", "", "width=800,height=800");
+    if (printWindow) {
+      printWindow.document.write(`
+        <html>
+          <head>
+            <title>Print Gate QR Code</title>
+            <style>
+              body { font-family: system-ui, -apple-system, sans-serif; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; margin: 0; color: #0D2842; }
+              .container { text-align: center; border: 2px dashed #DCE2EA; padding: 40px; border-radius: 16px; max-width: 500px; }
+              h1 { margin-bottom: 8px; font-size: 32px; font-weight: 800; letter-spacing: -0.02em; }
+              p { color: #4A5B70; margin-bottom: 28px; font-size: 16px; font-weight: 500; }
+              img { width: 280px; height: 280px; display: block; margin: 0 auto; border-radius: 12px; }
+              .footer { margin-top: 28px; font-size: 14px; color: #0A6A90; font-weight: 700; text-transform: uppercase; letter-spacing: 1.5px; }
+              @media print {
+                .container { border: none; padding: 0; }
+              }
+            </style>
+          </head>
+          <body>
+            <div class="container">
+              <h1>Scan to Check In</h1>
+              <p>Point your smartphone camera at this code to register your visit.</p>
+              <img src="${qrUrl}" onload="setTimeout(() => { window.print(); window.close(); }, 500);" />
+              <div class="footer">${guardGateName}</div>
+            </div>
+          </body>
+        </html>
+      `);
+      printWindow.document.close();
+    }
+  }, [companyId, guardGateId, guardGateName]);
+
+  const handleCopyLink = useCallback(() => {
+    const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`;
+    navigator.clipboard.writeText(url);
+    toast({
+      type: "success",
+      title: "Link copied",
+      description: "Gate check-in link copied to clipboard",
+    });
+  }, [companyId, guardGateId, toast]);
+
+  const handleDeleteVisitor = (id: string) => {
+    return {
+      title: "Delete Visitor",
+      description: "This will permanently remove the visitor record. This action cannot be undone.",
+      action: async () => {
+        try {
+          await supabase.from("visitors").delete().eq("id", id).eq("company_id", companyId);
+          toast({
+            type: "success",
+            title: "Visitor deleted",
+            description: "The visitor record has been removed.",
+          });
+        } catch {
+          toast({
+            type: "error",
+            title: "Delete failed",
+            description: "Could not delete the visitor record. Please try again.",
+          });
+        }
+      },
+    };
+  };
+
+  const filteredVisitors = visitors.filter((v) => {
+    const query = searchTerm.toLowerCase();
+
+    let matchesSearch =
+      v.name?.toLowerCase().includes(query) ||
+      v.phone?.includes(searchTerm) ||
+      v.id_number?.includes(searchTerm) ||
+      v.host_name?.toLowerCase().includes(query) ||
+      v.vehicle_reg?.toLowerCase().includes(query);
+
+    if (!matchesSearch && v.custom_data) {
+      matchesSearch = Object.values(v.custom_data).some(
+        (val) => val && typeof val === "string" && val.toLowerCase().includes(query)
+      );
+    }
+
+    const matchesStatus = statusFilter === "all" || v.status === statusFilter;
+    return matchesSearch && matchesStatus;
+  });
+
+  const totalToday = visitors.length;
+  const checkedInCount = visitors.filter((v) => v.status === "checked_in").length;
+  const pendingCount = visitors.filter((v) => v.status === "pending").length;
+
+  const shortcuts: Shortcut[] = [
+    { key: "F", description: "Focus search" },
+    { key: "N", description: "Add new visitor" },
+    { key: "Q", description: "Show QR code" },
+    { key: "R", description: "Refresh dashboard" },
+    { key: "1", description: "Filter: All" },
+    { key: "2", description: "Filter: Pending" },
+    { key: "3", description: "Filter: Checked In" },
+    { key: "Esc", description: "Close modals" },
+    { key: "?", description: "Show shortcuts" },
+  ];
+
+  return {
+    company,
+    isLocked,
+    profileLoading,
+    visitors,
+    loading,
+    guardGateId,
+    guardGateName,
+    customFieldLabels,
+    searchTerm,
+    setSearchTerm,
+    statusFilter,
+    setStatusFilter,
+    requirePhoto,
+    askPhone,
+    askId,
+    askHost,
+    askPurpose,
+    askVehicle,
+    verifyingId,
+    setVerifyingId,
+    sendingOtpId,
+    otpInput,
+    setOtpInput,
+    searchInputRef,
+    filteredVisitors,
+    totalToday,
+    checkedInCount,
+    pendingCount,
+    shortcuts,
+    handleLogout,
+    handleSendOTP,
+    handleConfirmOTP,
+    handleCheckOut,
+    handlePrintQr,
+    handleCopyLink,
+    handleDeleteVisitor,
+  };
+}

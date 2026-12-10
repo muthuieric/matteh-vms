@@ -4,7 +4,6 @@ import { useEffect, useState } from "react";
 import { useParams } from "next/navigation";
 import Image from "next/image";
 import { supabase } from "@/lib/supabase";
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Loader2, AlertOctagon, CheckCircle2, ShieldCheck, DoorOpen } from "lucide-react";
 
 type Visitor = {
@@ -26,7 +25,6 @@ export default function ExitPassPage() {
     const fetchVisitorPass = async () => {
       if (!visitorId) return;
 
-      // 1. Fetch the visitor details
       const { data: visitorData, error } = await supabase
         .from("visitors")
         .select("id, name, status, company_id")
@@ -41,7 +39,6 @@ export default function ExitPassPage() {
 
       setVisitor(visitorData);
 
-      // 2. Fetch the building name
       const { data: companyData } = await supabase
         .from("companies")
         .select("name")
@@ -60,10 +57,12 @@ export default function ExitPassPage() {
 
   if (loading) {
     return (
-      <div className="min-h-screen bg-zinc-950 flex items-center justify-center p-4">
+      <div className="min-h-screen bg-[#0D2842] flex items-center justify-center p-4">
         <div className="flex flex-col items-center">
-          <Loader2 className="w-10 h-10 animate-spin text-zinc-400 mb-4" />
-          <p className="text-zinc-500 font-medium tracking-widest uppercase text-sm">Loading Secure Pass...</p>
+          <Loader2 className="w-10 h-10 animate-spin text-[#F68220] mb-4" />
+          <p className="m-0 text-[#C9D3DF] font-semibold tracking-[0.14em] uppercase text-xs">
+            Loading Secure Pass...
+          </p>
         </div>
       </div>
     );
@@ -71,14 +70,20 @@ export default function ExitPassPage() {
 
   if (!visitor) {
     return (
-      <div className="min-h-screen bg-zinc-950 flex items-center justify-center p-4">
-        <Card className="max-w-md w-full border-red-900 bg-zinc-900 text-zinc-100 shadow-2xl text-center p-6">
-          <AlertOctagon className="w-16 h-16 text-red-500 mx-auto mb-4" />
-          <CardTitle className="text-2xl font-bold text-white mb-2">Pass Not Found</CardTitle>
-          <CardDescription className="text-zinc-400 text-base">
-            We couldn't find a valid exit pass for this link. The pass may have expired or the link is broken.
-          </CardDescription>
-        </Card>
+      <div className="min-h-screen bg-[#0D2842] flex items-center justify-center p-4">
+        <div className="max-w-md w-full rounded-[16px] border border-white/15 border-t-4 border-t-[#F68220] bg-[#102A47] text-white p-8 text-center">
+          <div className="w-16 h-16 rounded-full bg-[#FFF4EB]/10 border border-[#F68220]/40 flex items-center justify-center mx-auto mb-4">
+            <AlertOctagon className="w-8 h-8 text-[#F68220]" />
+          </div>
+          <p className="m-0 text-[10px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
+            INVALID CREDENTIAL
+          </p>
+          <h1 className="m-0 mt-1 text-2xl font-bold text-white">Pass Not Found</h1>
+          <p className="m-0 mt-2 text-sm text-[#C9D3DF] leading-relaxed">
+            We couldn&apos;t find a valid exit pass for this link. The pass may have expired or the
+            link is broken.
+          </p>
+        </div>
       </div>
     );
   }
@@ -86,84 +91,90 @@ export default function ExitPassPage() {
   const isCheckedOut = visitor.status === "checked_out" || visitor.status === "auto_checked_out";
 
   return (
-    <div className="min-h-screen bg-zinc-950 flex flex-col items-center justify-center p-4 relative overflow-hidden">
-      
-      {/* Background glow effects */}
-      <div className="absolute top-[-20%] left-[-10%] h-[500px] w-[500px] rounded-full bg-blue-600/10 blur-[120px] pointer-events-none" />
-      <div className="absolute bottom-[-20%] right-[-10%] h-[500px] w-[500px] rounded-full bg-purple-600/10 blur-[120px] pointer-events-none" />
+    <div className="min-h-screen bg-[#0D2842] flex flex-col items-center justify-center p-4 relative overflow-hidden">
+      {/* Subtle geometric accent */}
+      <div
+        className="pointer-events-none absolute right-0 bottom-0 w-0 h-0 border-solid border-transparent border-[#0A7BA7]/25"
+        style={{ borderWidth: "0 0 220px 220px" }}
+        aria-hidden="true"
+      />
 
-      <Card className="w-full max-w-sm shadow-2xl relative border-0 bg-white z-10 overflow-hidden rounded-3xl">
-        {/* Top colored bar based on status */}
-        <div className={`w-full h-3 ${isCheckedOut ? 'bg-zinc-400' : 'bg-blue-600'}`}></div>
-        
-        <CardHeader className="text-center pt-8 pb-4">
-          <div className="mx-auto w-12 h-12 bg-zinc-100 rounded-full flex items-center justify-center mb-4 border border-zinc-200 shadow-sm">
-            <ShieldCheck className={`w-6 h-6 ${isCheckedOut ? 'text-zinc-400' : 'text-blue-600'}`} />
+      <div className="w-full max-w-sm relative z-10 overflow-hidden rounded-[16px] border border-white/15 bg-[#FFFFFF] text-[#26384D]">
+        {/* Top status bar */}
+        <div
+          className={`w-full h-2.5 ${isCheckedOut ? "bg-[#C3CCD8]" : "bg-[#F68220]"}`}
+        />
+
+        {/* Pass Header */}
+        <div className="text-center px-6 pt-7 pb-5 border-b border-[#DCE2EA] bg-[#F8FAFC]">
+          <div
+            className={`mx-auto w-12 h-12 rounded-xl flex items-center justify-center mb-3.5 border ${
+              isCheckedOut
+                ? "bg-[#E8EEF4] border-[#C3CCD8] text-[#4A5B70]"
+                : "bg-[#0D2842] border-[#0D2842] text-[#F68220]"
+            }`}
+          >
+            <ShieldCheck className="w-6 h-6" />
           </div>
-          <CardDescription className="uppercase tracking-widest font-bold text-xs text-zinc-400 mb-1">
+          <p className="m-0 uppercase tracking-[0.14em] font-semibold text-[11px] text-[#0A6A90]">
             {companyName}
-          </CardDescription>
-          <CardTitle className="text-3xl font-black text-zinc-900 tracking-tight">Digital Pass</CardTitle>
-        </CardHeader>
-        
-        <CardContent className="flex flex-col items-center p-6 pt-0 space-y-6">
-          
-          <div className="text-center">
-            <p className="text-sm font-medium text-zinc-500 uppercase tracking-widest mb-1">Visitor Name</p>
-            <p className="text-xl font-bold text-zinc-900">{visitor.name}</p>
+          </p>
+          <h1 className="m-0 mt-1 text-2xl font-bold text-[#0D2842] tracking-tight">
+            Digital Exit Pass
+          </h1>
+        </div>
+
+        {/* Pass Body */}
+        <div className="flex flex-col items-center p-6 space-y-5">
+          <div className="text-center w-full rounded-xl bg-[#F5F7FA] border border-[#DCE2EA] px-4 py-3">
+            <p className="m-0 text-[10px] font-semibold text-[#4A5B70] uppercase tracking-[0.14em]">
+              Visitor Name
+            </p>
+            <p className="m-0 mt-1 text-lg font-bold text-[#0D2842]">{visitor.name}</p>
           </div>
 
-          {/* DYNAMIC PASS STATE */}
           {isCheckedOut ? (
-             <div className="w-full py-12 flex flex-col items-center justify-center bg-zinc-50 rounded-2xl border-2 border-dashed border-zinc-200">
-               <div className="w-16 h-16 bg-zinc-200 rounded-full flex items-center justify-center mb-4">
-                 <DoorOpen className="w-8 h-8 text-zinc-500" />
-               </div>
-               <h3 className="font-bold text-xl text-zinc-900 mb-1">Checked Out</h3>
-               <p className="text-zinc-500 text-sm font-medium text-center max-w-[200px]">This pass has already been used to exit the building.</p>
-             </div>
+            <div className="w-full py-10 px-4 flex flex-col items-center justify-center bg-[#F8FAFC] rounded-xl border-2 border-dashed border-[#C3CCD8]">
+              <div className="w-14 h-14 bg-[#E8EEF4] rounded-full flex items-center justify-center mb-3.5">
+                <DoorOpen className="w-7 h-7 text-[#4A5B70]" />
+              </div>
+              <h2 className="m-0 font-bold text-lg text-[#0D2842]">Checked Out</h2>
+              <p className="m-0 mt-1 text-[#4A5B70] text-xs font-medium text-center max-w-[220px] leading-relaxed">
+                This pass has already been used to exit the building.
+              </p>
+            </div>
           ) : (
-            <>
+            <div className="w-full space-y-4">
               {/* QR Code Container */}
-              <div className="p-4 bg-white border-2 border-zinc-200 rounded-3xl shadow-sm relative">
-                {/* Generates a QR code containing the visitor's unique ID */}
-                <Image 
+              <div className="p-4 bg-[#FFFFFF] border-2 border-[#DCE2EA] rounded-2xl flex items-center justify-center">
+                <Image
                   src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${visitor.id}`}
                   alt="Exit Pass QR Code"
                   width={220}
                   height={220}
-                  className="rounded-xl"
+                  className="rounded-lg"
                   unoptimized
                 />
-              
-              <div className="bg-blue-50 border border-blue-100 rounded-xl p-4 w-full flex items-start gap-3">
-                <div className="bg-blue-600 text-white rounded-full w-6 h-6 flex items-center justify-center shrink-0 mt-0.5">
-                  <span className="font-bold text-xs">i</span>
+              </div>
+
+              {/* Instruction Callout */}
+              <div className="bg-[#E6F4F9] border border-[#0A7BA7]/30 rounded-xl p-3.5 w-full flex items-start gap-3">
+                <div className="bg-[#0A6A90] text-white rounded-full w-5 h-5 flex items-center justify-center shrink-0 mt-0.5">
+                  <span className="font-bold text-[11px]">i</span>
                 </div>
-                <p className="text-sm text-blue-800 font-medium leading-relaxed">
-                  Present this QR code to the security guard or automated gate scanner when exiting the premises.
+                <p className="m-0 text-xs text-[#0D2842] font-medium leading-relaxed">
+                  Present this QR code to the security guard or automated gate scanner when exiting
+                  the premises.
                 </p>
               </div>
             </div>
-            </>
           )}
+        </div>
+      </div>
 
-        </CardContent>
-      </Card>
-      
-      <p className="text-zinc-600 text-xs font-medium uppercase tracking-widest mt-8 flex items-center gap-2">
-        <CheckCircle2 className="w-4 h-4 text-zinc-500" /> Secure Entry System
+      <p className="relative z-10 text-[#C9D3DF] text-[11px] font-semibold uppercase tracking-[0.14em] mt-6 flex items-center gap-2">
+        <CheckCircle2 className="w-4 h-4 text-[#F68220]" /> Matteh VMS Secure Entry
       </p>
-
-      {/* Global style for the scanning animation */}
-      {/* <style dangerouslySetContent={{__html: `
-        @keyframes scan {
-          0% { top: 10%; opacity: 0; }
-          10% { opacity: 1; }
-          90% { opacity: 1; }
-          100% { top: 90%; opacity: 0; }
-        }
-      `}} /> */}
     </div>
   );
 }

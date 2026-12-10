@@ -64,18 +64,30 @@ export async function POST(request: Request) {
       );
     }
 
-    // Notify host of arrival
-    if (visitor.host_name || visitor.phone) {
-      const hostPhone = visitor.phone;
-      if (hostPhone) {
-        await fetch("/api/sms", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            phone: hostPhone,
-            message: `Visitor ${visitor.name} has arrived at reception.`,
-          }),
-        }).catch(() => {});
+    // Notify host of arrival (look up host contact via profiles.user_id)
+    if (visitor.host_id) {
+      const { data: hostRecord } = await supabaseAdmin
+        .from("hosts")
+        .select("user_id")
+        .eq("id", visitor.host_id)
+        .maybeSingle();
+      if (hostRecord?.user_id) {
+        const { data: hostProfile } = await supabaseAdmin
+          .from("profiles")
+          .select("phone")
+          .eq("id", hostRecord.user_id)
+          .maybeSingle();
+        const hostPhone = hostProfile?.phone || null;
+        if (hostPhone) {
+          await fetch("/api/sms", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              phone: hostPhone,
+              message: `Visitor ${visitor.name} has arrived at reception.`,
+            }),
+          }).catch(() => {});
+        }
       }
     }
 

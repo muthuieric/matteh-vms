@@ -34,18 +34,20 @@ export async function POST(request: Request) {
   try {
     const authHeader = request.headers.get("authorization");
     const token = authHeader ? authHeader.replace(/^Bearer\s+/i, "") : null;
-    const body = await request.json().catch(() => ({}));
-    const userIdFromBody = body.userId;
 
-    const supabaseAdmin = getSupabaseAdmin();
-    let authenticatedUserId: string | null = null;
-
-    if (token) {
-      const { data: authData } = await supabaseAdmin.auth.getUser(token);
-      authenticatedUserId = authData?.user?.id || null;
+    if (!token) {
+      return NextResponse.json({ error: "Missing Authorization header" }, { status: 401 });
     }
 
-    const targetUserId = authenticatedUserId || userIdFromBody;
+    const supabaseAdmin = getSupabaseAdmin();
+    const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(token);
+    if (authError || !authData?.user) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    const authenticatedUserId = authData.user.id;
+
+    // Only the authenticated user's own sessions may be recorded.
+    const targetUserId = authenticatedUserId;
     if (!targetUserId) {
       return NextResponse.json({ error: "Unauthorized session recording" }, { status: 401 });
     }

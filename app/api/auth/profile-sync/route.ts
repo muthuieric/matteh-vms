@@ -49,11 +49,25 @@ export async function POST(request: Request) {
     let fullName = meta.name || meta.full_name || null;
     const email = user.email || null;
 
-    const { data: matchedHost } = await supabaseAdmin
-      .from("hosts")
-      .select("id, company_id, name, email")
-      .or(`user_id.eq.${targetUserId},email.ilike.${email || "NONE"}`)
-      .maybeSingle();
+    // Look up a matching host record by user_id first (safe UUID filter),
+    // then fall back to email match only when needed.
+    let matchedHost: { id: string; company_id: string; name: string; email: string } | null = null;
+    if (targetUserId) {
+      const { data: byUserId } = await supabaseAdmin
+        .from("hosts")
+        .select("id, company_id, name, email")
+        .eq("user_id", targetUserId)
+        .maybeSingle();
+      matchedHost = byUserId;
+    }
+    if (!matchedHost && email) {
+      const { data: byEmail } = await supabaseAdmin
+        .from("hosts")
+        .select("id, company_id, name, email")
+        .ilike("email", email)
+        .maybeSingle();
+      matchedHost = byEmail;
+    }
 
     if (matchedHost) {
       role = role || "host";

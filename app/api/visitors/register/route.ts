@@ -154,9 +154,22 @@ export async function POST(request: Request) {
       await sendOtp(supabaseAdmin, companyId, normalizedPhone).catch((e) => console.error("sendOtp failed:", e));
     }
 
+    const {
+      phone_encrypted: _phone_encrypted,
+      id_number_encrypted: _id_number_encrypted,
+      vehicle_reg_encrypted: _vehicle_reg_encrypted,
+      phone_hash: _phone_hash,
+      id_number_hash: _id_number_hash,
+      vehicle_reg_hash: _vehicle_reg_hash,
+      phone_last4: _phone_last4,
+      id_number_last4: _id_number_last4,
+      vehicle_reg_last4: _vehicle_reg_last4,
+      ...sanitizedVisitor
+    } = visitor;
+
     return NextResponse.json({
       success: true,
-      visitor,
+      visitor: sanitizedVisitor,
       pass,
       verificationMethod: method,
     });

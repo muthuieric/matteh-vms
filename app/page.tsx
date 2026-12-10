@@ -1,286 +1,319 @@
 import React from "react";
 import Link from "next/link";
-import { 
-  QrCode, 
-  LayoutDashboard, 
-  Users, 
-  ArrowRight, 
-  CheckCircle2, 
-  Lock, 
-  Globe, 
-  Zap,
-  ShieldAlert,
+import {
+  ArrowRight,
   Building2,
-  Bell,
-  ShieldCheck
+  KeyRound,
+  BellRing,
+  SlidersHorizontal,
+  CheckCircle2,
+  MapPin,
+  PhoneCall,
+  Mail,
 } from "lucide-react";
 import SmartChatbot from "@/components/SmartChatbot";
+import { BRAND_NAME } from "@/lib/brand";
 
-// --- REUSABLE BUTTON COMPONENT ---
-const Button = ({ children, variant = "primary", className = "", ...props }: any) => {
-  const baseStyles = "inline-flex items-center justify-center rounded-xl font-bold transition-all active:scale-95 disabled:opacity-50";
-  const variants: Record<string, string> = {
-    primary: "bg-zinc-900 text-white hover:bg-zinc-800 shadow-xl hover:shadow-zinc-900/20",
-    outline: "bg-white/50 backdrop-blur-sm border border-zinc-200 text-zinc-900 hover:bg-zinc-100 shadow-sm"
-  };
+export default function HomePage() {
   return (
-    <button className={`${baseStyles} ${variants[variant] || variants.primary} ${className}`} {...props}>
-      {children}
-    </button>
-  );
-};
-
-export default function LandingPage() {
-  return (
-    <div className="min-h-screen bg-zinc-50 selection:bg-zinc-200 selection:text-zinc-900 font-sans">
-      
-      {/* --- NAVBAR --- */}
-      <nav className="relative z-50 container mx-auto px-6 py-6 flex justify-between items-center max-w-7xl">
-        <div className="flex items-center">
-          <span className="text-xl md:text-2xl font-black tracking-tighter text-zinc-900">matteh-vms</span>
-        </div>
-        <div className="flex items-center gap-4">
-          <Link href="/login" className="text-sm font-bold text-zinc-600 hover:text-zinc-900 transition-colors hidden sm:block">
-            Sign In
+    <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] font-sans overflow-x-hidden">
+      {/* Top Bar */}
+      <header className="bg-[#0D2842] text-white border-b border-white/15">
+        <div className="mx-auto max-w-6xl px-6 py-4 flex items-center justify-between">
+          <Link href="/" className="flex items-center gap-3 no-underline">
+            <span className="h-9 w-9 rounded-lg bg-[#F68220] text-[#0D2842] font-black text-base flex items-center justify-center">
+              M
+            </span>
+            <span className="text-lg font-bold tracking-tight text-white">
+              {BRAND_NAME}
+            </span>
           </Link>
-          <Link href="/register">
-            <Button variant="primary" className="h-10 px-5 rounded-xl text-sm shadow-md">Register</Button>
-          </Link>
-        </div>
-      </nav>
 
-      {/* --- HERO SECTION --- */}
-      <main className="relative z-10 container mx-auto px-6 pt-16 md:pt-24 pb-20 text-center flex flex-col items-center max-w-7xl">
-        
-        <h1 className="text-5xl md:text-7xl font-black text-zinc-900 tracking-tight max-w-5xl leading-[1.05] mb-6 animate-in fade-in slide-in-from-bottom-6 duration-700">
-          Building Security that moves at the <span className="text-transparent bg-clip-text bg-gradient-to-r from-zinc-500 to-zinc-900">Speed of Business.</span>
-        </h1>
-        
-        <p className="text-lg md:text-xl text-zinc-500 max-w-2xl mb-10 font-medium animate-in fade-in slide-in-from-bottom-8 duration-700 delay-150 leading-relaxed">
-          The ultra-modern visitor management system designed for automated gates, secure workspaces, and high-traffic facilities. Ditch the paper logbook forever.
-        </p>
-        
-        <div className="flex flex-col sm:flex-row justify-center items-center gap-4 animate-in fade-in slide-in-from-bottom-10 duration-700 delay-300 w-full sm:w-auto">
-          <Link href="/register" className="w-full sm:w-auto">
-            <Button className="h-14 px-8 text-lg w-full rounded-xl">
-              Start Free Trial <ArrowRight className="ml-2 w-5 h-5" />
-            </Button>
-          </Link>
-          <p className="text-xs font-semibold text-zinc-400 mt-2 sm:mt-0 sm:ml-4">No hardware required.<br/>Setup in 5 minutes.</p>
-        </div>
-
-        {/* --- COMPREHENSIVE FEATURE GRID --- */}
-        <div id="features" className="mt-32 w-full">
-          <div className="text-center mb-16">
-            <h2 className="text-3xl md:text-5xl font-black text-zinc-900 mb-4 tracking-tight">Everything you need to secure your gates.</h2>
-            <p className="text-zinc-500 font-medium text-lg max-w-2xl mx-auto">A complete suite of tools built for building managers and security guards.</p>
-          </div>
-
-          <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-6 md:gap-8 text-left animate-in fade-in slide-in-from-bottom-12 duration-700 delay-500">
-            
-            {/* Feature 1 */}
-            <div className="bg-white/80 backdrop-blur-md p-8 rounded-3xl border border-zinc-200/60 shadow-sm hover:shadow-xl transition-all duration-300">
-              <div className="w-12 h-12 bg-zinc-100 rounded-2xl flex items-center justify-center mb-6 border border-zinc-200">
-                <QrCode className="w-6 h-6 text-zinc-900" />
-              </div>
-              <h3 className="text-xl font-bold text-zinc-900 mb-3">Smart QR Check-In</h3>
-              <p className="text-zinc-500 font-medium leading-relaxed">
-                Eliminate queues with self-service registration posters. Visitors scan, fill, and get verified in seconds on their own phones.
-              </p>
-            </div>
-
-            {/* Feature 2 */}
-            <div className="bg-zinc-900 p-8 rounded-3xl border border-zinc-800 shadow-xl transition-all duration-300">
-              <div className="w-12 h-12 bg-zinc-800 rounded-2xl flex items-center justify-center mb-6">
-                <LayoutDashboard className="w-6 h-6 text-white" />
-              </div>
-              <h3 className="text-xl font-bold text-white mb-3">Live Guard Dashboard</h3>
-              <p className="text-zinc-400 font-medium leading-relaxed">
-                Real-time monitoring for guards with OCR ID scanning, instant blacklist alerts, and 1-click checkout tools.
-              </p>
-            </div>
-
-            {/* Feature 3 */}
-            <div className="bg-white/80 backdrop-blur-md p-8 rounded-3xl border border-zinc-200/60 shadow-sm hover:shadow-xl transition-all duration-300">
-              <div className="w-12 h-12 bg-zinc-100 rounded-2xl flex items-center justify-center mb-6 border border-zinc-200">
-                <ShieldAlert className="w-6 h-6 text-zinc-900" />
-              </div>
-              <h3 className="text-xl font-bold text-zinc-900 mb-3">Automated Blacklisting</h3>
-              <p className="text-zinc-500 font-medium leading-relaxed">
-                Automatically cross-reference every visitor ID against your building's custom restricted list to block threats instantly.
-              </p>
-            </div>
-
-            {/* Feature 4 */}
-            <div className="bg-white/80 backdrop-blur-md p-8 rounded-3xl border border-zinc-200/60 shadow-sm hover:shadow-xl transition-all duration-300">
-              <div className="w-12 h-12 bg-zinc-100 rounded-2xl flex items-center justify-center mb-6 border border-zinc-200">
-                <Bell className="w-6 h-6 text-zinc-900" />
-              </div>
-              <h3 className="text-xl font-bold text-zinc-900 mb-3">Instant Notifications</h3>
-              <p className="text-zinc-500 font-medium leading-relaxed">
-                Send automated SMS OTP codes to visitors and alert hosts immediately when their guests arrive at the reception.
-              </p>
-            </div>
-
-            {/* Feature 5 */}
-            <div className="bg-white/80 backdrop-blur-md p-8 rounded-3xl border border-zinc-200/60 shadow-sm hover:shadow-xl transition-all duration-300">
-              <div className="w-12 h-12 bg-zinc-100 rounded-2xl flex items-center justify-center mb-6 border border-zinc-200">
-                <Users className="w-6 h-6 text-zinc-900" />
-              </div>
-              <h3 className="text-xl font-bold text-zinc-900 mb-3">Role-Based Access</h3>
-              <p className="text-zinc-500 font-medium leading-relaxed">
-                Granular permissions mean Building Managers see analytics and billing, while Guards only see the tools they need.
-              </p>
-            </div>
-
-            {/* Feature 6 */}
-            <div className="bg-white/80 backdrop-blur-md p-8 rounded-3xl border border-zinc-200/60 shadow-sm hover:shadow-xl transition-all duration-300">
-              <div className="w-12 h-12 bg-zinc-100 rounded-2xl flex items-center justify-center mb-6 border border-zinc-200">
-                <Building2 className="w-6 h-6 text-zinc-900" />
-              </div>
-              <h3 className="text-xl font-bold text-zinc-900 mb-3">Multi-Gate Support</h3>
-              <p className="text-zinc-500 font-medium leading-relaxed">
-                Manage multiple entry points, parking booms, and pedestrian gates all from one centralized cloud dashboard.
-              </p>
-            </div>
-
+          <div className="flex items-center gap-6">
+            <a
+              href="#overview"
+              className="hidden md:inline text-sm font-medium text-[#C9D3DF] hover:text-white transition-colors"
+            >
+              Overview
+            </a>
+            <a
+              href="#deployment"
+              className="hidden md:inline text-sm font-medium text-[#C9D3DF] hover:text-white transition-colors"
+            >
+              Deployment
+            </a>
+            <Link
+              href="/login"
+              className="text-sm font-semibold text-white hover:text-[#F68220] transition-colors"
+            >
+              Sign in
+            </Link>
+            <Link
+              href="/register"
+              className="inline-flex items-center justify-center h-10 px-5 rounded-lg bg-[#F68220] text-[#0D2842] text-sm font-bold hover:bg-[#ff9338] transition-colors"
+            >
+              Create account
+            </Link>
           </div>
         </div>
+      </header>
 
-        {/* --- WORKFLOW SECTION --- */}
-        <section id="workflow" className="mt-32 w-full text-left">
-          <div className="bg-zinc-900 rounded-[3rem] p-8 md:p-16 text-white overflow-hidden relative shadow-2xl border border-zinc-800">
-            <div className="absolute top-0 right-0 p-12 opacity-5 pointer-events-none"><Zap size={400} /></div>
-            <div className="relative z-10 max-w-3xl">
-              <h2 className="text-3xl md:text-5xl font-black mb-8 leading-tight">Automation that works for your team.</h2>
-              <div className="space-y-12">
-                <div className="flex gap-6">
-                  <div className="w-12 h-12 rounded-full bg-white text-zinc-900 flex items-center justify-center font-black text-xl shrink-0">1</div>
-                  <div>
-                    <h4 className="text-xl font-bold mb-2">Visitor Self-Registers</h4>
-                    <p className="text-zinc-400 font-medium leading-relaxed">Scanning the QR code at the gate opens the mobile registration form instantly. No apps to download. They input their ID and Host details.</p>
-                  </div>
+      {/* Split Editorial Hero */}
+      <section className="relative bg-[#0D2842] text-white border-b-4 border-[#F68220] overflow-hidden">
+        <div
+          className="pointer-events-none absolute right-0 bottom-0 w-0 h-0 border-solid border-transparent border-[#0A7BA7]/25"
+          style={{ borderWidth: "0 0 240px 240px" }}
+          aria-hidden="true"
+        />
+
+        <div className="mx-auto max-w-6xl px-6 py-16 md:py-22 grid grid-cols-1 lg:grid-cols-12 gap-12 items-center relative z-10">
+          <div className="lg:col-span-7 flex flex-col gap-5">
+            <div className="flex flex-col gap-3">
+              <span className="inline-flex items-center gap-2 self-start px-3 py-1 rounded-md bg-white/10 border border-white/15 text-[11px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
+                Cloud Access &amp; Reception Control
+              </span>
+              <div className="w-14 h-[3px] bg-[#F68220]" />
+            </div>
+
+            <h1 className="m-0 text-4xl sm:text-5xl font-bold tracking-[-0.02em] leading-[1.12] text-white">
+              Modern front-desk management for commercial properties.
+            </h1>
+
+            <p className="m-0 text-base sm:text-lg leading-relaxed text-[#C9D3DF] max-w-xl">
+              Give property managers, reception teams, and tenants one shared
+              workspace to manage daily guest arrivals, tenant notifications, and
+              building access logs.
+            </p>
+
+            <div className="pt-2 flex flex-wrap items-center gap-4">
+              <Link
+                href="/register"
+                className="inline-flex items-center justify-center gap-2.5 h-12 px-7 rounded-lg bg-[#F68220] text-[#0D2842] text-[15px] font-bold hover:bg-[#ff9338] transition-colors"
+              >
+                Register your property
+                <ArrowRight className="w-4 h-4" />
+              </Link>
+              <Link
+                href="/login"
+                className="inline-flex items-center justify-center h-12 px-6 rounded-lg border border-white/25 bg-white/5 text-white text-[15px] font-semibold hover:bg-white/10 transition-colors"
+              >
+                Staff &amp; admin login
+              </Link>
+            </div>
+          </div>
+
+          {/* Right Highlight Panel */}
+          <div className="lg:col-span-5">
+            <div className="rounded-[16px] bg-[#102A47] border border-white/15 border-t-4 border-t-[#0A7BA7] p-7 sm:p-8 flex flex-col gap-6">
+              <div className="flex items-center justify-between border-b border-white/10 pb-4">
+                <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#C9D3DF]">
+                  Property Onboarding
+                </span>
+                <span className="px-2.5 py-1 rounded-md bg-[#FFF4EB]/10 border border-[#F68220]/40 text-[#F68220] text-xs font-semibold">
+                  30-Day Trial
+                </span>
+              </div>
+
+              <div className="grid grid-cols-2 gap-4">
+                <div className="rounded-xl bg-[#0D2842] p-4 border border-white/10">
+                  <p className="m-0 text-2xl font-bold font-mono text-white">
+                    &lt; 5 min
+                  </p>
+                  <p className="m-0 mt-1 text-xs text-[#C9D3DF]">
+                    Account &amp; building setup
+                  </p>
                 </div>
-                <div className="flex gap-6">
-                  <div className="w-12 h-12 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center font-bold text-xl shrink-0">2</div>
-                  <div>
-                    <h4 className="text-xl font-bold mb-2">Automated Verification</h4>
-                    <p className="text-zinc-400 font-medium leading-relaxed">The system runs the ID number against your building's restricted list automatically. Guards get an alert immediately if a match is found.</p>
-                  </div>
+                <div className="rounded-xl bg-[#0D2842] p-4 border border-white/10">
+                  <p className="m-0 text-2xl font-bold font-mono text-[#F68220]">
+                    0
+                  </p>
+                  <p className="m-0 mt-1 text-xs text-[#C9D3DF]">
+                    Special hardware needed
+                  </p>
                 </div>
-                <div className="flex gap-6">
-                  <div className="w-12 h-12 rounded-full bg-zinc-800 border border-zinc-700 flex items-center justify-center font-bold text-xl shrink-0">3</div>
-                  <div>
-                    <h4 className="text-xl font-bold mb-2">Instant Gate Entry</h4>
-                    <p className="text-zinc-400 font-medium leading-relaxed">Once the guard clicks "Approve", the visitor is logged and receives an SMS entry code or digital pass for automated gate scanning.</p>
-                  </div>
-                </div>
+              </div>
+
+              <ul className="m-0 p-0 list-none flex flex-col gap-3 text-sm text-[#C9D3DF]">
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-[#F68220] shrink-0" />
+                  Dedicated tenant &amp; office directory
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-[#F68220] shrink-0" />
+                  Custom building branding &amp; logo
+                </li>
+                <li className="flex items-center gap-2.5">
+                  <CheckCircle2 className="w-4 h-4 text-[#F68220] shrink-0" />
+                  Works on any phone, tablet, or desktop
+                </li>
+              </ul>
+            </div>
+          </div>
+        </div>
+      </section>
+
+      {/* Main Content */}
+      <main className="mx-auto max-w-6xl px-6 py-20 flex flex-col gap-20">
+        {/* Horizontal Pillar Strip */}
+        <section id="overview" className="flex flex-col gap-10">
+          <div className="flex flex-col md:flex-row md:items-end justify-between gap-4 border-b border-[#DCE2EA] pb-6">
+            <div>
+              <p className="m-0 text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
+                Platform Overview
+              </p>
+              <h2 className="m-0 mt-1.5 text-2xl sm:text-3xl font-bold tracking-tight text-[#0D2842]">
+                Built around how offices and estates operate
+              </h2>
+            </div>
+            <p className="m-0 text-sm text-[#4A5B70] max-w-md leading-relaxed">
+              Everything runs from a single cloud dashboard tailored to your
+              building&apos;s floors, suites, and reception workflow.
+            </p>
+          </div>
+
+          <div className="grid grid-cols-1 md:grid-cols-2 gap-6">
+            <div className="bg-[#FFFFFF] border border-[#DCE2EA] border-l-4 border-l-[#0D2842] rounded-[12px] p-7 flex gap-5">
+              <div className="w-11 h-11 rounded-lg bg-[#E8EEF4] text-[#0D2842] flex items-center justify-center shrink-0">
+                <Building2 className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="m-0 text-lg font-bold text-[#0D2842]">
+                  Multi-Tenant Directory
+                </h3>
+                <p className="m-0 mt-2 text-sm leading-relaxed text-[#4A5B70]">
+                  Organize companies, departments, and floor numbers so guests
+                  can select their destination without reception bottlenecks.
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-[#FFFFFF] border border-[#DCE2EA] border-l-4 border-l-[#F68220] rounded-[12px] p-7 flex gap-5">
+              <div className="w-11 h-11 rounded-lg bg-[#FFF4EB] text-[#B4500A] flex items-center justify-center shrink-0">
+                <BellRing className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="m-0 text-lg font-bold text-[#0D2842]">
+                  Automated Arrival Dispatch
+                </h3>
+                <p className="m-0 mt-2 text-sm leading-relaxed text-[#4A5B70]">
+                  Eliminate front-desk phone calls by alerting staff members the
+                  moment their scheduled or walk-in guest checks in.
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-[#FFFFFF] border border-[#DCE2EA] border-l-4 border-l-[#0A6A90] rounded-[12px] p-7 flex gap-5">
+              <div className="w-11 h-11 rounded-lg bg-[#E6F4F9] text-[#0A6A90] flex items-center justify-center shrink-0">
+                <KeyRound className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="m-0 text-lg font-bold text-[#0D2842]">
+                  Controlled Staff Permissions
+                </h3>
+                <p className="m-0 mt-2 text-sm leading-relaxed text-[#4A5B70]">
+                  Assign clear roles across property managers, receptionists, and
+                  gate personnel so each team only sees what it needs.
+                </p>
+              </div>
+            </div>
+
+            <div className="bg-[#FFFFFF] border border-[#DCE2EA] border-l-4 border-l-[#0D2842] rounded-[12px] p-7 flex gap-5">
+              <div className="w-11 h-11 rounded-lg bg-[#E8EEF4] text-[#0D2842] flex items-center justify-center shrink-0">
+                <SlidersHorizontal className="w-5 h-5" />
+              </div>
+              <div>
+                <h3 className="m-0 text-lg font-bold text-[#0D2842]">
+                  Configurable Entry Rules
+                </h3>
+                <p className="m-0 mt-2 text-sm leading-relaxed text-[#4A5B70]">
+                  Adapt required visitor fields, pass validity windows, and
+                  sign-out policies to match your property&apos;s security
+                  standards.
+                </p>
               </div>
             </div>
           </div>
         </section>
 
-        {/* --- SECURITY & UI MOCKUP SECTION --- */}
-        <div id="security" className="mt-32 w-full grid grid-cols-1 md:grid-cols-2 gap-12 items-center">
-          <div className="text-left">
-            <h2 className="text-4xl font-black text-zinc-900 mb-6 leading-tight">Data Integrity <br/> & Privacy First.</h2>
-            <p className="text-lg text-zinc-500 mb-8 font-medium">We understand that visitor data is highly sensitive. matteh-vms is built from the ground up with enterprise-grade encryption and strict data privacy protocols.</p>
-            <div className="space-y-4">
-              <div className="flex items-center gap-4 font-bold text-zinc-800 bg-white/80 backdrop-blur-md p-5 rounded-2xl border border-zinc-200 shadow-sm">
-                <div className="bg-zinc-100 p-2 rounded-lg"><Lock className="text-zinc-900 w-5 h-5" /></div> 
-                AES-256 End-to-End Encryption
-              </div>
-              <div className="flex items-center gap-4 font-bold text-zinc-800 bg-white/80 backdrop-blur-md p-5 rounded-2xl border border-zinc-200 shadow-sm">
-                <div className="bg-zinc-100 p-2 rounded-lg"><Globe className="text-zinc-900 w-5 h-5" /></div> 
-                Local Data Sovereignty Compliance
-              </div>
-              <div className="flex items-center gap-4 font-bold text-zinc-800 bg-white/80 backdrop-blur-md p-5 rounded-2xl border border-zinc-200 shadow-sm">
-                <div className="bg-zinc-100 p-2 rounded-lg"><ShieldAlert className="text-zinc-900 w-5 h-5" /></div> 
-                Daily Automated Security Backups
-              </div>
-            </div>
+        {/* Bottom Call-to-Action Banner */}
+        <section
+          id="deployment"
+          className="rounded-[16px] bg-[#FFFFFF] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] p-8 sm:p-12 flex flex-col lg:flex-row lg:items-center justify-between gap-8"
+        >
+          <div className="max-w-xl flex flex-col gap-2.5">
+            <p className="m-0 text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
+              Get Started
+            </p>
+            <h2 className="m-0 text-2xl sm:text-3xl font-bold tracking-tight text-[#0D2842]">
+              Ready to modernize your reception desk?
+            </h2>
+            <p className="m-0 text-sm sm:text-base text-[#4A5B70] leading-relaxed">
+              Register your building online and test the full platform free for
+              30 days with direct engineering support.
+            </p>
           </div>
-          
-          {/* Dashboard CSS Mockup */}
-          <div className="relative group perspective-[1000px]">
-             <div className="absolute inset-0 bg-zinc-400 rounded-[2.5rem] blur-3xl opacity-10 transition-opacity"></div>
-             <div className="relative bg-white border border-zinc-200 p-8 rounded-[2.5rem] shadow-2xl overflow-hidden transform transition-transform duration-500 hover:rotate-y-2 hover:scale-[1.02]">
-                {/* Mock Browser Header */}
-                <div className="flex justify-between items-center mb-8 pb-4 border-b border-zinc-100">
-                  <div className="flex gap-2">
-                    <div className="w-3 h-3 rounded-full bg-red-400"></div>
-                    <div className="w-3 h-3 rounded-full bg-amber-400"></div>
-                    <div className="w-3 h-3 rounded-full bg-green-400"></div>
-                  </div>
-                  <div className="text-xs font-black text-zinc-400 uppercase tracking-widest">Live Guard Dashboard</div>
-                </div>
-                
-                {/* Mock Content */}
-                <div className="space-y-4">
-                   <div className="flex justify-between items-end mb-6">
-                     <div className="space-y-2 w-1/2">
-                       <div className="h-4 bg-zinc-100 rounded-full w-full"></div>
-                       <div className="h-4 bg-zinc-100 rounded-full w-2/3"></div>
-                     </div>
-                     <div className="h-8 w-24 bg-zinc-900 rounded-lg"></div>
-                   </div>
 
-                   {/* Mock Visitor Card */}
-                   <div className="h-20 bg-zinc-50 rounded-2xl border border-zinc-200 flex items-center justify-between px-6 hover:border-zinc-300 transition-colors">
-                      <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 rounded-full bg-zinc-200 animate-pulse"></div>
-                        <div className="space-y-2">
-                          <div className="h-3 bg-zinc-300 rounded-full w-24"></div>
-                          <div className="h-2 bg-zinc-200 rounded-full w-16"></div>
-                        </div>
-                      </div>
-                      <div className="px-3 py-1 bg-green-100 text-green-800 text-[10px] font-bold rounded-full uppercase tracking-wider flex items-center gap-1">
-                        <span className="w-1.5 h-1.5 rounded-full bg-green-500"></span> Approved
-                      </div>
-                   </div>
-                   
-                   {/* Mock Pending Card */}
-                   <div className="h-20 bg-white rounded-2xl border border-zinc-100 flex items-center justify-between px-6 opacity-50">
-                      <div className="flex items-center gap-4">
-                        <div className="w-12 h-12 rounded-full bg-zinc-100"></div>
-                        <div className="space-y-2">
-                          <div className="h-3 bg-zinc-200 rounded-full w-32"></div>
-                          <div className="h-2 bg-zinc-100 rounded-full w-20"></div>
-                        </div>
-                      </div>
-                      <div className="px-3 py-1 bg-amber-50 text-amber-600 text-[10px] font-bold rounded-full uppercase tracking-wider border border-amber-100">
-                        Pending
-                      </div>
-                   </div>
-                </div>
-             </div>
+          <div className="flex flex-col sm:flex-row gap-3 shrink-0">
+            <Link
+              href="/register"
+              className="inline-flex items-center justify-center gap-2.5 h-12 px-7 rounded-lg bg-[#0D2842] text-white text-sm font-semibold border-0 border-b-4 border-b-[#F68220] hover:bg-[#0A7BA7] transition-colors"
+            >
+              Start free trial
+              <ArrowRight className="w-4 h-4 stroke-[#F68220]" />
+            </Link>
+            <Link
+              href="/login"
+              className="inline-flex items-center justify-center h-12 px-6 rounded-lg border border-[#C3CCD8] bg-[#F8FAFC] text-[#0D2842] text-sm font-semibold hover:bg-[#E8EEF4] transition-colors"
+            >
+              Sign in
+            </Link>
           </div>
-        </div>
-
-       
-
+        </section>
       </main>
 
-      {/* --- FOOTER --- */}
-      <footer className="relative z-10 border-t border-zinc-200/60 bg-white py-12 mt-12">
-        <div className="container mx-auto px-6 max-w-7xl flex flex-col md:flex-row justify-between items-center gap-6 text-center md:text-left">
-          <div className="flex items-center">
-            <span className="text-xl font-black tracking-tighter text-zinc-900">matteh-vms</span>
+      {/* Clean Minimal Footer */}
+      <footer className="bg-[#0D2842] text-[#C9D3DF] border-t-4 border-[#F68220] py-12">
+        <div className="mx-auto max-w-6xl px-6 flex flex-col md:flex-row justify-between gap-8">
+          <div className="flex flex-col gap-2">
+            <span className="text-base font-bold text-white">{BRAND_NAME}</span>
+            <p className="m-0 text-xs text-[#C9D3DF] flex items-center gap-1.5">
+              <MapPin className="w-3.5 h-3.5 text-[#F68220]" />
+              Corner House, 13th Floor, Kimathi Street, Nairobi, Kenya
+            </p>
           </div>
-          <div className="flex gap-6 text-sm font-bold text-zinc-400">
-            <a href="#" className="hover:text-zinc-900 transition-colors">Privacy Policy</a>
-            <a href="#" className="hover:text-zinc-900 transition-colors">Terms of Service</a>
-            <a href="#" className="hover:text-zinc-900 transition-colors">Support</a>
+
+          <div className="flex flex-wrap items-center gap-6 text-xs">
+            <a
+              href="tel:+254717691117"
+              className="inline-flex items-center gap-1.5 text-[#C9D3DF] hover:text-white transition-colors"
+            >
+              <PhoneCall className="w-3.5 h-3.5 text-[#F68220]" />
+              +254 717 691 117
+            </a>
+            <a
+              href="mailto:mattehltd@gmail.com"
+              className="inline-flex items-center gap-1.5 text-[#C9D3DF] hover:text-white transition-colors"
+            >
+              <Mail className="w-3.5 h-3.5 text-[#F68220]" />
+              mattehltd@gmail.com
+            </a>
+            <Link
+              href="/privacy"
+              className="text-[#C9D3DF] hover:text-white underline underline-offset-2 transition-colors"
+            >
+              Privacy Policy
+            </Link>
+            <Link
+              href="/terms"
+              className="text-[#C9D3DF] hover:text-white underline underline-offset-2 transition-colors"
+            >
+              Terms of Use
+            </Link>
           </div>
-          <p className="text-sm font-semibold text-zinc-400">
-            &copy; {new Date().getFullYear()} matteh-vms. All rights reserved.
-          </p>
         </div>
       </footer>
 
-      {/* --- INJECT CHATBOT COMPONENT --- */}
       <SmartChatbot />
-
     </div>
   );
 }

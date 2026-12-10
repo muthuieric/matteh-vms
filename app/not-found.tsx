@@ -1,43 +1,34 @@
-import React from "react";
 import Link from "next/link";
 import { ShieldAlert, ArrowLeft } from "lucide-react";
+import { PublicHeader } from "@/components/PublicHeader";
+import { BRAND_NAME } from "@/lib/brand";
 
 export default function NotFound() {
   return (
-    <div className="min-h-screen bg-zinc-50 flex flex-col items-center justify-center font-sans selection:bg-zinc-200 selection:text-zinc-900">
-      <div className="text-center px-6">
-        {/* Animated Security Icon */}
-        <div className="relative inline-block mb-8">
-          <div className="absolute inset-0 bg-red-100 rounded-full blur-xl animate-pulse"></div>
-          <div className="relative bg-white p-6 rounded-[2rem] border border-zinc-200 shadow-xl">
-            <ShieldAlert className="w-16 h-16 text-zinc-900" />
+    <div className="flex min-h-screen flex-col bg-[#F5F7FA] text-[#26384D]">
+      <PublicHeader />
+      <main className="flex flex-1 items-center justify-center px-4 py-12">
+        <div className="w-full max-w-md rounded-[12px] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] bg-[#FFFFFF] p-8 text-center">
+          <div className="mx-auto mb-5 flex h-12 w-12 items-center justify-center rounded-xl border border-[#F68220]/35 bg-[#FFF4EB] text-[#B4500A]">
+            <ShieldAlert className="h-6 w-6 text-[#F68220]" />
           </div>
+          <p className="m-0 font-mono text-[11px] font-semibold uppercase tracking-[0.14em] text-[#0A6A90]">
+            Error 404
+          </p>
+          <h1 className="m-0 mt-1.5 text-2xl font-bold tracking-tight text-[#0D2842]">
+            Page not found
+          </h1>
+          <p className="m-0 mt-2 text-sm leading-relaxed text-[#4A5B70]">
+            The page you requested has moved, does not exist, or you do not have clearance to view it.
+          </p>
+          <Link
+            href="/"
+            className="mt-6 inline-flex h-[46px] w-full items-center justify-center gap-2 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] px-5 text-sm font-semibold text-white border-b-4 border-b-[#F68220] transition-colors"
+          >
+            <ArrowLeft className="h-4 w-4 text-[#F68220]" /> Return to {BRAND_NAME}
+          </Link>
         </div>
-
-        {/* 404 Typography */}
-        <h1 className="text-7xl md:text-9xl font-black text-zinc-900 tracking-tight mb-2 leading-none">
-          404
-        </h1>
-        <h2 className="text-2xl md:text-3xl font-bold text-zinc-800 mb-6 tracking-tight">
-          Gate Not Found
-        </h2>
-        
-        <p className="text-lg text-zinc-500 font-medium max-w-md mx-auto mb-10 leading-relaxed">
-          The page you are looking for has been moved, deleted, or you does not have the proper clearance to access this sector.
-        </p>
-
-        {/* Return Button */}
-        <Link href="/">
-          <button className="bg-zinc-900 text-white px-8 py-4 rounded-xl font-bold hover:bg-zinc-800 transition-all active:scale-95 shadow-xl hover:shadow-zinc-900/20 inline-flex items-center gap-3">
-            <ArrowLeft className="w-5 h-5" /> Return to Base
-          </button>
-        </Link>
-      </div>
-
-      {/* Footer Branding */}
-      <div className="absolute bottom-8 left-0 w-full text-center z-10">
-        <span className="text-sm font-black tracking-tighter text-zinc-300">matteh-vms security</span>
-      </div>
+      </main>
     </div>
   );
 }

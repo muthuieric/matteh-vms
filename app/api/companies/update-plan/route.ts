@@ -48,7 +48,7 @@ export async function POST(request: Request) {
     }
     assertCompanyAccess(profile, companyId);
 
-    if (isTrialPlan(newPlan) && profile.role !== "super_admin") {
+    if ((isTrialPlan(newPlan) || newPlan === "custom") && profile.role !== "super_admin") {
       return NextResponse.json({ error: "Unauthorized request." }, { status: 403 });
     }
 
@@ -68,6 +68,9 @@ export async function POST(request: Request) {
 
     const { data: company, error: fetchError } = companyResult;
     if (fetchError) throw fetchError;
+    if (company?.is_locked || company?.hard_locked || Number(company?.current_balance || 0) > 0) {
+      return NextResponse.json({ error: "Settle outstanding balance / unlock company before changing plan." }, { status: 403 });
+    }
 
     const now = new Date();
     const periodStart = company?.billing_period_start || now.toISOString();

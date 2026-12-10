@@ -1,0 +1,25 @@
+"use client";
+
+import { CheckCircle2 } from "lucide-react";
+
+export function GateSubmitted() {
+  return (
+    <div className="max-w-md w-full rounded-[16px] border border-white/15 border-t-4 border-t-[#0A7BA7] bg-[#FFFFFF] text-[#26384D] text-center p-8 z-10">
+      <div className="w-16 h-16 rounded-2xl bg-[#E6F4F9] border border-[#0A7BA7]/30 flex items-center justify-center mx-auto mb-5">
+        <CheckCircle2 className="w-9 h-9 text-[#0A6A90]" />
+      </div>
+      <p className="m-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#0A6A90]">
+        AWAITING GATE APPROVAL
+      </p>
+      <h1 className="m-0 mt-1 text-2xl font-bold text-[#0D2842] tracking-tight">
+        Registration Sent!
+      </h1>
+      <p className="m-0 mt-2 text-sm text-[#4A5B70] font-medium leading-relaxed">
+        Your details have been securely transmitted.{" "}
+        <strong className="text-[#0D2842]">
+          Please wait for the security guard to approve your entry.
+        </strong>
+      </p>
+    </div>
+  );
+}

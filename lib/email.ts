@@ -2,7 +2,7 @@ import { Resend } from "resend";
 
 const resend = new Resend(process.env.RESEND_API_KEY!);
 
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "VMS Portal <onboarding@resend.dev>";
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "matteh-vms <onboarding@resend.dev>";
 const ADMIN_NOTIFICATION_EMAIL = process.env.ADMIN_NOTIFICATION_EMAIL;
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "";
 
@@ -65,7 +65,7 @@ export async function sendNewRegistrationAlert({
       <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
         <h2 style="color: #111827;">New Company Registration</h2>
         <p style="color: #4b5563; font-size: 16px; line-height: 1.5;">
-          A new company has registered on the VMS Portal and is pending your approval.
+          A new company has registered on the matteh-vms and is pending your approval.
         </p>
         <div style="background-color: #f3f4f6; border-radius: 6px; padding: 16px; margin: 20px 0;">
           <p style="margin: 4px 0; color: #111827;"><strong>Company:</strong> ${companyName}</p>
@@ -98,10 +98,10 @@ export async function sendWelcomeEmail({
 }) {
   return sendEmail({
     to,
-    subject: "Welcome to VMS Portal - Account Created",
+    subject: "Welcome to matteh-vms - Account Created",
     html: `
       <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
-        <h2 style="color: #111827;">Welcome to VMS Portal, ${contactName}!</h2>
+        <h2 style="color: #111827;">Welcome to matteh-vms, ${contactName}!</h2>
         <p style="color: #4b5563; font-size: 16px; line-height: 1.5;">
           Your account for <strong>${companyName}</strong> has been created successfully.
         </p>
@@ -199,7 +199,7 @@ export async function sendSupportTicketConfirmation({
           Our support team will review your ticket and respond shortly. You can track the status in your Help Desk dashboard.
         </p>
         <br/><br/>
-        <p style="color: #6b7280; font-size: 14px;">Thank you for using VMS Portal.</p>
+        <p style="color: #6b7280; font-size: 14px;">Thank you for using matteh-vms.</p>
       </div>
     `,
   });

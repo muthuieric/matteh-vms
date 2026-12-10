@@ -1,19 +1,34 @@
 import { NextResponse } from "next/server";
 import { createClient } from "@supabase/supabase-js";
+import { getBearerToken, getAuthContextFromToken, assertCompanyAccess } from "@/lib/api-auth";
 
 export async function POST(request: Request) {
   try {
+    const supabaseAdmin = createClient(
+      process.env.NEXT_PUBLIC_SUPABASE_URL!,
+      process.env.SUPABASE_SERVICE_ROLE_KEY!
+    );
+
+    const token = getBearerToken(request);
+    const ctx = token ? await getAuthContextFromToken(supabaseAdmin, token) : null;
+    if (!ctx) {
+      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
+    }
+    if (!["guard", "company_admin", "super_admin"].includes(ctx.role)) {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
+
     const { companyId, otp, action } = await request.json();
 
     if (!companyId || !otp) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 
-    // Securely connect using the Admin key (bypasses RLS safely on the server)
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
+    try {
+      assertCompanyAccess(ctx, companyId);
+    } catch {
+      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    }
 
     // 1. Find the active visitor record using the OTP code
     const { data: visitors, error: fetchError } = await supabaseAdmin

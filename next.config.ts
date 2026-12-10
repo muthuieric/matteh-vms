@@ -1,7 +1,5 @@
 import type { NextConfig } from "next";
 
-const isDev = process.env.NODE_ENV === "development";
-
 const cspDirectives = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com",
@@ -47,6 +45,23 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  images: {
+    remotePatterns: [
+      { protocol: "https", hostname: "pub-cdeae69d6505439abecf6e0edbd7cf72.r2.dev" },
+    ],
+  },
+  async redirects() {
+    const removed = [
+      "/pricing",
+      "/features",
+      "/digital-visitor-logbook-kenya",
+      "/qr-code-visitor-management-system",
+      "/visitor-management-for-office-buildings",
+      "/visitor-management-system-kenya",
+      "/visitor-management-system-nairobi",
+    ];
+    return removed.map((source) => ({ source, destination: "/", permanent: false }));
+  },
   async headers() {
     return [
       {

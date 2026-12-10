@@ -1,0 +1,177 @@
+"use client";
+
+import { useCallback, useEffect, useRef, useState } from "react";
+import type { User } from "@supabase/supabase-js";
+import { supabase } from "@/lib/supabase";
+import { isLockBrokenError } from "@/lib/supabase-error-handler";
+
+export interface UserProfile {
+  id: string;
+  role: string | null;
+  company_id: string | null;
+  full_name?: string | null;
+  email?: string | null;
+  phone?: string | null;
+}
+
+export interface CompanyRecord {
+  id: string;
+  name: string;
+  address?: string | null;
+  logo_url?: string | null;
+  status?: string | null;
+  is_locked?: boolean | null;
+  subscription_status?: string | null;
+  trial_ends_at?: string | null;
+}
+
+export interface UseCompanyProfileResult {
+  user: User | null;
+  profile: UserProfile | null;
+  company: CompanyRecord | null;
+  companyId: string | null;
+  isLocked: boolean;
+  loading: boolean;
+  error: string | null;
+  refresh: () => Promise<void>;
+}
+
+function deriveIsLocked(company: CompanyRecord | null): boolean {
+  if (!company) return false;
+  if (company.is_locked === true) return true;
+  const normalizedStatus = (company.status || company.subscription_status || "")
+    .trim()
+    .toLowerCase();
+  return normalizedStatus === "locked" || normalizedStatus === "suspended";
+}
+
+export function useCompanyProfile(): UseCompanyProfileResult {
+  const [user, setUser] = useState<User | null>(null);
+  const [profile, setProfile] = useState<UserProfile | null>(null);
+  const [company, setCompany] = useState<CompanyRecord | null>(null);
+  const [loading, setLoading] = useState<boolean>(true);
+  const [error, setError] = useState<string | null>(null);
+
+  const requestIdRef = useRef(0);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
+
+  const loadProfileAndCompany = useCallback(async () => {
+    const currentRequestId = ++requestIdRef.current;
+
+    if (mountedRef.current) {
+      setLoading(true);
+      setError(null);
+    }
+
+    try {
+      const {
+        data: { user: authUser },
+        error: userError,
+      } = await supabase.auth.getUser();
+
+      if (userError) throw userError;
+
+      if (!authUser) {
+        if (mountedRef.current && requestIdRef.current === currentRequestId) {
+          setUser(null);
+          setProfile(null);
+          setCompany(null);
+          setLoading(false);
+        }
+        return;
+      }
+
+      const { data: profileRow, error: profileError } = await supabase
+        .from("profiles")
+        .select("*")
+        .eq("id", authUser.id)
+        .maybeSingle();
+
+      if (profileError) throw profileError;
+
+      const typedProfile = (profileRow as UserProfile | null) ?? null;
+      const resolvedCompanyId = typedProfile?.company_id ?? null;
+
+      let typedCompany: CompanyRecord | null = null;
+      if (resolvedCompanyId) {
+        const { data: companyRow, error: companyError } = await supabase
+          .from("companies")
+          .select("*")
+          .eq("id", resolvedCompanyId)
+          .maybeSingle();
+
+        if (companyError) throw companyError;
+        typedCompany = (companyRow as CompanyRecord | null) ?? null;
+      }
+
+      if (mountedRef.current && requestIdRef.current === currentRequestId) {
+        setUser(authUser);
+        setProfile(typedProfile);
+        setCompany(typedCompany);
+        setError(null);
+      }
+    } catch (err: unknown) {
+      if (isLockBrokenError(err)) {
+        if (mountedRef.current && requestIdRef.current === currentRequestId) {
+          setLoading(false);
+        }
+        return;
+      }
+
+      const message =
+        err instanceof Error ? err.message : "Failed to load company profile.";
+      if (mountedRef.current && requestIdRef.current === currentRequestId) {
+        setError(message);
+      }
+    } finally {
+      if (mountedRef.current && requestIdRef.current === currentRequestId) {
+        setLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void loadProfileAndCompany();
+
+    const {
+      data: { subscription },
+    } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (!session?.user) {
+        if (mountedRef.current) {
+          setUser(null);
+          setProfile(null);
+          setCompany(null);
+          setError(null);
+          setLoading(false);
+        }
+        return;
+      }
+      void loadProfileAndCompany();
+    });
+
+    return () => {
+      subscription.unsubscribe();
+    };
+  }, [loadProfileAndCompany]);
+
+  const companyId = profile?.company_id ?? company?.id ?? null;
+  const isLocked = deriveIsLocked(company);
+
+  return {
+    user,
+    profile,
+    company,
+    companyId,
+    isLocked,
+    loading,
+    error,
+    refresh: loadProfileAndCompany,
+  };
+}
