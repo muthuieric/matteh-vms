@@ -6,7 +6,6 @@ import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import {
   LayoutDashboard,
-  QrCode,
   ShieldCheck,
   Lock,
   AlertTriangle,
@@ -28,11 +27,6 @@ export default function GuardLayout({ children }: { children: ReactNode }) {
         label: "Gate Dashboard",
         href: "/dashboard/guard",
         icon: LayoutDashboard,
-      },
-      {
-        label: "QR & Pass Codes",
-        href: "/dashboard/guard/qr",
-        icon: QrCode,
       },
     ],
     []
