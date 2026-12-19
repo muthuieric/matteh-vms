@@ -22,7 +22,7 @@ export function BillingStatement({
   handlePayment,
 }: BillingStatementProps) {
   return (
-    <div className="lg:col-span-5">
+    <div className="w-full">
       <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden">
         <div
           className={`h-1.5 w-full ${amountDue > 0 ? "bg-[#F68220]" : "bg-[#0A6A90]"}`}

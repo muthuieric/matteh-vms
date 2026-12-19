@@ -4,7 +4,6 @@ import { Providers } from "@/components/Providers";
 import { SupabaseLockErrorBoundary } from "@/components/SupabaseLockErrorBoundary";
 import { LockBrokenRejectionSuppressor } from "@/components/LockBrokenRejectionSuppressor";
 import { validateServerEnv } from "@/lib/env";
-import { SWRegister } from "@/components/SWRegister";
 
 validateServerEnv();
 
@@ -30,7 +29,6 @@ export default function RootLayout({
       </head>
       <body className="antialiased bg-[#F5F7FA] text-[#26384D] selection:bg-[#0A7BA7]/20 selection:text-[#0D2842]">
         <LockBrokenRejectionSuppressor />
-        <SWRegister />
         <SupabaseLockErrorBoundary fallback={null}>
           <Providers>{children}</Providers>
         </SupabaseLockErrorBoundary>

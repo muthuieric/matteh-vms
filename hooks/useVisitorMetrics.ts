@@ -6,13 +6,17 @@ import { supabase } from "@/lib/supabase";
 export interface VisitorRow {
   id: string;
   company_id: string;
-  full_name?: string | null;
   name?: string | null;
+  phone?: string | null;
+  id_number?: string | null;
+  host_name?: string | null;
+  phone_last4?: string | null;
+  id_number_last4?: string | null;
   purpose?: string | null;
   status?: string | null;
   checked_in_at?: string | null;
   checked_out_at?: string | null;
-  custom_fields?: Record<string, unknown> | null;
+  custom_data?: Record<string, unknown> | null;
 }
 
 export interface VisitorMetrics {
@@ -20,6 +24,7 @@ export interface VisitorMetrics {
   activeInsideCount: number;
   lifetimeCount: number;
   loading: boolean;
+  error: string | null;
   reload: (companyId: string) => Promise<void>;
 }
 
@@ -41,16 +46,27 @@ export function useVisitorMetrics(companyId: string | null): VisitorMetrics {
   const [visitors, setVisitors] = useState<VisitorRow[]>([]);
   const [lifetimeCount, setLifetimeCount] = useState<number>(0);
   const [loading, setLoading] = useState<boolean>(false);
+  const [error, setError] = useState<string | null>(null);
 
   const isLockedRef = useRef(false);
+  const mountedRef = useRef(true);
+
+  useEffect(() => {
+    mountedRef.current = true;
+    return () => {
+      mountedRef.current = false;
+    };
+  }, []);
 
   const loadVisitorMetrics = useCallback(async (targetCompanyId: string) => {
-    setLoading(true);
+    if (mountedRef.current) setLoading(true);
     try {
       const [visitorRes, lifetimeRes] = await Promise.all([
         supabase
           .from("visitors")
-          .select("id, company_id, full_name, name, purpose, status, checked_in_at, checked_out_at, custom_fields")
+          .select(
+            "id, company_id, name, phone, id_number, host_name, purpose, status, checked_in_at, checked_out_at, custom_data, phone_last4, id_number_last4"
+          )
           .eq("company_id", targetCompanyId)
           .order("checked_in_at", { ascending: false })
           .limit(25),
@@ -63,19 +79,32 @@ export function useVisitorMetrics(companyId: string | null): VisitorMetrics {
       if (visitorRes.error) throw visitorRes.error;
       if (lifetimeRes.error) throw lifetimeRes.error;
 
-      setVisitors((visitorRes.data as VisitorRow[] | null) ?? []);
-      setLifetimeCount(lifetimeRes.count ?? 0);
-    } catch {
-      // Errors are surfaced by the caller via toast.
+      if (mountedRef.current) {
+        setVisitors((visitorRes.data as VisitorRow[] | null) ?? []);
+        setLifetimeCount(lifetimeRes.count ?? 0);
+        setError(null);
+      }
+    } catch (err: unknown) {
+      const message = err instanceof Error ? err.message : "Failed to load visitor metrics.";
+      console.error("useVisitorMetrics failed:", err);
+      if (mountedRef.current) {
+        setError(message);
+        setVisitors([]);
+        setLifetimeCount(0);
+      }
     } finally {
-      setLoading(false);
+      if (mountedRef.current) setLoading(false);
     }
   }, []);
 
   useEffect(() => {
     if (!companyId) {
-      setVisitors([]);
-      setLifetimeCount(0);
+      if (mountedRef.current) {
+        setVisitors([]);
+        setLifetimeCount(0);
+        setError(null);
+        setLoading(false);
+      }
       return;
     }
 
@@ -112,6 +141,7 @@ export function useVisitorMetrics(companyId: string | null): VisitorMetrics {
     activeInsideCount,
     lifetimeCount,
     loading,
+    error,
     reload: loadVisitorMetrics,
   };
 }

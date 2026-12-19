@@ -1,10 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { useRouter } from "next/navigation";
 import { Input } from "@/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from "@/components/PageHeader";
 import { useToast } from "@/components/ui/toast";
+import { supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/client-api";
 import { Loader2, MessageSquare, Clock, CheckCircle2, Search, Building2, RefreshCw } from "lucide-react";
 
 type Ticket = {
@@ -19,6 +22,7 @@ type Ticket = {
 
 export default function SuperadminSupportPage() {
   const { toast } = useToast();
+  const router = useRouter();
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -26,33 +30,69 @@ export default function SuperadminSupportPage() {
   const [statusFilter, setStatusFilter] = useState("all");
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
-  useEffect(() => {
-    fetchTickets();
-  }, []);
-
-  const fetchTickets = async () => {
+  const loadTickets = useCallback(async () => {
     setLoading(true);
     setError(null);
+
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (!session) {
+      router.replace("/login");
+      setLoading(false);
+      return;
+    }
+
     try {
-      const res = await fetch("/api/support?all=true");
+      const res = await authedFetch("/api/support?all=true");
+      if (res.status === 401) {
+        router.replace("/login");
+        return;
+      }
       const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to load tickets.");
+      if (!res.ok) {
+        const message =
+          (json && typeof json === "object" && "error" in json && typeof json.error === "string"
+            ? json.error
+            : "Failed to load tickets.") + ` (HTTP ${res.status})`;
+        throw new Error(message);
+      }
       setTickets(json.data || []);
     } catch (err) {
       setError(err instanceof Error ? err.message : "An error occurred while loading tickets.");
     } finally {
       setLoading(false);
     }
-  };
+  }, [router]);
+
+  useEffect(() => {
+    void loadTickets();
+  }, [loadTickets]);
 
   const updateStatus = async (id: string, status: string) => {
     setUpdatingId(id);
+
+    const {
+      data: { session },
+    } = await supabase.auth.getSession();
+
+    if (!session) {
+      router.replace("/login");
+      setUpdatingId(null);
+      return;
+    }
+
     try {
-      const res = await fetch("/api/support", {
+      const res = await authedFetch("/api/support", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, status }),
       });
+      if (res.status === 401) {
+        router.replace("/login");
+        return;
+      }
       const json = await res.json();
       if (!res.ok) throw new Error(json.error || "Failed to update ticket.");
       setTickets((prev) =>
@@ -104,7 +144,7 @@ export default function SuperadminSupportPage() {
         actions={
           <button
             type="button"
-            onClick={fetchTickets}
+            onClick={() => void loadTickets()}
             className="inline-flex h-[42px] items-center justify-center rounded-lg bg-[#102A47] hover:bg-[#0A7BA7] px-4 text-sm font-semibold text-white border border-white/20 border-b-4 border-b-[#F68220] transition-colors cursor-pointer shrink-0"
           >
             <RefreshCw className="w-4 h-4 mr-2 text-[#F68220]" /> Refresh

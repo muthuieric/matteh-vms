@@ -34,7 +34,7 @@ CREATE POLICY "audit_logs_company_select" ON public.audit_logs
       WHERE p.id = auth.uid()
         AND (
           p.role = 'super_admin'
-          OR (p.company_id IS NOT NULL AND public.audit_logs.company_id = p.company_id)
+          OR (p.company_id IS NOT NULL AND p.company_id::uuid = public.audit_logs.company_id::uuid)
         )
     )
   );

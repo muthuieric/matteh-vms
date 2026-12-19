@@ -7,10 +7,13 @@ import {
   LayoutDashboard,
   QrCode,
   ShieldCheck,
+  Shield,
+  Building2,
+  CreditCard,
+  AlertTriangle,
   Settings,
   LifeBuoy,
   Lock,
-  AlertTriangle,
 } from "lucide-react";
 import { supabase } from "@/lib/supabase";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
@@ -37,9 +40,29 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
         icon: QrCode,
       },
       {
+        label: "Guards & Gates",
+        href: "/dashboard/company-admin/guards",
+        icon: Shield,
+      },
+      {
         label: "Building Rules",
         href: "/dashboard/company-admin/rules",
         icon: ShieldCheck,
+      },
+      {
+        label: "Departments",
+        href: "/dashboard/company-admin/departments",
+        icon: Building2,
+      },
+      {
+        label: "Blacklist",
+        href: "/dashboard/company-admin/blacklist",
+        icon: AlertTriangle,
+      },
+      {
+        label: "Billing",
+        href: "/dashboard/company-admin/billing",
+        icon: CreditCard,
       },
       {
         label: "Settings",

@@ -103,7 +103,7 @@ export default function ManageGuards() {
               </p>
             </div>
 
-            <div className="flex items-center gap-3 self-start sm:self-auto">
+            <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
               <div className="hidden md:flex items-center gap-2 rounded-lg bg-[#102A47] border border-[#0A7BA7]/35 px-3.5 py-2.5 text-xs font-semibold text-[#C9D3DF]">
                 <Shield className="w-4 h-4 text-[#F68220]" />
                 <span>
@@ -141,14 +141,16 @@ export default function ManageGuards() {
             onSetEditingGateName={setEditingGateName}
           />
 
-          <GuardTableSection
-            guards={guards}
-            loading={loading}
-            onEditGuard={openEditGuardModal}
-            onPasswordGuard={openPasswordModal}
-            onDeleteGuard={handleDeleteGuard}
-            getGateName={getGateName}
-          />
+          <div className="md:col-span-2">
+            <GuardTableSection
+              guards={guards}
+              loading={loading}
+              onEditGuard={openEditGuardModal}
+              onPasswordGuard={openPasswordModal}
+              onDeleteGuard={handleDeleteGuard}
+              getGateName={getGateName}
+            />
+          </div>
         </div>
       </main>
 

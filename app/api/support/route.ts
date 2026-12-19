@@ -3,9 +3,23 @@ import {
   requireRequestAuth,
   assertCompanyAccess,
   apiErrorResponse,
+  ApiAuthError,
 } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { isUuid } from "@/lib/validation";
+
+function describeUnknownError(error: unknown, fallback: string): string {
+  if (error instanceof Error && error.message.trim()) return error.message;
+  if (
+    error &&
+    typeof error === "object" &&
+    "message" in error &&
+    typeof (error as { message?: unknown }).message === "string" &&
+    (error as { message: string }).message.trim()
+  ) {
+    return (error as { message: string }).message;
+  }
+  return fallback;
+}
 
 export async function POST(request: Request) {
   try {
@@ -53,35 +67,59 @@ export async function GET(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
       roles: ["company_admin", "super_admin"],
-      requireCompany: true,
+      requireCompany: false,
     });
 
     const { searchParams } = new URL(request.url);
     const requestedCompanyId = searchParams.get("company_id");
     const all = searchParams.get("all") === "true";
+    const isSuper = ctx.role === "super_admin";
 
-    const companyId =
-      ctx.role === "super_admin" && all && requestedCompanyId
-        ? requestedCompanyId
-        : ctx.companyId;
+    let companyId: string | null = ctx.companyId;
 
-    if (!isUuid(companyId)) {
-      return NextResponse.json({ error: "Invalid company_id" }, { status: 400 });
+    if (all && isSuper) {
+      if (requestedCompanyId) {
+        if (!isUuid(requestedCompanyId)) {
+          return NextResponse.json({ error: "Invalid company_id" }, { status: 400 });
+        }
+        companyId = requestedCompanyId;
+      } else {
+        companyId = null;
+      }
+    } else if (!ctx.companyId) {
+      return NextResponse.json({ error: "Company context required" }, { status: 403 });
     }
-    assertCompanyAccess(ctx, companyId);
 
-    const query = supabaseAdmin
+    if (companyId) {
+      if (!isUuid(companyId)) {
+        return NextResponse.json({ error: "Invalid company_id" }, { status: 400 });
+      }
+      assertCompanyAccess(ctx, companyId);
+    }
+
+    let query = supabaseAdmin
       .from("support_tickets")
-      .select("id, company_id, subject, description, status, created_by, created_at, updated_at")
-      .eq("company_id", companyId)
+      .select(
+        "id, company_id, subject, description, status, created_by, created_at, updated_at, companies(name)"
+      )
       .order("created_at", { ascending: false });
+
+    if (companyId) query = query.eq("company_id", companyId);
 
     const { data, error } = await query;
     if (error) throw error;
 
     return NextResponse.json({ data });
   } catch (error) {
-    return apiErrorResponse(error, "Support tickets could not be loaded.");
+    if (error instanceof ApiAuthError) {
+      return NextResponse.json({ error: error.message }, { status: error.status });
+    }
+
+    console.error("Failed to load support tickets:", error);
+    return NextResponse.json(
+      { error: describeUnknownError(error, "Support tickets could not be loaded.") },
+      { status: 500 }
+    );
   }
 }
 

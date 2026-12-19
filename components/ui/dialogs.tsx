@@ -1,7 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
-import { X } from "lucide-react";
+import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
@@ -24,8 +23,6 @@ export function ConfirmDialog({
   onConfirm,
   onClose,
 }: ConfirmDialogProps) {
-  const closeRef = useRef<HTMLButtonElement>(null);
-
   if (!isOpen) return null;
 
   return (
@@ -48,14 +45,6 @@ export function ConfirmDialog({
             </p>
             <h2 className="m-0 mt-1 text-xl font-bold text-white">{title}</h2>
           </div>
-          <button
-            type="button"
-            ref={closeRef}
-            onClick={onClose}
-            className="absolute top-4 right-4 text-[#C9D3DF] hover:text-white bg-white/10 hover:bg-white/20 rounded-lg p-1.5 transition-colors cursor-pointer"
-          >
-            <X size={18} />
-          </button>
         </div>
 
         {description && (
@@ -131,13 +120,6 @@ export function PromptDialog({
             </p>
             <h2 className="m-0 mt-1 text-xl font-bold text-white">{title}</h2>
           </div>
-          <button
-            type="button"
-            onClick={onClose}
-            className="absolute top-4 right-4 text-[#C9D3DF] hover:text-white bg-white/10 hover:bg-white/20 rounded-lg p-1.5 transition-colors cursor-pointer"
-          >
-            <X size={18} />
-          </button>
         </div>
 
         <div className="px-6 py-4 space-y-4">

@@ -58,19 +58,19 @@ export function GateSection({
             e.preventDefault();
             onCreateGate(newGateName);
           }}
-          className="flex gap-2 mb-6"
+          className="flex flex-col sm:flex-row gap-2 mb-6"
         >
           <Input
             placeholder="e.g. Main Gate"
             value={newGateName}
             onChange={(e) => onSetNewGateName(e.target.value)}
-            className="h-[42px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
+            className="h-[42px] w-full rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white sm:flex-1"
             required
           />
           <button
             type="submit"
             disabled={isCreatingGate || !newGateName.trim()}
-            className="inline-flex items-center justify-center h-[42px] px-4 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-xs font-semibold border-b-2 border-b-[#F68220] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
+            className="inline-flex items-center justify-center h-[42px] w-full px-4 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-xs font-semibold border-b-2 border-b-[#F68220] transition-colors cursor-pointer disabled:opacity-50 sm:w-auto sm:shrink-0"
           >
             {isCreatingGate ? (
               <Loader2 className="h-4 w-4 animate-spin" />
@@ -97,18 +97,18 @@ export function GateSection({
                       e.preventDefault();
                       onUpdateGate(gate.id, editingGateName);
                     }}
-                    className="flex gap-2 w-full items-center"
+                    className="flex flex-wrap items-center gap-2 w-full"
                   >
                     <Input
                       value={editingGateName}
                       onChange={(e) => onSetEditingGateName(e.target.value)}
-                      className="h-8 text-sm bg-[#FFFFFF] border-[#C3CCD8] text-[#0D2842]"
+                      className="h-8 min-w-[180px] flex-1 text-sm bg-[#FFFFFF] border-[#C3CCD8] text-[#0D2842]"
                       autoFocus
                     />
                     <button
                       type="submit"
                       disabled={isUpdatingGate}
-                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-xs font-semibold border-b-2 border-b-[#F68220] cursor-pointer"
+                      className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-xs font-semibold border-b-2 border-b-[#F68220] cursor-pointer shrink-0"
                     >
                       Save
                     </button>
@@ -117,7 +117,7 @@ export function GateSection({
                       size="sm"
                       variant="ghost"
                       onClick={() => onSetEditingGate(null, gate.name)}
-                      className="h-8 px-2 text-[#4A5B70]"
+                      className="h-8 w-8 shrink-0 p-0 text-[#4A5B70]"
                     >
                       <X className="w-4 h-4" />
                     </Button>

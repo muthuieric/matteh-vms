@@ -53,16 +53,16 @@ export function GuardTableSection({
 
   return (
     <div className="rounded-none sm:rounded-[12px] border-y sm:border border-[#DCE2EA] overflow-x-auto bg-[#FFFFFF]">
-      <Table>
+      <Table className="min-w-[560px]">
         <TableHeader className="bg-[#F8FAFC]">
           <TableRow className="border-[#DCE2EA]">
-            <TableHead className="whitespace-nowrap pl-4 sm:pl-6 font-semibold text-[#0D2842]">
+            <TableHead className="whitespace-nowrap px-4 sm:px-6 font-semibold text-[#0D2842]">
               Guard Details
             </TableHead>
-            <TableHead className="whitespace-nowrap font-semibold text-[#0D2842]">
+            <TableHead className="whitespace-nowrap px-4 sm:px-6 font-semibold text-[#0D2842]">
               Assigned Gate
             </TableHead>
-            <TableHead className="whitespace-nowrap text-right pr-4 sm:pr-6 font-semibold text-[#0D2842]">
+            <TableHead className="whitespace-nowrap px-4 sm:px-6 text-right font-semibold text-[#0D2842]">
               Actions
             </TableHead>
           </TableRow>
@@ -75,13 +75,13 @@ export function GuardTableSection({
                 key={guard.id}
                 className="border-[#DCE2EA] hover:bg-[#F5F7FA] transition-colors"
               >
-                <TableCell className="pl-4 sm:pl-6">
+                <TableCell className="px-4 sm:px-6 py-3.5">
                   <div className="font-bold whitespace-nowrap text-[#0D2842]">
                     {guard.full_name}
                   </div>
                 </TableCell>
 
-                <TableCell className="whitespace-nowrap">
+                <TableCell className="whitespace-nowrap px-4 sm:px-6 py-3.5">
                   <span
                     className={`inline-flex items-center px-2.5 py-1 rounded-md text-xs font-semibold border ${
                       isAssigned
@@ -93,8 +93,8 @@ export function GuardTableSection({
                   </span>
                 </TableCell>
 
-                <TableCell className="text-right pr-4 sm:pr-6 whitespace-nowrap">
-                  <div className="flex items-center justify-end gap-1.5">
+                <TableCell className="px-4 sm:px-6 py-3.5 text-right">
+                  <div className="flex flex-wrap items-center justify-end gap-2">
                     <Button
                       variant="outline"
                       size="sm"

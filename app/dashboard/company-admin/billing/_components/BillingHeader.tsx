@@ -59,7 +59,7 @@ export function BillingHeader({
         </div>
 
         {!loading && (
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 pt-2">
+          <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
             <div className="rounded-[12px] bg-[#102A47] border border-[#0A7BA7]/35 p-5 flex items-center justify-between">
               <div>
                 <p className="m-0 text-[11px] font-semibold tracking-[0.14em] text-[#B8C4D2] uppercase">

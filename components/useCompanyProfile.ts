@@ -45,7 +45,7 @@ function deriveIsLocked(company: CompanyRecord | null): boolean {
   return normalizedStatus === "locked" || normalizedStatus === "suspended";
 }
 
-export function useCompanyProfile(): UseCompanyProfileResult {
+export function useCompanyProfileState(): UseCompanyProfileResult {
   const [user, setUser] = useState<User | null>(null);
   const [profile, setProfile] = useState<UserProfile | null>(null);
   const [company, setCompany] = useState<CompanyRecord | null>(null);
@@ -142,7 +142,7 @@ export function useCompanyProfile(): UseCompanyProfileResult {
 
     const {
       data: { subscription },
-    } = supabase.auth.onAuthStateChange((_event, session) => {
+    } = supabase.auth.onAuthStateChange((event, session) => {
       if (!session?.user) {
         if (mountedRef.current) {
           setUser(null);
@@ -153,6 +153,9 @@ export function useCompanyProfile(): UseCompanyProfileResult {
         }
         return;
       }
+
+      if (event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED") return;
+
       void loadProfileAndCompany();
     });
 

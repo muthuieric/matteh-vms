@@ -61,8 +61,8 @@ export function TransactionRow({
     statusUpper === "PROCESSING";
 
   return (
-    <tr key={tx.id} className="hover:bg-[#F5F7FA] transition-colors border-[#DCE2EA]">
-      <td className="whitespace-nowrap">
+    <tr key={tx.id} className="hover:bg-[#F5F7FA] transition-colors border-b border-[#DCE2EA]">
+      <td className="whitespace-nowrap px-4 sm:px-6 py-3.5 align-middle">
         <div className="font-semibold text-[#0D2842]">
           {formatDate(tx.created_at)}
         </div>
@@ -74,7 +74,7 @@ export function TransactionRow({
         </div>
       </td>
 
-      <td className="font-mono text-xs text-[#4A5B70]">
+      <td className="font-mono text-xs text-[#4A5B70] px-4 sm:px-6 py-3.5 align-middle">
         {tx.tracking_id ? (
           <button
             type="button"
@@ -94,11 +94,11 @@ export function TransactionRow({
         )}
       </td>
 
-      <td className="font-bold text-[#0D2842] whitespace-nowrap text-right">
+      <td className="font-bold text-[#0D2842] whitespace-nowrap text-right px-4 sm:px-6 py-3.5 align-middle">
         KES {Number(tx.amount || 0).toLocaleString()}
       </td>
 
-      <td className="text-center">
+      <td className="text-center px-4 sm:px-6 py-3.5 align-middle">
         <span
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold uppercase tracking-wider border ${statusColor} whitespace-nowrap`}
         >
@@ -107,7 +107,7 @@ export function TransactionRow({
         </span>
       </td>
 
-      <td className="text-right">
+      <td className="text-right px-4 sm:px-6 py-3.5 align-middle">
         {canVerify ? (
           <button
             type="button"
@@ -179,7 +179,7 @@ export function BillingLedger({
   checkingRef,
 }: BillingLedgerProps) {
   return (
-    <div className="lg:col-span-7">
+    <div className="w-full">
       <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden">
         <div className="p-6 sm:p-8 border-b border-[#DCE2EA] space-y-5">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
@@ -280,14 +280,24 @@ export function BillingLedger({
             </div>
           ) : (
             <div className="overflow-x-auto">
-              <table className="w-full text-left border-collapse">
+              <table className="w-full min-w-[820px] text-left border-collapse">
                 <thead>
                   <tr className="bg-[#F8FAFC]">
-                    <th className="font-semibold text-[#0D2842] border-b border-[#DCE2EA] py-4 pl-4">Date &amp; Time</th>
-                    <th className="font-semibold text-[#0D2842] border-b border-[#DCE2EA] py-4 pl-4">Reference ID</th>
-                    <th className="font-semibold text-[#0D2842] text-right border-b border-[#DCE2EA] py-4 pr-4">Amount</th>
-                    <th className="font-semibold text-[#0D2842] text-center border-b border-[#DCE2EA] py-4">Status</th>
-                    <th className="font-semibold text-[#0D2842] text-right border-b border-[#DCE2EA] py-4 pr-4">Verify</th>
+                    <th className="font-semibold text-[#0D2842] border-b border-[#DCE2EA] py-4 px-4 sm:px-6">
+                      Date &amp; Time
+                    </th>
+                    <th className="font-semibold text-[#0D2842] border-b border-[#DCE2EA] py-4 px-4 sm:px-6">
+                      Reference ID
+                    </th>
+                    <th className="font-semibold text-[#0D2842] text-right border-b border-[#DCE2EA] py-4 px-4 sm:px-6">
+                      Amount
+                    </th>
+                    <th className="font-semibold text-[#0D2842] text-center border-b border-[#DCE2EA] py-4 px-4 sm:px-6">
+                      Status
+                    </th>
+                    <th className="font-semibold text-[#0D2842] text-right border-b border-[#DCE2EA] py-4 px-4 sm:px-6">
+                      Verify
+                    </th>
                   </tr>
                 </thead>
                 <tbody>

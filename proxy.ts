@@ -53,11 +53,6 @@ function getClientIp(request: NextRequest): string {
   return request.headers.get("x-real-ip") || "unknown";
 }
 
-function hasSupabaseAuthCookie(req: NextRequest): boolean {
-  const cookieHeader = req.headers.get("cookie") || "";
-  return cookieHeader.includes("sb-") && cookieHeader.includes("auth-token");
-}
-
 export async function proxy(request: NextRequest) {
   const { pathname } = request.nextUrl;
   const ip = getClientIp(request);
@@ -110,21 +105,19 @@ export async function proxy(request: NextRequest) {
     if (isPublicApi(pathname)) {
       return response;
     }
-    // All other API routes perform bearer-token validation via requireRequestAuth().
-    // Reject early if no Supabase session cookie is present.
-    if (!hasSupabaseAuthCookie(request)) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    // API routes perform their own bearer-token validation via requireRequestAuth().
+    // The proxy does NOT reject on cookie absence here: client-side authedFetch sends
+    // Authorization: Bearer <token> headers (not cookies), and fetch omits cookies by
+    // default. Removing the cookie check lets Bearer-token requests reach route handlers.
     return response;
   }
 
   // --- Dashboard page route protection ---
+  // NOTE: Sessions are stored in localStorage via @supabase/supabase-js, not
+  // cookies. The proxy cannot see them, so we do NOT redirect here. Each
+  // dashboard layout/client guard handles unauthenticated users after
+  // Supabase hydrates from localStorage (avoiding redirect loops).
   if (pathname.startsWith("/dashboard/")) {
-    if (!hasSupabaseAuthCookie(request)) {
-      const loginUrl = new URL("/login", request.url);
-      loginUrl.searchParams.set("callbackUrl", pathname);
-      return NextResponse.redirect(loginUrl);
-    }
     return response;
   }
 

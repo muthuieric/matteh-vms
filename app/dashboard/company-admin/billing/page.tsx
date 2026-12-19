@@ -44,16 +44,12 @@ export default function BillingPage() {
 
       <main className="max-w-7xl mx-auto px-6 sm:px-10 py-8 sm:py-10">
         {loading ? (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 animate-pulse">
-            <div className="lg:col-span-5">
-              <div className="h-[430px] bg-[#E8EEF4] border border-[#DCE2EA] rounded-[12px] w-full" />
-            </div>
-            <div className="lg:col-span-7">
-              <div className="h-[430px] bg-[#E8EEF4] border border-[#DCE2EA] rounded-[12px] w-full" />
-            </div>
+          <div className="space-y-6 animate-pulse">
+            <div className="h-[430px] bg-[#E8EEF4] border border-[#DCE2EA] rounded-[12px] w-full" />
+            <div className="h-[430px] bg-[#E8EEF4] border border-[#DCE2EA] rounded-[12px] w-full" />
           </div>
         ) : (
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+          <div className="space-y-6">
             <BillingStatement
               amountDue={amountDue}
               visitorCount={visitorCount}
