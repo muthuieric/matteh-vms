@@ -1,102 +1,78 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { getBearerToken, getAuthContextFromToken, assertCompanyAccess } from "@/lib/api-auth";
+import {
+  requireRequestAuth,
+  assertCompanyAccess,
+  apiErrorResponse,
+} from "@/lib/api-auth";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { sendSms } from "@/lib/sms";
+import { isUuid } from "@/lib/validation";
 
 export async function POST(request: Request) {
   try {
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["guard", "company_admin", "super_admin"],
+      requireCompany: true,
+    });
 
-    const token = getBearerToken(request);
-    const ctx = token ? await getAuthContextFromToken(supabaseAdmin, token) : null;
-    if (!ctx) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (!["guard", "company_admin", "super_admin"].includes(ctx.role)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const body = await request.json().catch(() => ({}));
+    const visitorId = typeof body?.visitorId === "string" ? body.visitorId : "";
+    const bodyCompanyId = typeof body?.companyId === "string" ? body.companyId : "";
+    const hostPhone = typeof body?.hostPhone === "string" ? body.hostPhone : "";
 
-    const { visitorId, guardId, checkInTime } = await request.json();
-    if (!visitorId) {
-      return NextResponse.json(
-        { error: "visitorId is required" },
-        { status: 400 }
-      );
+    if (!isUuid(visitorId) || !isUuid(bodyCompanyId)) {
+      return NextResponse.json({ error: "Invalid visitor or company ID" }, { status: 400 });
     }
 
-    // Ensure the visitor belongs to the caller's company (guards can only confirm their own building)
-    const { data: target } = await supabaseAdmin
+    const companyId = ctx.companyId;
+    if (!companyId) {
+      return NextResponse.json({ error: "Company context required" }, { status: 403 });
+    }
+    if (bodyCompanyId !== companyId) {
+      return NextResponse.json({ error: "companyId does not match your company" }, { status: 403 });
+    }
+    assertCompanyAccess(ctx, companyId);
+
+    const { data: visitor, error: fetchError } = await supabaseAdmin
       .from("visitors")
-      .select("company_id")
+      .select("id, name, status, company_id")
       .eq("id", visitorId)
+      .eq("company_id", companyId)
       .maybeSingle();
-    if (!target) {
-      return NextResponse.json({ error: "Visitor not found" }, { status: 404 });
-    }
-    try {
-      assertCompanyAccess(ctx, target.company_id);
-    } catch {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
 
-    const checkIn = checkInTime || new Date().toISOString();
-
-    const { data: visitor, error } = await supabaseAdmin
-      .from("visitors")
-      .update({
-        status: "checked_in",
-        checked_in_at: checkIn,
-        check_in_time: checkIn,
-        guard_id: guardId || null,
-      })
-      .eq("id", visitorId)
-      .eq("status", "pre_registered")
-      .select()
-      .single();
-
-    if (error) throw error;
+    if (fetchError) throw fetchError;
     if (!visitor) {
-      return NextResponse.json(
-        { error: "Visitor not found or not pre-registered" },
-        { status: 404 }
-      );
+      return NextResponse.json({ error: "Visitor not found in your company" }, { status: 404 });
     }
 
-    // Notify host of arrival (look up host contact via profiles.user_id)
-    if (visitor.host_id) {
-      const { data: hostRecord } = await supabaseAdmin
-        .from("hosts")
-        .select("user_id")
-        .eq("id", visitor.host_id)
-        .maybeSingle();
-      if (hostRecord?.user_id) {
-        const { data: hostProfile } = await supabaseAdmin
-          .from("profiles")
-          .select("phone")
-          .eq("id", hostRecord.user_id)
-          .maybeSingle();
-        const hostPhone = hostProfile?.phone || null;
-        if (hostPhone) {
-          await fetch("/api/sms", {
-            method: "POST",
-            headers: { "Content-Type": "application/json" },
-            body: JSON.stringify({
-              phone: hostPhone,
-              message: `Visitor ${visitor.name} has arrived at reception.`,
-            }),
-          }).catch(() => {});
-        }
-      }
+    const { error: updateError } = await supabaseAdmin
+      .from("visitors")
+      .update({ host_confirmed: true })
+      .eq("id", visitorId)
+      .eq("company_id", companyId);
+
+    if (updateError) throw updateError;
+
+    if (hostPhone) {
+      await sendSms(
+        hostPhone,
+        `Visitor ${visitor.name} has arrived at reception.`
+      ).catch((err) => console.error("Host SMS notification failed:", err));
     }
 
-    return NextResponse.json({ success: true, visitor });
-  } catch (error: any) {
-    console.error("Confirm pre-registered error:", error);
-    return NextResponse.json(
-      { error: error.message || "Confirmation failed" },
-      { status: 500 }
-    );
+    await supabaseAdmin
+      .from("audit_logs")
+      .insert({
+        company_id: companyId,
+        actor_id: ctx.userId,
+        actor_role: ctx.role,
+        action: "HOST_CONFIRMED",
+        resource_type: "visitor",
+        resource_id: visitorId,
+      });
+
+    return NextResponse.json({ success: true });
+  } catch (error) {
+    return apiErrorResponse(error, "Confirmation failed");
   }
 }

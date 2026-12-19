@@ -15,7 +15,14 @@ function HostConfirmContent() {
 
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [otpInput, setOtpInput] = useState("");
-  const [visitor, setVisitor] = useState<any>(null);
+  const [visitor, setVisitor] = useState<{
+    name: string;
+    id: string;
+    company_id: string;
+    photo_url?: string | null;
+    phone?: string | null;
+    purpose?: string | null;
+  } | null>(null);
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
@@ -57,6 +64,11 @@ function HostConfirmContent() {
     setErrorMsg("");
 
     try {
+      if (!visitor) {
+        setErrorMsg("No visitor selected.");
+        setIsLoading(false);
+        return;
+      }
       const response = await fetch("/api/host-confirm", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -70,7 +82,7 @@ function HostConfirmContent() {
       }
 
       setStep(3);
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
       setErrorMsg("Failed to confirm visit. Please try again.");
     } finally {

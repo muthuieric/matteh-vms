@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 import { createSupabaseAdmin, markCompanyPaymentSuccessful, reconcileCompanyBilling } from "@/lib/billing/server";
 import { getPayHeroTransactionStatus, normalizePayHeroProviderStatus } from "@/lib/payhero";
-import { requireRole } from "@/lib/api-auth";
+import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
 
 export const dynamic = "force-dynamic";
 
@@ -104,18 +104,20 @@ async function recheckRecentPayHeroTransactions() {
   return results;
 }
 
-export async function GET() {
+export async function GET(request: Request) {
   try {
-    const supabaseAdmin = createSupabaseAdmin();
-    await requireRole(supabaseAdmin, ["superadmin"]);
+    await requireRequestAuth(request, { roles: ["super_admin"] });
     const results = await recheckRecentPayHeroTransactions();
     return NextResponse.json({ success: true, ...results });
   } catch (error) {
+    if (error instanceof Error && error.name === "ApiAuthError") {
+      return apiErrorResponse(error);
+    }
     const message = error instanceof Error ? error.message : "PayHero recheck failed.";
     return NextResponse.json({ error: message }, { status: 500 });
   }
 }
 
-export async function POST() {
-  return GET();
+export async function POST(request: Request) {
+  return GET(request);
 }

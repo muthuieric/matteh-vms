@@ -5,7 +5,12 @@ import { MessageSquare, X, Send } from "lucide-react";
 
 export default function SmartChatbot() {
   const [isOpen, setIsOpen] = useState(false);
-  const [messages, setMessages] = useState([
+  const [messages, setMessages] = useState<Array<{
+    id: number;
+    text: string;
+    sender: "user" | "bot";
+    action?: { url: string; label: string };
+  }>>([
     {
       id: 1,
       text: "Hello! 👋 I'm the matteh-vms assistant. Ask me about pricing, how it works, type 'register' to get started, or type 'support' to report an issue.",
@@ -38,13 +43,13 @@ export default function SmartChatbot() {
     chatEndRef.current?.scrollIntoView({ behavior: "smooth" });
   }, [messages]);
 
-  const handleSendMessage = (e: React.FormEvent) => {
-    e.preventDefault();
-    const text = inputValue.trim();
+  const handleSendMessage = (formEvent?: React.FormEvent, textOverride?: string) => {
+    if (formEvent) formEvent.preventDefault();
+    const text = (textOverride || inputValue).trim();
     if (!text) return;
 
-    setMessages((prev) => [...prev, { id: Date.now(), text, sender: "user" }]);
-    setInputValue("");
+    setMessages((prev) => [...prev, { id: Date.now(), text, sender: "user" as const }]);
+    if (!textOverride) setInputValue("");
 
     setTimeout(() => {
       if (flowState === "awaiting_problem_company") {
@@ -55,7 +60,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: "Thanks. Now, please describe the exact issue or problem you are facing.",
-            sender: "bot",
+            sender: "bot" as const,
           },
         ]);
         return;
@@ -75,7 +80,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: "I've drafted your support ticket. Click the button below to send it directly to our technical team on WhatsApp so we can resolve this immediately.",
-            sender: "bot",
+            sender: "bot" as const,
             action: { label: "Send Ticket to Support", url: waLink },
           },
         ]);
@@ -91,7 +96,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: `Nice to meet you, ${text}! What is the name of your Company or Building?`,
-            sender: "bot",
+            sender: "bot" as const,
           },
         ]);
         return;
@@ -105,7 +110,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: "Got it. Where is your company located?",
-            sender: "bot",
+            sender: "bot" as const,
           },
         ]);
         return;
@@ -119,7 +124,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: "And finally, what does your company do? (e.g., Commercial Real Estate, Tech Hub, School)",
-            sender: "bot",
+            sender: "bot" as const,
           },
         ]);
         return;
@@ -139,7 +144,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: "Perfect! I have all your details. Click the button below to connect directly with our sales team on WhatsApp to finalize your registration.",
-            sender: "bot",
+            sender: "bot" as const,
             action: { label: "Chat with Sales", url: waLink },
           },
         ]);
@@ -155,7 +160,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: "Hello! 👋 How can I help you today? You can ask me about pricing, how the system works, or type 'register' to get started.",
-            sender: "bot",
+            sender: "bot" as const,
           },
         ]);
       } else if (
@@ -172,7 +177,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: "I'm sorry to hear you're experiencing an issue. Let's create a support ticket for you. First, what is your Company or Building Name?",
-            sender: "bot",
+            sender: "bot" as const,
           },
         ]);
       } else if (
@@ -187,7 +192,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: "Basic has KES 0 monthly base fee (0 included visitors) and costs KES 3 per visitor. Premium is KES 500/month with 1,000 included visitors and KES 3 per extra visitor, billed via M-Pesa.",
-            sender: "bot",
+            sender: "bot" as const,
           },
         ]);
       } else if (
@@ -202,7 +207,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: "matteh-vms can do it all! Visitors self-register via QR code, the system checks blacklists automatically, and guards use a live dashboard for instant approvals. Zero hardware required.",
-            sender: "bot",
+            sender: "bot" as const,
           },
         ]);
       } else if (
@@ -218,7 +223,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: "Let's get your building secured! To start the setup process, what is your Name?",
-            sender: "bot",
+            sender: "bot" as const,
           },
         ]);
       } else {
@@ -230,7 +235,7 @@ export default function SmartChatbot() {
           {
             id: Date.now(),
             text: "I'm just a simple bot and I'm not sure how to answer that! Please click the button below to ask our team directly on WhatsApp.",
-            sender: "bot",
+            sender: "bot" as const,
             action: { label: "Ask on WhatsApp", url: waLink },
           },
         ]);
@@ -275,7 +280,7 @@ export default function SmartChatbot() {
 
           {/* Chat Messages */}
           <div className="flex-1 space-y-3 overflow-y-auto bg-[#F5F7FA] p-4">
-            {messages.map((msg: any) => (
+            {messages.map((msg) => (
               <div
                 key={msg.id}
                 className={`flex ${msg.sender === "user" ? "justify-end" : "justify-start"}`}
@@ -320,7 +325,7 @@ export default function SmartChatbot() {
                     type="button"
                     onClick={() => {
                       setInputValue(action.text);
-                      handleSendMessage({ preventDefault: () => {} } as any);
+                      handleSendMessage(undefined, action.text);
                     }}
                     className="whitespace-nowrap rounded-lg border border-[#DCE2EA] bg-[#F8FAFC] px-2.5 py-1 text-xs font-medium text-[#0D2842] transition-colors hover:bg-[#E8EEF4] cursor-pointer"
                   >

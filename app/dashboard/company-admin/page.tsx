@@ -1,36 +1,14 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useRef, useEffect } from "react";
 import Link from "next/link";
 import { Users, UserCheck, Clock, QrCode, RefreshCw } from "lucide-react";
-import { supabase } from "@/lib/supabase";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
-import { DashboardShell } from "@/components/DashboardShell";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
-import { useToast } from "@/components/ui/toast";
-
-interface VisitorRow {
-  id: string;
-  company_id: string;
-  full_name?: string | null;
-  name?: string | null;
-  purpose?: string | null;
-  status?: string | null;
-  checked_in_at?: string | null;
-  checked_out_at?: string | null;
-  custom_fields?: Record<string, unknown> | null;
-}
-
-function hasNonEmptyCustomField(customFields: Record<string, unknown> | null | undefined): boolean {
-  if (!customFields || typeof customFields !== "object") return false;
-  return Object.values(customFields).some((value) =>
-    typeof value === "string" ? value.trim() !== "" : value != null && String(value).trim() !== ""
-  );
-}
+import { useVisitorMetrics } from "@/hooks/useVisitorMetrics";
 
 export default function AdminDashboard() {
-  const { toast } = useToast();
   const { company, companyId, isLocked, loading: profileLoading } = useCompanyProfile();
 
   const isLockedRef = useRef(isLocked);
@@ -38,79 +16,16 @@ export default function AdminDashboard() {
     isLockedRef.current = isLocked;
   }, [isLocked]);
 
-  const [visitors, setVisitors] = useState<VisitorRow[]>([]);
-  const [lifetimeCount, setLifetimeCount] = useState<number>(0);
-  const [loadingMetrics, setLoadingMetrics] = useState<boolean>(false);
-
-  const loadVisitorMetrics = useCallback(async (targetCompanyId: string) => {
-    setLoadingMetrics(true);
-    try {
-      const [visitorRes, lifetimeRes] = await Promise.all([
-        supabase
-          .from("visitors")
-          .select("*")
-          .eq("company_id", targetCompanyId)
-          .order("checked_in_at", { ascending: false })
-          .limit(25),
-        supabase
-          .from("visitors")
-          .select("id", { count: "exact", head: true })
-          .eq("company_id", targetCompanyId),
-      ]);
-
-      if (visitorRes.error) throw visitorRes.error;
-      if (lifetimeRes.error) throw lifetimeRes.error;
-
-      setVisitors((visitorRes.data as VisitorRow[] | null) ?? []);
-      setLifetimeCount(lifetimeRes.count ?? 0);
-    } catch (err: unknown) {
-      toast({
-        type: "error",
-        title: "Failed to load visitor logs",
-        description: err instanceof Error ? err.message : "Could not fetch visitor records.",
-      });
-    } finally {
-      setLoadingMetrics(false);
-    }
-  }, [toast]);
-
-  useEffect(() => {
-    if (!companyId) {
-      setVisitors([]);
-      setLifetimeCount(0);
-      return;
-    }
-
-    void loadVisitorMetrics(companyId);
-
-    const channel = supabase
-      .channel(`company-visitors-${companyId}`)
-      .on(
-        "postgres_changes",
-        {
-          event: "*",
-          schema: "public",
-          table: "visitors",
-          filter: `company_id=eq.${companyId}`,
-        },
-        () => {
-          if (isLockedRef.current) return;
-          void loadVisitorMetrics(companyId);
-        }
-      )
-      .subscribe();
-
-    return () => {
-      void supabase.removeChannel(channel);
-    };
-  }, [companyId, loadVisitorMetrics]);
-
-  const activeInsideCount = visitors.filter(
-    (v) => (v.status || "").toLowerCase() === "checked_in" || (!v.checked_out_at && v.checked_in_at)
-  ).length;
+  const { visitors, activeInsideCount, lifetimeCount, loading, reload } =
+    useVisitorMetrics(companyId);
 
   const customFieldLogsCount = visitors.filter((v) =>
-    hasNonEmptyCustomField(v.custom_fields)
+    Object.values(v.custom_fields || {}).some(
+      (value) =>
+        typeof value === "string"
+          ? value.trim() !== ""
+          : value != null && String(value).trim() !== ""
+    )
   ).length;
 
   return (
@@ -124,11 +39,11 @@ export default function AdminDashboard() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => companyId && void loadVisitorMetrics(companyId)}
-              disabled={!companyId || loadingMetrics}
+              onClick={() => { if (companyId) void reload(companyId); }}
+              disabled={!companyId || loading}
               className="h-10 px-4 rounded-lg border-white/25 bg-white/10 text-white hover:bg-white/15 hover:text-white cursor-pointer"
             >
-              <RefreshCw className={`w-4 h-4 mr-2 text-[#F68220] ${loadingMetrics ? "animate-spin" : ""}`} />
+              <RefreshCw className={`w-4 h-4 mr-2 text-[#F68220] ${loading ? "animate-spin" : ""}`} />
               Refresh
             </Button>
             <Button
@@ -200,7 +115,7 @@ export default function AdminDashboard() {
           </Link>
         </div>
 
-        {loadingMetrics && visitors.length === 0 ? (
+        {loading && visitors.length === 0 ? (
           <p className="m-0 text-sm text-[#4A5B70]">Loading visitor logs...</p>
         ) : visitors.length === 0 ? (
           <p className="m-0 text-sm text-[#4A5B70]">

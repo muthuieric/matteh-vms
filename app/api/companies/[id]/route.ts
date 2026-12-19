@@ -1,32 +1,21 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { getAuthContextFromToken, getBearerToken } from "@/lib/api-auth";
+import {
+  requireRequestAuth,
+  apiErrorResponse,
+} from "@/lib/api-auth";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
 export async function DELETE(
   request: Request,
   { params }: { params: Promise<{ id: string }> }
 ) {
   try {
+    // Only a superadmin may delete a company.
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["super_admin"],
+    });
+
     const { id } = await params;
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
-
-    const token = getBearerToken(request);
-    if (!token) {
-      return NextResponse.json({ error: "Missing Authorization header" }, { status: 401 });
-    }
-
-    const profile = await getAuthContextFromToken(supabaseAdmin, token);
-    if (!profile) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    if (profile.role !== "super_admin" && profile.role !== "superadmin") {
-      return NextResponse.json({ error: "Forbidden: super admin required" }, { status: 403 });
-    }
-
     const companyId = id;
 
     // Verify company exists
@@ -40,7 +29,6 @@ export async function DELETE(
       return NextResponse.json({ error: "Company not found" }, { status: 404 });
     }
 
-    // Delete the company (cascades to visitors, transactions, etc. via ON DELETE CASCADE)
     const { error: deleteError } = await supabaseAdmin
       .from("companies")
       .delete()
@@ -48,10 +36,22 @@ export async function DELETE(
 
     if (deleteError) throw deleteError;
 
-    return NextResponse.json({ success: true, message: `Company "${company.name}" deleted` });
+    await supabaseAdmin
+      .from("audit_logs")
+      .insert({
+        company_id: companyId,
+        actor_id: ctx.userId,
+        actor_role: ctx.role,
+        action: "COMPANY_DELETED",
+        resource_type: "company",
+        resource_id: companyId,
+      });
 
-  } catch (error: any) {
-    console.error("Delete company error:", error);
-    return NextResponse.json({ error: error.message || "Failed to delete company" }, { status: 500 });
+    return NextResponse.json({
+      success: true,
+      message: `Company "${company.name}" deleted`,
+    });
+  } catch (error) {
+    return apiErrorResponse(error, "Failed to delete company");
   }
 }

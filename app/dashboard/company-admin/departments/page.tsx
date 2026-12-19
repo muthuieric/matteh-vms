@@ -2,6 +2,7 @@
 
 import { useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/client-api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -95,13 +96,13 @@ export default function DepartmentsPage() {
 
   const loadDepartmentsAndHosts = async (compId: string) => {
     try {
-      const deptsRes = await fetch(`/api/departments?company_id=${compId}`);
+      const deptsRes = await authedFetch(`/api/departments?company_id=${compId}`);
       if (deptsRes.ok) {
         const deptsJson = await deptsRes.json();
         if (deptsJson.data) setDepartments(deptsJson.data);
       }
 
-      const hostsRes = await fetch(`/api/hosts?company_id=${compId}`);
+      const hostsRes = await authedFetch(`/api/hosts?company_id=${compId}`);
       if (hostsRes.ok) {
         const hostsJson = await hostsRes.json();
         if (hostsJson.data) setHosts(hostsJson.data);
@@ -117,7 +118,7 @@ export default function DepartmentsPage() {
     if (!companyId || !newDeptName.trim()) return;
 
     try {
-      const response = await fetch("/api/departments", {
+      const response = await authedFetch("/api/departments", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ company_id: companyId, name: newDeptName }),
@@ -141,7 +142,7 @@ export default function DepartmentsPage() {
 
     setIsUpdatingDept(true);
     try {
-      const response = await fetch("/api/departments", {
+      const response = await authedFetch("/api/departments", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id: editingDeptId, name: editingDeptName }),
@@ -173,7 +174,7 @@ export default function DepartmentsPage() {
       return;
 
     try {
-      const response = await fetch(`/api/departments?id=${id}`, { method: "DELETE" });
+      const response = await authedFetch(`/api/departments?id=${id}`, { method: "DELETE" });
       const result = await response.json();
 
       if (!response.ok) return alert(`Failed to delete: ${result.error}`);
@@ -191,7 +192,7 @@ export default function DepartmentsPage() {
     if (!companyId || !selectedDeptId || !newHost.name) return;
 
     try {
-      const response = await fetch("/api/hosts", {
+      const response = await authedFetch("/api/hosts", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -221,7 +222,7 @@ export default function DepartmentsPage() {
 
     setIsUpdatingHost(true);
     try {
-      const response = await fetch("/api/hosts", {
+      const response = await authedFetch("/api/hosts", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -251,7 +252,7 @@ export default function DepartmentsPage() {
     if (!window.confirm(`Are you sure you want to delete the host "${name}"?`)) return;
 
     try {
-      const response = await fetch(`/api/hosts?id=${id}`, { method: "DELETE" });
+      const response = await authedFetch(`/api/hosts?id=${id}`, { method: "DELETE" });
       const result = await response.json();
 
       if (!response.ok) return alert(`Failed to delete: ${result.error}`);

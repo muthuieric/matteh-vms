@@ -1,7 +1,8 @@
 import { NextResponse } from "next/server";
 import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
-import { createClient } from "@supabase/supabase-js";
-import { getAuthContextFromToken, getBearerToken } from "@/lib/api-auth";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
+import { isUuid } from "@/lib/validation";
 
 // Initialize Cloudflare R2
 const s3Client = new S3Client({
@@ -13,57 +14,62 @@ const s3Client = new S3Client({
   },
 });
 
-// SECURITY: Define exact allowed types and a strict size limit (e.g., 5MB)
+// SECURITY: Define exact allowed types and a strict size limit (5MB)
 const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
-const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5 Megabytes
+const MAX_FILE_SIZE = 5 * 1024 * 1024;
 
-async function authedSupabase(request: Request): Promise<{ supabase: any; companyId: string } | { error: string; status: number }> {
-  const token = getBearerToken(request);
-  if (!token) {
-    return { error: "Missing Authorization header", status: 401 };
-  }
-  const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-  const ctx = await getAuthContextFromToken(supabaseAdmin, token);
-  if (!ctx) {
-    return { error: "Unauthorized", status: 401 };
-  }
-  return { supabase: supabaseAdmin, companyId: ctx.companyId || "" };
+function safeExtension(mime: string): string {
+  const map: Record<string, string> = {
+    "image/jpeg": "jpg",
+    "image/png": "png",
+    "image/webp": "webp",
+  };
+  return map[mime] || "bin";
 }
 
 export async function POST(request: Request) {
   try {
+    // Require authenticated staff; company ownership verified below.
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["guard", "company_admin", "super_admin", "host"],
+      requireCompany: true,
+    });
+
     const formData = await request.formData();
     const file = formData.get("file") as File;
-    const companyId = formData.get("companyId") as string;
+    const bodyCompanyId = formData.get("companyId") as string;
 
     if (!file) {
       return NextResponse.json({ error: "Missing file" }, { status: 400 });
     }
 
-    // --- SECURITY CHECK 1: File Size ---
     if (file.size > MAX_FILE_SIZE) {
       return NextResponse.json({ error: "File too large. Maximum size is 5MB." }, { status: 413 });
     }
 
-    // --- SECURITY CHECK 2: File Type ---
     if (!ALLOWED_MIME_TYPES.includes(file.type)) {
       return NextResponse.json({ error: "Invalid file type. Only JPG, PNG, and WebP are allowed." }, { status: 415 });
     }
 
-    // Convert to buffer
+    // Never trust client-supplied companyId; use the caller's own company.
+    const companyId = ctx.companyId;
+    if (!companyId || !isUuid(companyId)) {
+      return NextResponse.json({ error: "Company context required" }, { status: 403 });
+    }
+    if (bodyCompanyId && bodyCompanyId !== companyId) {
+      return NextResponse.json({ error: "companyId does not match your company" }, { status: 403 });
+    }
+
+    // Assert the caller's company (defense in depth).
+    assertCompanyAccess(ctx, companyId);
+
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
-    // --- SECURITY CHECK 3: Sanitize Filenames ---
-    const fileExtension = file.type.split('/')[1] || 'jpg';
-    // Use companyId if provided, otherwise "temp" for registration uploads
-    const safePrefix = companyId || "temp";
-    const safeFileName = `${safePrefix}/${Date.now()}-${Math.random().toString(36).substring(2, 15)}.${fileExtension}`;
+    // Sanitize filename: no user-controlled path segments.
+    const fileExtension = safeExtension(file.type);
+    const safeFileName = `visitor-photos/${companyId}/${Date.now()}-${crypto.randomUUID()}.${fileExtension}`;
 
-    // Upload to Cloudflare R2
     await s3Client.send(
       new PutObjectCommand({
         Bucket: process.env.R2_BUCKET_NAME,
@@ -75,10 +81,19 @@ export async function POST(request: Request) {
 
     const publicUrl = `${process.env.R2_PUBLIC_URL}/${safeFileName}`;
 
-    return NextResponse.json({ success: true, url: publicUrl });
+    await supabaseAdmin
+      .from("audit_logs")
+      .insert({
+        company_id: companyId,
+        actor_id: ctx.userId,
+        actor_role: ctx.role,
+        action: "VISITOR_PHOTO_UPLOADED",
+        resource_type: "upload",
+        metadata: { content_type: file.type, size: file.size },
+      });
 
-  } catch (error: any) {
-    console.error("Cloudflare Upload Error:", error);
-    return NextResponse.json({ success: false, error: "Failed to process upload" }, { status: 500 });
+    return NextResponse.json({ success: true, url: publicUrl });
+  } catch (error) {
+    return apiErrorResponse(error, "Failed to process upload");
   }
 }

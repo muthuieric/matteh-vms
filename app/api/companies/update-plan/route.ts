@@ -1,15 +1,8 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { getAuthContextFromToken, getBearerToken, assertCompanyAccess } from "@/lib/api-auth";
+import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { isUuid } from "@/lib/validation";
 import { addOneMonth, calculateMonthlyCharge, isTrialPlan, normalizePlan, canChooseVerificationMethod } from "@/lib/billing/pricing";
-
-function getSupabaseAdmin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-}
 
 function isMissingColumnError(error: unknown): boolean {
   if (!error || typeof error !== "object") return false;
@@ -17,38 +10,23 @@ function isMissingColumnError(error: unknown): boolean {
   return candidate.code === "42703" || candidate.code === "PGRST204" || /column .* does not exist|Could not find .* column/i.test(candidate.message || "");
 }
 
-async function getAuth(request: Request): Promise<{ profile: any; supabaseAdmin: any } | { error: string; status: number }> {
-  const supabaseAdmin = getSupabaseAdmin();
-  const token = getBearerToken(request);
-  if (!token) {
-    return { error: "Missing Authorization header", status: 401 };
-  }
-  const profile = await getAuthContextFromToken(supabaseAdmin, token);
-  if (!profile) {
-    return { error: "Unauthorized", status: 401 };
-  }
-  return { profile, supabaseAdmin };
-}
-
 export async function POST(request: Request) {
   try {
-    const authResult = await getAuth(request);
-    if ("error" in authResult) {
-      return NextResponse.json({ error: authResult.error }, { status: authResult.status });
-    }
-    const { profile, supabaseAdmin } = authResult;
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["company_admin", "super_admin"],
+    });
 
     const { companyId, planTier } = await request.json();
     if (!isUuid(companyId)) return NextResponse.json({ error: "Invalid company ID" }, { status: 400 });
     const newPlan = normalizePlan(planTier);
 
     const allowedRoles = ["company_admin", "super_admin"];
-    if (!allowedRoles.includes(profile.role)) {
+    if (!allowedRoles.includes(ctx.role)) {
       return NextResponse.json({ error: "Forbidden: insufficient role" }, { status: 403 });
     }
-    assertCompanyAccess(profile, companyId);
+    assertCompanyAccess(ctx, companyId);
 
-    if ((isTrialPlan(newPlan) || newPlan === "custom") && profile.role !== "super_admin") {
+    if ((isTrialPlan(newPlan) || newPlan === "custom") && ctx.role !== "super_admin") {
       return NextResponse.json({ error: "Unauthorized request." }, { status: 403 });
     }
 
@@ -155,8 +133,7 @@ export async function POST(request: Request) {
       isLocked,
       hardLocked,
     });
-  } catch (error: unknown) {
-    console.error("Update Plan Error:", error);
-    return NextResponse.json({ error: "Plan could not be updated." }, { status: 500 });
+  } catch (error) {
+    return apiErrorResponse(error, "Plan could not be updated.");
   }
 }

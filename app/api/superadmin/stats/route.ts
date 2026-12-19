@@ -1,27 +1,15 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { getAuthContextFromToken, getBearerToken } from "@/lib/api-auth";
-
-function getSupabaseAdmin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-}
+import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const supabaseAdmin = getSupabaseAdmin();
-    const token = getBearerToken(request);
-    if (!token) {
-      return NextResponse.json({ error: "Missing Authorization header" }, { status: 401 });
-    }
-    const auth = await getAuthContextFromToken(supabaseAdmin, token);
-    if (!auth || auth.role !== "super_admin") {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["super_admin"],
+    });
+
     const startOfToday = new Date();
     startOfToday.setHours(0, 0, 0, 0);
 
@@ -102,7 +90,6 @@ export async function GET(request: Request) {
       topCompanies,
     });
   } catch (error) {
-    console.error("Superadmin stats error:", error);
     return NextResponse.json({ error: "Superadmin stats could not be loaded." }, { status: 500 });
   }
 }

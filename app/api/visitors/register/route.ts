@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { getAuthContextFromToken, getBearerToken, assertCompanyAccess } from "@/lib/api-auth";
+import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { normalizeKenyanPhone, isValidKenyanPhone } from "@/lib/validation";
 import { encryptField, hashField, last4 } from "@/lib/crypto-fields";
 import { computeRetentionDate } from "@/lib/retention-cleanup";
@@ -8,32 +8,16 @@ import { incrementUsage } from "@/lib/billing/usage";
 import { createPass } from "@/lib/visitor-pass";
 import { resolveVerificationMethod, sendOtp } from "@/lib/visitor-verification";
 
-async function authedCompany(request: Request): Promise<{ supabase: any; companyId: string } | { error: string; status: number }> {
-  const token = getBearerToken(request);
-  if (!token) {
-    return { error: "Missing Authorization header", status: 401 };
-  }
-  const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-  const ctx = await getAuthContextFromToken(supabaseAdmin, token);
-  if (!ctx) {
-    return { error: "Unauthorized", status: 401 };
-  }
-  if (!ctx.companyId) {
-    return { error: "Company context required", status: 403 };
-  }
-  return { supabase: supabaseAdmin, companyId: ctx.companyId };
-}
-
 export async function POST(request: Request) {
   try {
-    const auth = await authedCompany(request);
-    if ("error" in auth) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      requireCompany: true,
+    });
+
+    const companyId = ctx.companyId;
+    if (!companyId) {
+      return NextResponse.json({ error: "Company context required" }, { status: 403 });
     }
-    const { supabase: supabaseAdmin, companyId } = auth;
 
     const body = await request.json();
     const {
@@ -50,13 +34,9 @@ export async function POST(request: Request) {
     } = body;
 
     if (!name) {
-      return NextResponse.json(
-        { error: "name is required" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "name is required" }, { status: 400 });
     }
 
-    // Load company settings
     const { data: company } = await supabaseAdmin
       .from("companies")
       .select(
@@ -69,33 +49,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Company not found" }, { status: 404 });
     }
 
-    const method = resolveVerificationMethod(
-      company.visitor_verification_method
-    );
+    const method = resolveVerificationMethod(company.visitor_verification_method);
 
-    // Validate required fields per company config
     if (company.ask_phone && !phone) {
-      return NextResponse.json(
-        { error: "Phone number is required" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Phone number is required" }, { status: 400 });
     }
     if (company.ask_id && !idNumber) {
-      return NextResponse.json(
-        { error: "ID number is required" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "ID number is required" }, { status: 400 });
     }
 
-    let normalizedPhone = phone ? normalizeKenyanPhone(phone) : null;
+    const normalizedPhone = phone ? normalizeKenyanPhone(phone) : null;
     if (normalizedPhone && !isValidKenyanPhone(normalizedPhone)) {
-      return NextResponse.json(
-        { error: "Invalid Kenyan phone number" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Invalid Kenyan phone number" }, { status: 400 });
     }
 
-    // Encrypt PII
     const phoneEnc = normalizedPhone ? encryptField(normalizedPhone) : null;
     const idEnc = idNumber ? encryptField(idNumber) : null;
     const vehEnc = vehicleReg ? encryptField(vehicleReg) : null;
@@ -135,15 +102,11 @@ export async function POST(request: Request) {
 
     if (error) throw error;
 
-    // Track billing usage
     await incrementUsage(supabaseAdmin, companyId).catch(() => {});
 
-    // Generate pass or send OTP based on method
     let pass: { token: string; code: string } | null = null;
     if (method === "qr_pass") {
-      pass = await createPass(supabaseAdmin, visitor.id, companyId).catch(
-        () => null
-      );
+      pass = await createPass(supabaseAdmin, visitor.id, companyId).catch(() => null);
       if (pass) {
         await supabaseAdmin
           .from("visitors")
@@ -155,15 +118,15 @@ export async function POST(request: Request) {
     }
 
     const {
-      phone_encrypted: _phone_encrypted,
-      id_number_encrypted: _id_number_encrypted,
-      vehicle_reg_encrypted: _vehicle_reg_encrypted,
-      phone_hash: _phone_hash,
-      id_number_hash: _id_number_hash,
-      vehicle_reg_hash: _vehicle_reg_hash,
-      phone_last4: _phone_last4,
-      id_number_last4: _id_number_last4,
-      vehicle_reg_last4: _vehicle_reg_last4,
+      phone_encrypted: _pe,
+      id_number_encrypted: _ie,
+      vehicle_reg_encrypted: _ve,
+      phone_hash: _ph,
+      id_number_hash: _ih,
+      vehicle_reg_hash: _vh,
+      phone_last4: _pl4,
+      id_number_last4: _il4,
+      vehicle_reg_last4: _vl4,
       ...sanitizedVisitor
     } = visitor;
 
@@ -173,11 +136,7 @@ export async function POST(request: Request) {
       pass,
       verificationMethod: method,
     });
-  } catch (error: any) {
-    console.error("Visitor register error:", error);
-    return NextResponse.json(
-      { error: "Registration failed" },
-      { status: 500 }
-    );
+  } catch (error) {
+    return apiErrorResponse(error, "Registration failed");
   }
 }

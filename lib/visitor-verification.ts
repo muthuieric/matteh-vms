@@ -1,5 +1,6 @@
 import crypto from "crypto";
 import { SupabaseClient } from "@supabase/supabase-js";
+import { sendSms } from "@/lib/sms";
 
 export type VerificationMethod = "qr_pass" | "sms_otp";
 
@@ -13,8 +14,6 @@ export function isPremiumVerification(method: VerificationMethod): boolean {
   return method === "sms_otp";
 }
 
-import { getAppUrl } from "@/lib/app-url";
-
 export async function sendOtp(
   supabase: SupabaseClient,
   companyId: string,
@@ -23,7 +22,7 @@ export async function sendOtp(
   const code = String(crypto.randomInt(100000, 1000000));
   const expiresAt = new Date(Date.now() + 5 * 60 * 1000).toISOString();
 
-  await supabase.from("otp_codes").insert({
+  const { error: insertError } = await supabase.from("otp_codes").insert({
     company_id: companyId,
     phone,
     code,
@@ -31,23 +30,14 @@ export async function sendOtp(
     expires_at: expiresAt,
   });
 
-  // Send via SMS gateway (Onfon / Africa's Talking)
-  const { data: { session } } = await supabase.auth.getSession();
-  const res = await fetch(`${getAppUrl()}/api/sms`, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-    },
-    body: JSON.stringify({
-      phone,
-      message: `Your matteh-vms verification code is ${code}. Valid for 5 minutes.`,
-    }),
-  });
-  if (!res.ok) {
-    const body = await res.text().catch(() => "");
-    throw new Error(`SMS gateway failed (${res.status}): ${body}`);
+  if (insertError) {
+    throw new Error(`Failed to store OTP: ${insertError.message}`);
   }
+
+  await sendSms(
+    phone,
+    `Your matteh-vms verification code is ${code}. Valid for 5 minutes.`
+  );
 
   return { code, expiresAt };
 }

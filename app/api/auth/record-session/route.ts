@@ -1,13 +1,7 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { detectImpossibleTravel, type SessionLocation } from "@/lib/security/geo-travel";
-
-function getSupabaseAdmin() {
-  return createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-}
 
 function parseGeoCoordinate(value: string | null): number | null {
   if (!value) return null;
@@ -44,13 +38,9 @@ export async function POST(request: Request) {
     if (authError || !authData?.user) {
       return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
     }
-    const authenticatedUserId = authData.user.id;
 
     // Only the authenticated user's own sessions may be recorded.
-    const targetUserId = authenticatedUserId;
-    if (!targetUserId) {
-      return NextResponse.json({ error: "Unauthorized session recording" }, { status: 401 });
-    }
+    const targetUserId = authData.user.id;
 
     const ipAddress = getClientIp(request.headers);
     const country = request.headers.get("x-vercel-ip-country") || request.headers.get("cf-ipcountry") || null;
@@ -116,11 +106,13 @@ export async function POST(request: Request) {
       try {
         await supabaseAdmin.from("audit_logs").insert([
           {
-            user_id: targetUserId,
+            company_id: null,
+            actor_id: targetUserId,
+            actor_role: null,
             action: "IMPOSSIBLE_TRAVEL_DETECTED",
-            details: checkResult.reasons.join("; "),
-            ip_address: ipAddress,
-            created_at: new Date().toISOString(),
+            resource_type: "security",
+            resource_id: targetUserId,
+            metadata: { reasons: checkResult.reasons, ip_address: ipAddress },
           },
         ]);
       } catch {
@@ -139,7 +131,6 @@ export async function POST(request: Request) {
       compromised: false,
     });
   } catch (error) {
-    console.error("Error in record-session API:", error);
-    return NextResponse.json({ error: "Session recording failed" }, { status: 500 });
+    return apiErrorResponse(error, "Session recording failed");
   }
 }

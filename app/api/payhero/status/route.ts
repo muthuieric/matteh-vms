@@ -3,7 +3,7 @@
 import { NextResponse } from "next/server";
 import { createSupabaseAdmin, markCompanyPaymentSuccessful, reconcileCompanyBilling } from "@/lib/billing/server";
 import { getPayHeroTransactionStatus, normalizePayHeroProviderStatus } from "@/lib/payhero";
-import { requireRole, assertCompanyAccess } from "@/lib/api-auth";
+import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
 
 export async function GET(req: Request) {
   try {
@@ -13,6 +13,11 @@ export async function GET(req: Request) {
     if (!reference) {
       return NextResponse.json({ error: "Missing transaction reference." }, { status: 400 });
     }
+
+    // Authenticate from the Bearer token. (The previous requireRole(adminClient)
+    // checked a session on the service-role client, which never has one,
+    // so this endpoint always failed.)
+    const { ctx } = await requireRequestAuth(req, { roles: ["company_admin", "super_admin"] });
 
     const supabaseAdmin = createSupabaseAdmin();
     const { data: existingRows } = await supabaseAdmin
@@ -27,8 +32,8 @@ export async function GET(req: Request) {
       return NextResponse.json({ error: "Transaction not found." }, { status: 404 });
     }
 
-    const { userId, role, companyId: userCompanyId } = await requireRole(supabaseAdmin, ["company_admin", "superadmin"]);
-    assertCompanyAccess({ userId, role, companyId: userCompanyId, gateId: null }, existing.company_id);
+    // The token's company must own this transaction.
+    assertCompanyAccess(ctx, existing.company_id);
 
     const statusData = await getPayHeroTransactionStatus(reference);
     const normalizedStatus = normalizePayHeroProviderStatus(statusData);
@@ -65,6 +70,9 @@ export async function GET(req: Request) {
 
     return NextResponse.json({ success: true, status: normalizedStatus });
   } catch (error) {
+    if (error instanceof Error && error.name === "ApiAuthError") {
+      return apiErrorResponse(error);
+    }
     console.error("PayHero status error:", error);
     const message = error instanceof Error ? error.message : "Payment status could not be checked.";
     return NextResponse.json({ error: message }, { status: 500 });

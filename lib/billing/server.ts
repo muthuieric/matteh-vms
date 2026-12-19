@@ -1,5 +1,8 @@
-import { SupabaseClient, createClient } from "@supabase/supabase-js";
+import { SupabaseClient } from "@supabase/supabase-js";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { getPlan, calculateOverage, isTrialPlan, calculateMonthlyCharge, normalizePlan, addOneMonth } from "@/lib/billing/pricing";
+
+export { getSupabaseAdmin as createSupabaseAdmin };
 
 export type BillingStatus =
   | "active"
@@ -160,12 +163,6 @@ export async function getCurrentBillingSummary(
   };
 }
 
-export function createSupabaseAdmin(): SupabaseClient {
-  const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL!;
-  const supabaseServiceKey = process.env.SUPABASE_SERVICE_ROLE_KEY!;
-  return createClient(supabaseUrl, supabaseServiceKey);
-}
-
 export async function markCompanyPaymentSuccessful(
   companyId: string,
   paidAt: string,
@@ -175,7 +172,7 @@ export async function markCompanyPaymentSuccessful(
   periodStart: string;
   periodEnd: string;
 } | null> {
-  const supabase = createSupabaseAdmin();
+  const supabase = getSupabaseAdmin();
   const { start, end } = periodBounds(new Date(paidAt));
   const periodKey = currentPeriodKey(new Date(paidAt));
 
@@ -208,7 +205,7 @@ export async function markCompanyPaymentSuccessful(
 }
 
 export async function reconcileCompanyBilling(companyId: string): Promise<void> {
-  const supabase = createSupabaseAdmin();
+  const supabase = getSupabaseAdmin();
   const { data: company } = await supabase
     .from("companies")
     .select("plan_tier, is_locked, hard_locked, subscription_ends_at")

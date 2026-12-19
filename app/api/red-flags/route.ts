@@ -1,144 +1,198 @@
-import { NextResponse } from 'next/server';
-import { createClient } from '@supabase/supabase-js';
-import { getAuthContextFromToken, getBearerToken, assertCompanyAccess } from '@/lib/api-auth';
-import { encryptField, hashField } from '@/lib/crypto-fields';
-import { isUuid } from '@/lib/validation';
+import { NextResponse } from "next/server";
+import {
+  apiErrorResponse,
+  assertCompanyAccess,
+  isSuperAdmin,
+  requireRequestAuth,
+} from "@/lib/api-auth";
+import { assertResourceCompanyAccess } from "@/lib/api-resources";
+import { logAudit } from "@/lib/audit-log";
+import { decryptOrLegacy, encryptField, hashField } from "@/lib/crypto-fields";
+import { isUuid, normalizeKenyanPhone, clampText } from "@/lib/validation";
 
-async function authedCompany(request: Request): Promise<{ supabase: any; companyId: string } | { error: string; status: number }> {
-  const token = getBearerToken(request);
-  if (!token) {
-    return { error: "Missing Authorization header", status: 401 };
-  }
-  const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-  const ctx = await getAuthContextFromToken(supabaseAdmin, token);
-  if (!ctx) {
-    return { error: "Unauthorized", status: 401 };
-  }
-  if (!ctx.companyId) {
-    return { error: "Company context required", status: 403 };
-  }
-  return { supabase: supabaseAdmin, companyId: ctx.companyId };
+const LIST_COLUMNS =
+  "id, company_id, name, reason, action, is_active, review_at, expires_at, created_at, id_number, phone, vehicle_reg, id_number_encrypted, phone_encrypted, vehicle_reg_encrypted";
+
+type RedFlagRow = {
+  id: string;
+  company_id: string;
+  name: string;
+  reason: string | null;
+  action: string | null;
+  is_active: boolean | null;
+  review_at: string | null;
+  expires_at: string | null;
+  created_at: string | null;
+  id_number: string | null;
+  phone: string | null;
+  vehicle_reg: string | null;
+  id_number_encrypted: string | null;
+  phone_encrypted: string | null;
+  vehicle_reg_encrypted: string | null;
+};
+
+function toApiFlag(row: RedFlagRow) {
+  return {
+    id: row.id,
+    company_id: row.company_id,
+    name: row.name,
+    reason: row.reason,
+    action: row.action,
+    is_active: row.is_active,
+    review_at: row.review_at,
+    expires_at: row.expires_at,
+    created_at: row.created_at,
+    id_number: decryptOrLegacy(row.id_number_encrypted, row.id_number),
+    phone: decryptOrLegacy(row.phone_encrypted, row.phone),
+    vehicle_reg: decryptOrLegacy(row.vehicle_reg_encrypted, row.vehicle_reg),
+  };
+}
+
+function normalizedPhoneForHash(phone: string): string {
+  const trimmed = phone.trim();
+  return trimmed ? normalizeKenyanPhone(trimmed) : trimmed;
 }
 
 export async function POST(request: Request) {
   try {
-    const auth = await authedCompany(request);
-    if ("error" in auth) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
-    }
-    const { supabase: supabaseAdmin, companyId } = auth;
-
-    const body = await request.json();
-    const { name, id_number, phone, vehicle_reg, reason, action, review_at, expires_at } = body;
+    const body = await request.json().catch(() => null);
+    const name = typeof body?.name === "string" ? clampText(body.name.trim(), 160) : "";
+    const idNumber = typeof body?.id_number === "string" ? body.id_number.trim() : "";
+    const phoneRaw = typeof body?.phone === "string" ? body.phone.trim() : "";
+    const phone = phoneRaw ? normalizedPhoneForHash(phoneRaw) : "";
+    const vehicleReg = typeof body?.vehicle_reg === "string" ? body.vehicle_reg.trim() : "";
+    const reason = typeof body?.reason === "string" ? clampText(body.reason.trim(), 500) : "";
+    const requestedCompanyId =
+      typeof body?.company_id === "string" ? body.company_id : "";
 
     if (!name) {
-      return NextResponse.json({ error: 'Missing required fields' }, { status: 400 });
+      return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    }
+    if (requestedCompanyId && !isUuid(requestedCompanyId)) {
+      return NextResponse.json({ error: "Invalid company_id" }, { status: 400 });
+    }
+
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      requireCompany: true,
+    });
+    if (requestedCompanyId) assertCompanyAccess(ctx, requestedCompanyId);
+    const companyId = isSuperAdmin(ctx) ? requestedCompanyId : ctx.companyId;
+    if (!companyId) {
+      return NextResponse.json({ error: "Company context required" }, { status: 403 });
     }
 
     const { data, error } = await supabaseAdmin
-      .from('red_flags')
-      .insert([{
-        company_id: companyId,
-        name,
-        id_number,
-        phone,
-        vehicle_reg,
-        reason,
-        action: action || 'deny_entry',
-        review_at: review_at || null,
-        expires_at: expires_at || null,
-        is_active: true,
-        id_number_encrypted: id_number ? encryptField(id_number) : null,
-        phone_encrypted: phone ? encryptField(phone) : null,
-        vehicle_reg_encrypted: vehicle_reg ? encryptField(vehicle_reg) : null,
-        id_number_hash: id_number ? hashField(id_number) : null,
-        phone_hash: phone ? hashField(phone) : null,
-        vehicle_reg_hash: vehicle_reg ? hashField(vehicle_reg) : null,
-      }])
-      .select()
+      .from("red_flags")
+      .insert([
+        {
+          company_id: companyId,
+          name,
+          // Plaintext columns are kept only for backward compatibility with
+          // rows created before field encryption; encrypted + hashed copies
+          // below are the canonical values used by checks and reads.
+          id_number: idNumber || null,
+          phone: phone || null,
+          vehicle_reg: vehicleReg || null,
+          reason: reason || null,
+          action: typeof body?.action === "string" ? body.action : "deny_entry",
+          review_at: typeof body?.review_at === "string" ? body.review_at : null,
+          expires_at: typeof body?.expires_at === "string" ? body.expires_at : null,
+          is_active: true,
+          id_number_encrypted: idNumber ? encryptField(idNumber) : null,
+          phone_encrypted: phone ? encryptField(phone) : null,
+          vehicle_reg_encrypted: vehicleReg ? encryptField(vehicleReg) : null,
+          id_number_hash: idNumber ? hashField(idNumber) : null,
+          phone_hash: phone ? hashField(phone) : null,
+          vehicle_reg_hash: vehicleReg ? hashField(vehicleReg) : null,
+        },
+      ])
+      .select(LIST_COLUMNS)
       .single();
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
-    }
+    if (error) throw error;
 
-    return NextResponse.json({ data });
-  } catch (error: any) {
-    console.error("API Route Error:", error);
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    await logAudit(supabaseAdmin, {
+      company_id: companyId,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "RED_FLAG_CREATED",
+      resource_type: "red_flag",
+      resource_id: data.id,
+    });
+
+    return NextResponse.json({ data: toApiFlag(data as RedFlagRow) });
+  } catch (error) {
+    return apiErrorResponse(error, "Failed to create red flag");
   }
 }
 
 export async function GET(request: Request) {
   try {
-    const auth = await authedCompany(request);
-    if ("error" in auth) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
-    }
-    const { supabase: supabaseAdmin, companyId } = auth;
-
     const { searchParams } = new URL(request.url);
-    const activeOnly = searchParams.get('active') === 'true';
+    const requestedCompanyId = searchParams.get("company_id") || "";
+
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      requireCompany: true,
+    });
+    if (requestedCompanyId) {
+      if (!isUuid(requestedCompanyId)) {
+        return NextResponse.json({ error: "Invalid company_id" }, { status: 400 });
+      }
+      assertCompanyAccess(ctx, requestedCompanyId);
+    }
+    const companyId = isSuperAdmin(ctx) ? requestedCompanyId || ctx.companyId : ctx.companyId;
+    if (!companyId) {
+      return NextResponse.json({ error: "Company context required" }, { status: 403 });
+    }
+
+    const activeOnly = searchParams.get("active") === "true";
 
     let query = supabaseAdmin
-      .from('red_flags')
-      .select('*')
-      .eq('company_id', companyId)
-      .order('created_at', { ascending: false });
+      .from("red_flags")
+      .select(LIST_COLUMNS)
+      .eq("company_id", companyId)
+      .order("created_at", { ascending: false })
+      .limit(1000);
 
     if (activeOnly) {
-      query = query.eq('is_active', true);
+      query = query.eq("is_active", true);
     }
 
     const { data, error } = await query;
+    if (error) throw error;
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
-
-    return NextResponse.json({ data });
-  } catch (error: any) {
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+    return NextResponse.json({ data: (data ?? []).map((row) => toApiFlag(row as RedFlagRow)) });
+  } catch (error) {
+    return apiErrorResponse(error, "Failed to load red flags");
   }
 }
 
 export async function DELETE(request: Request) {
   try {
-    const auth = await authedCompany(request);
-    if ("error" in auth) {
-      return NextResponse.json({ error: auth.error }, { status: auth.status });
-    }
-    const { supabase: supabaseAdmin, companyId } = auth;
-
-    const { searchParams } = new URL(request.url);
-    const id = searchParams.get('id');
-
-    if (!id) {
-      return NextResponse.json({ error: 'Missing red flag id' }, { status: 400 });
+    const id = new URL(request.url).searchParams.get("id");
+    if (!id || !isUuid(id)) {
+      return NextResponse.json({ error: "Missing or invalid red flag id" }, { status: 400 });
     }
 
-    if (!isUuid(id)) {
-      return NextResponse.json({ error: 'Invalid red flag id' }, { status: 400 });
-    }
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      requireCompany: true,
+    });
+    const companyId = await assertResourceCompanyAccess(supabaseAdmin, ctx, "red_flags", id);
 
-    // Verify ownership before delete
-    const { data: existing } = await supabaseAdmin
-      .from('red_flags')
-      .select('id, company_id')
-      .eq('id', id)
-      .single();
+    const { error } = await supabaseAdmin.from("red_flags").delete().eq("id", id);
+    if (error) throw error;
 
-    if (!existing || existing.company_id !== companyId) {
-      return NextResponse.json({ error: 'Not found' }, { status: 404 });
-    }
-
-    const { error } = await supabaseAdmin.from('red_flags').delete().eq('id', id);
-
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    await logAudit(supabaseAdmin, {
+      company_id: companyId,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "RED_FLAG_DELETED",
+      resource_type: "red_flag",
+      resource_id: id,
+    });
 
     return NextResponse.json({ success: true });
-  } catch (error: any) {
-    return NextResponse.json({ error: 'Internal Server Error' }, { status: 500 });
+  } catch (error) {
+    return apiErrorResponse(error, "Failed to delete red flag");
   }
 }

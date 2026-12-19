@@ -3,9 +3,9 @@ import type { NextConfig } from "next";
 const cspDirectives = [
   "default-src 'self'",
   "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com",
-  "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+  "style-src 'self' 'unsafe-inline'",
   "img-src 'self' data: https: blob:",
-  "font-src 'self' https://fonts.gstatic.com https://fonts.googleapis.com",
+  "font-src 'self'",
   "connect-src 'self' https://*.supabase.co https://*.supabase.app https://api.onfonmedia.co.ke https://r2.cloudflarestorage.com https://www.googletagmanager.com https://www.google-analytics.com wss:",
   "frame-ancestors 'none'",
   "base-uri 'self'",

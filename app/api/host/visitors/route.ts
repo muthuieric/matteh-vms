@@ -1,30 +1,22 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { encryptField, hashField } from "@/lib/crypto-fields";
 import { incrementUsage } from "@/lib/billing/usage";
 import { createPass } from "@/lib/visitor-pass";
-import { getBearerToken, getAuthContextFromToken, assertCompanyAccess } from "@/lib/api-auth";
+import { isUuid, normalizeKenyanPhone } from "@/lib/validation";
 
 export async function POST(request: Request) {
   try {
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
-
-    const token = getBearerToken(request);
-    const ctx = token ? await getAuthContextFromToken(supabaseAdmin, token) : null;
-    if (!ctx) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (!["host", "company_admin", "super_admin"].includes(ctx.role)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["host", "company_admin", "super_admin"],
+      requireCompany: true,
+    });
 
     const body = await request.json();
     const {
       hostId,
-      companyId,
+      bodyCompanyId,
       name,
       phone,
       idNumber,
@@ -34,20 +26,22 @@ export async function POST(request: Request) {
       gateId,
     } = body;
 
-    if (!hostId || !companyId || !name) {
+    const companyId = ctx.companyId;
+    if (!companyId || !isUuid(companyId)) {
+      return NextResponse.json({ error: "Company context required" }, { status: 403 });
+    }
+    if (bodyCompanyId && bodyCompanyId !== companyId) {
+      return NextResponse.json({ error: "companyId does not match your company" }, { status: 403 });
+    }
+    assertCompanyAccess(ctx, companyId);
+
+    if (!hostId || !isUuid(hostId) || !name) {
       return NextResponse.json(
         { error: "hostId, companyId and name are required" },
         { status: 400 }
       );
     }
 
-    try {
-      assertCompanyAccess(ctx, companyId);
-    } catch {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
-
-    // Verify the host belongs to the same company
     const { data: hostRecord } = await supabaseAdmin
       .from("hosts")
       .select("company_id")
@@ -57,23 +51,25 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Host not found in this company" }, { status: 403 });
     }
 
+    const normalizedPhone = phone ? normalizeKenyanPhone(phone) : null;
+
     const { data: visitor, error } = await supabaseAdmin
       .from("visitors")
       .insert({
         company_id: companyId,
         name,
-        phone,
-        id_number: idNumber,
-        vehicle_reg: vehicleReg,
+        phone: normalizedPhone,
+        id_number: idNumber || null,
+        vehicle_reg: vehicleReg || null,
         purpose,
         host_id: hostId,
         gate_id: gateId || null,
         status: "pre_registered",
         pre_registered_by: hostId,
-        phone_encrypted: phone ? encryptField(phone) : null,
+        phone_encrypted: normalizedPhone ? encryptField(normalizedPhone) : null,
         id_number_encrypted: idNumber ? encryptField(idNumber) : null,
         vehicle_reg_encrypted: vehicleReg ? encryptField(vehicleReg) : null,
-        phone_hash: phone ? hashField(phone) : null,
+        phone_hash: normalizedPhone ? hashField(normalizedPhone) : null,
         id_number_hash: idNumber ? hashField(idNumber) : null,
         vehicle_reg_hash: vehicleReg ? hashField(vehicleReg) : null,
       })
@@ -84,46 +80,32 @@ export async function POST(request: Request) {
 
     await incrementUsage(supabaseAdmin, companyId).catch(() => {});
 
-    const pass = await createPass(supabaseAdmin, visitor.id, companyId).catch(
-      () => null
-    );
+    const pass = await createPass(supabaseAdmin, visitor.id, companyId).catch(() => null);
 
     return NextResponse.json({ success: true, visitor, pass });
-  } catch (error: any) {
-    console.error("Host pre-register error:", error);
-    return NextResponse.json(
-      { error: error.message || "Pre-registration failed" },
-      { status: 500 }
-    );
+  } catch (error) {
+    return apiErrorResponse(error, "Pre-registration failed");
   }
 }
 
 export async function GET(request: Request) {
   try {
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
-
-    const token = getBearerToken(request);
-    const ctx = token ? await getAuthContextFromToken(supabaseAdmin, token) : null;
-    if (!ctx) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (!["host", "company_admin", "super_admin"].includes(ctx.role)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["host", "company_admin", "super_admin"],
+      requireCompany: true,
+    });
 
     const { searchParams } = new URL(request.url);
     const hostId = searchParams.get("hostId");
-    if (!hostId) {
-      return NextResponse.json(
-        { error: "hostId is required" },
-        { status: 400 }
-      );
+    if (!hostId || !isUuid(hostId)) {
+      return NextResponse.json({ error: "hostId is required" }, { status: 400 });
     }
 
-    // Verify the host belongs to the caller's company
+    const companyId = ctx.companyId;
+    if (!companyId) {
+      return NextResponse.json({ error: "Company context required" }, { status: 403 });
+    }
+
     const { data: hostRecord } = await supabaseAdmin
       .from("hosts")
       .select("company_id")
@@ -132,25 +114,19 @@ export async function GET(request: Request) {
     if (!hostRecord) {
       return NextResponse.json({ error: "Host not found" }, { status: 404 });
     }
-    try {
-      assertCompanyAccess(ctx, hostRecord.company_id);
-    } catch {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    assertCompanyAccess(ctx, hostRecord.company_id);
 
     const { data, error } = await supabaseAdmin
       .from("visitors")
-      .select("*")
+      .select("id, name, phone, id_number, vehicle_reg, status, created_at, checked_in_at, checked_out_at, photo_url")
       .eq("host_id", hostId)
+      .eq("company_id", companyId)
       .order("created_at", { ascending: false })
       .limit(50);
 
     if (error) throw error;
     return NextResponse.json({ success: true, visitors: data });
-  } catch (error: any) {
-    return NextResponse.json(
-      { error: "Failed to fetch host visitors" },
-      { status: 500 }
-    );
+  } catch (error) {
+    return apiErrorResponse(error, "Failed to fetch host visitors");
   }
 }

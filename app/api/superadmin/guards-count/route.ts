@@ -1,17 +1,13 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { requireRole } from "@/lib/api-auth";
-
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
+import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    await requireRole(supabaseAdmin, ["super_admin"]);
+    const { supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["super_admin"],
+    });
     const { count, error } = await supabaseAdmin
       .from("profiles")
       .select("id", { count: "exact", head: true })
@@ -20,6 +16,9 @@ export async function GET(request: Request) {
     if (error) throw error;
     return NextResponse.json({ count: count || 0 });
   } catch (error) {
+    if (error instanceof Error && error.name === "ApiAuthError") {
+      return apiErrorResponse(error);
+    }
     console.error("Guards count query error:", error);
     return NextResponse.json({ count: 0, error: "Guards count could not be loaded." }, { status: 500 });
   }

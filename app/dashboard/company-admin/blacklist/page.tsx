@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/client-api";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -13,9 +14,9 @@ import "react-phone-input-2/lib/style.css";
 type RedFlag = {
   id: string;
   name: string;
-  id_number: string;
-  phone: string;
-  reason: string;
+  id_number: string | null;
+  phone: string | null;
+  reason: string | null | undefined;
 };
 
 export default function BlacklistPage() {
@@ -48,7 +49,7 @@ export default function BlacklistPage() {
         setCompanyId(profileData.company_id);
 
         try {
-          const res = await fetch(`/api/red-flags?company_id=${profileData.company_id}`);
+          const res = await authedFetch(`/api/red-flags?company_id=${profileData.company_id}`);
           if (res.ok) {
             const json = await res.json();
             if (json.data) setRedFlags(json.data);
@@ -72,7 +73,7 @@ export default function BlacklistPage() {
         finalPhone = `+${finalPhone}`;
       }
 
-      const response = await fetch("/api/red-flags", {
+      const response = await authedFetch("/api/red-flags", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -93,9 +94,10 @@ export default function BlacklistPage() {
       setNewRedFlag({ name: "", id_number: "", phone: "", reason: "" });
       setShowRedFlagModal(false);
       fetchData();
-    } catch (error: any) {
+    } catch (error) {
       console.error(error);
-      alert(error.message || "Failed to add red flag. Make sure the API route exists.");
+      const message = error instanceof Error ? error.message : "Failed to add red flag.";
+      alert(message || "Failed to add red flag. Make sure the API route exists.");
     } finally {
       setIsSubmittingRedFlag(false);
     }
@@ -108,7 +110,7 @@ export default function BlacklistPage() {
     if (!confirmDelete) return;
 
     try {
-      const response = await fetch(`/api/red-flags?id=${id}`, {
+      const response = await authedFetch(`/api/red-flags?id=${id}`, {
         method: "DELETE",
       });
 
@@ -119,9 +121,10 @@ export default function BlacklistPage() {
       }
 
       setRedFlags((prev) => prev.filter((r) => r.id !== id));
-    } catch (error: any) {
+    } catch (error) {
       console.error(error);
-      alert(error.message || "Failed to remove red flag.");
+      const message = error instanceof Error ? error.message : "Failed to remove red flag.";
+      alert(message || "Failed to remove red flag.");
     }
   };
 
@@ -295,7 +298,7 @@ export default function BlacklistPage() {
                         <TableCell className="font-mono text-xs text-[#4A5B70] whitespace-nowrap">
                           {flag.phone}
                         </TableCell>
-                        <TableCell className="max-w-[300px] truncate" title={flag.reason}>
+                        <TableCell className="max-w-[300px] truncate" title={String(flag.reason ?? "")}>
                           <span className="inline-flex items-center px-2.5 py-1 rounded-md text-xs font-medium bg-[#FFF4EB] text-[#B4500A] border border-[#F68220]/30">
                             {flag.reason}
                           </span>

@@ -1,16 +1,13 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { isValidKenyanPhone, requireKenyanPhoneNumber } from "@/lib/validation";
-import { isStrongPassword, MIN_PASSWORD_LENGTH, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/password-policy";
+import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/password-policy";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { sendNewRegistrationAlert, ADMIN_NOTIFICATION_EMAIL } from "@/lib/email";
 
-// We MUST use the Service Role Key here to safely bypass RLS 
+// We MUST use the Service Role Key here to safely bypass RLS
 // and to be allowed to create Auth users on the backend.
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY! 
-);
+const supabaseAdmin = getSupabaseAdmin();
 
 const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -91,52 +88,73 @@ export async function POST(request: Request) {
     if (companyError) throw companyError;
 
     // 2. Create the Admin User in Supabase Auth
-    let authData: any = null;
-    let authError: any = null;
-    ({ data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
+    const authResult = await supabaseAdmin.auth.admin.createUser({
       email: trimmedEmail,
       password: password,
       email_confirm: true,
-    }));
+    });
 
     // If auth user already exists (e.g. orphaned from a prior partial registration),
     // clean up the orphan and retry once.
-    if (authError && /already (been )?registered|already exists/i.test(authError.message || "")) {
-      const { data: usersData } = await supabaseAdmin.auth.admin.listUsers({ page: 1, perPage: 1000 });
-      const orphan = (usersData?.users || []).find(u => u.email?.toLowerCase() === trimmedEmail);
+    if (
+      authResult.error &&
+      /already (been )?registered|already exists/i.test(authResult.error.message || "")
+    ) {
+      const { data: usersData } = await supabaseAdmin.auth.admin.listUsers({
+        page: 1,
+        perPage: 1000,
+      });
+      const orphan = (usersData?.users || []).find(
+        (u) => u.email?.toLowerCase() === trimmedEmail
+      );
       if (orphan) {
-        const { data: prof } = await supabaseAdmin.from("profiles").select("id").eq("id", orphan.id).maybeSingle();
+        const { data: prof } = await supabaseAdmin
+          .from("profiles")
+          .select("id")
+          .eq("id", orphan.id)
+          .maybeSingle();
         if (!prof) {
           await supabaseAdmin.auth.admin.deleteUser(orphan.id);
-          ({ data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
+          const retry = await supabaseAdmin.auth.admin.createUser({
             email: trimmedEmail,
             password: password,
             email_confirm: true,
-          }));
+          });
+          if (retry.error) throw retry.error;
+          if (!retry.data?.user) throw new Error("Auth user creation failed on retry");
         }
       }
     }
 
-    if (authError) {
+    if (authResult.error) {
       await supabaseAdmin.from("companies").delete().eq("id", company.id);
-      return NextResponse.json({ error: authError.message || "Failed to create account" }, { status: 500 });
+      return NextResponse.json(
+        { error: authResult.error.message || "Failed to create account" },
+        { status: 500 }
+      );
     }
+
+    const userId = authResult.data?.user?.id;
+    if (!userId) throw new Error("Auth user creation failed");
 
     // 3. Create the Profile linking the User to the new Company
     const { error: profileError } = await supabaseAdmin
       .from("profiles")
       .insert([{
-        id: authData.user.id,
+        id: userId,
         company_id: company.id,
         full_name: fullName.trim(),
-        role: "company_admin" 
+        role: "company_admin",
       }]);
 
     if (profileError) {
       // Rollback auth user and company
-      await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
+      await supabaseAdmin.auth.admin.deleteUser(userId);
       await supabaseAdmin.from("companies").delete().eq("id", company.id);
-      return NextResponse.json({ error: profileError.message || "Failed to create profile" }, { status: 500 });
+      return NextResponse.json(
+        { error: profileError.message || "Failed to create profile" },
+        { status: 500 }
+      );
     }
 
     // 4. Send emails (non-blocking: do not fail registration if email fails)
@@ -184,8 +202,8 @@ export async function POST(request: Request) {
 
     return NextResponse.json({ success: true, companyId: company.id });
 
-  } catch (error: any) {
+  } catch (error) {
     console.error("Registration Error:", error);
-    return NextResponse.json({ error: error?.message || "Registration failed" }, { status: 500 });
+    return NextResponse.json({ error: error instanceof Error ? error.message : "Registration failed" }, { status: 500 });
   }
 }

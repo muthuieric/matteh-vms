@@ -1,9 +1,10 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { verifyOtp } from "@/lib/visitor-verification";
 import { normalizeKenyanPhone } from "@/lib/validation";
-import { getBearerToken, getAuthContextFromToken, assertCompanyAccess } from "@/lib/api-auth";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
+import { isUuid } from "@/lib/validation";
 
 export async function POST(request: Request) {
   try {
@@ -17,45 +18,39 @@ export async function POST(request: Request) {
       );
     }
 
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["guard", "company_admin", "super_admin"],
+      requireCompany: true,
+    });
 
-    const token = getBearerToken(request);
-    const ctx = token ? await getAuthContextFromToken(supabaseAdmin, token) : null;
-    if (!ctx) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    if (!["guard", "company_admin", "super_admin"].includes(ctx.role)) {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
-    }
+    const body = await request.json().catch(() => null);
+    const bodyCompanyId = typeof body?.companyId === "string" ? body.companyId : "";
+    const phone = typeof body?.phone === "string" ? body.phone : "";
+    const code = typeof body?.code === "string" ? body.code : "";
 
-    const { companyId, phone, code } = await request.json();
-    if (!companyId || !phone || !code) {
+    if (!phone || !code) {
       return NextResponse.json(
-        { error: "companyId, phone and code are required" },
+        { error: "phone and code are required" },
         { status: 400 }
       );
     }
 
-    try {
-      assertCompanyAccess(ctx, companyId);
-    } catch {
-      return NextResponse.json({ error: "Forbidden" }, { status: 403 });
+    const companyId = ctx.companyId;
+    if (!companyId) {
+      return NextResponse.json({ error: "Company context required" }, { status: 403 });
     }
+    if (bodyCompanyId && bodyCompanyId !== companyId) {
+      return NextResponse.json({ error: "companyId does not match your company" }, { status: 403 });
+    }
+    assertCompanyAccess(ctx, companyId);
 
     const normalized = normalizeKenyanPhone(phone);
     const ok = await verifyOtp(supabaseAdmin, normalized, String(code).trim());
 
     if (!ok) {
-      return NextResponse.json(
-        { error: "Invalid or expired code" },
-        { status: 400 }
-      );
+      return NextResponse.json({ error: "Invalid or expired code" }, { status: 400 });
     }
 
-    // Advance the visitor to checked_in so the guard dashboard reflects arrival.
     const nowIso = new Date().toISOString();
     const { data: pendingVisitor } = await supabaseAdmin
       .from("visitors")
@@ -75,11 +70,7 @@ export async function POST(request: Request) {
     }
 
     return NextResponse.json({ success: true, verified: true });
-  } catch (error: any) {
-    console.error("Verify OTP error:", error);
-    return NextResponse.json(
-      { error: "Verification failed" },
-      { status: 500 }
-    );
+  } catch (error) {
+    return apiErrorResponse(error, "Verification failed");
   }
 }

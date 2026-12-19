@@ -1,20 +1,15 @@
 import type { Metadata } from "next";
-import { Geist, Geist_Mono } from "next/font/google";
 import "./globals.css";
 import { Providers } from "@/components/Providers";
 import { SupabaseLockErrorBoundary } from "@/components/SupabaseLockErrorBoundary";
 import { LockBrokenRejectionSuppressor } from "@/components/LockBrokenRejectionSuppressor";
+import { validateServerEnv } from "@/lib/env";
+import { SWRegister } from "@/components/SWRegister";
 
-const geistSans = Geist({
-  variable: "--font-geist-sans",
-  subsets: ["latin"],
-});
+validateServerEnv();
 
-const geistMono = Geist_Mono({
-  variable: "--font-geist-mono",
-  subsets: ["latin"],
-});
-
+// System font stack (self-hosted, no external Google Fonts calls).
+// Font CSS variables are defined in app/globals.css.
 export const metadata: Metadata = {
   title: "Matteh VMS | Modern Security & Visitor Management",
   description:
@@ -27,9 +22,15 @@ export default function RootLayout({
   children: React.ReactNode;
 }>) {
   return (
-    <html lang="en" className={`${geistSans.variable} ${geistMono.variable} font-sans scroll-smooth`}>
+    <html lang="en" className="font-sans scroll-smooth">
+      <head>
+        <link rel="manifest" href="/manifest.json" />
+        <meta name="theme-color" content="#0A7BA7" />
+        <meta name="mobile-web-app-capable" content="yes" />
+      </head>
       <body className="antialiased bg-[#F5F7FA] text-[#26384D] selection:bg-[#0A7BA7]/20 selection:text-[#0D2842]">
         <LockBrokenRejectionSuppressor />
+        <SWRegister />
         <SupabaseLockErrorBoundary fallback={null}>
           <Providers>{children}</Providers>
         </SupabaseLockErrorBoundary>

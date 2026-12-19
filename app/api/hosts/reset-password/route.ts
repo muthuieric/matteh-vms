@@ -1,14 +1,8 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
-import { requireRole, assertCompanyAccess } from "@/lib/api-auth";
+import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
 import { assertResourceCompanyAccess } from "@/lib/api-resources";
 import { isUuid } from "@/lib/validation";
 import { generateTemporaryPassword } from "@/lib/password-policy";
-
-const supabaseAdmin = createClient(
-  process.env.NEXT_PUBLIC_SUPABASE_URL!,
-  process.env.SUPABASE_SERVICE_ROLE_KEY!
-);
 
 export async function POST(request: Request) {
   try {
@@ -16,10 +10,13 @@ export async function POST(request: Request) {
     if (!isUuid(hostId)) return NextResponse.json({ error: "Invalid host ID" }, { status: 400 });
     if (!isUuid(companyId)) return NextResponse.json({ error: "Invalid company ID" }, { status: 400 });
 
-    const auth = await requireRole(supabaseAdmin, ["company_admin", "superadmin"]);
-    const profile = auth;
-    assertCompanyAccess(profile, companyId);
-    await assertResourceCompanyAccess(supabaseAdmin, profile, "hosts", hostId);
+    // Authenticate from the Bearer token (requireRole on the service-role
+    // client never has a session and always failed).
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["company_admin", "super_admin"],
+    });
+    assertCompanyAccess(ctx, companyId);
+    await assertResourceCompanyAccess(supabaseAdmin, ctx, "hosts", hostId);
 
     const { data: host, error: hostError } = await supabaseAdmin
       .from("hosts")
@@ -128,6 +125,9 @@ export async function POST(request: Request) {
       message: `Password for ${host.name} reset to ${tempPassword}. Host will be prompted to change password upon login.`,
     });
   } catch (error) {
+    if (error instanceof Error && error.name === "ApiAuthError") {
+      return apiErrorResponse(error);
+    }
     console.error("Host reset password error:", error);
     return NextResponse.json({ error: "Could not reset host password." }, { status: 500 });
   }

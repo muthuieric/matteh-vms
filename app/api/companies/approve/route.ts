@@ -1,20 +1,24 @@
 import { NextResponse } from "next/server";
-import { createClient } from "@supabase/supabase-js";
+import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { isUuid } from "@/lib/validation";
 import { sendWelcomeEmail } from "@/lib/email";
 
 export async function POST(request: Request) {
   try {
-    // 🚨 THE FIX: Initialize these INSIDE the POST function.
-    // This forces Next.js to read your .env.local file at the exact moment the API is called, 
-    // rather than at server boot time when the keys might be temporarily undefined.
-    const supabaseAdmin = createClient(
-      process.env.NEXT_PUBLIC_SUPABASE_URL!,
-      process.env.SUPABASE_SERVICE_ROLE_KEY!
-    );
+    // Only a superadmin may approve/provision a company.
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["super_admin"],
+    });
 
-    const { companyId } = await request.json();
+    const body = await request.json().catch(() => null);
+    const companyId = typeof body?.companyId === "string" ? body.companyId : "";
 
-    // 1. Get the company details so we know who to email
+    if (!isUuid(companyId)) {
+      return NextResponse.json({ error: "Invalid company ID" }, { status: 400 });
+    }
+
+    // Tenant isolation: superadmin can approve any company; log the actor.
     const { data: company, error: fetchError } = await supabaseAdmin
       .from("companies")
       .select("name, contact_email, contact_name")
@@ -23,35 +27,41 @@ export async function POST(request: Request) {
 
     if (fetchError || !company) throw new Error("Company not found");
 
-    // 2. Calculate Trial Expiry (30 days from now)
     const expiryDate = new Date();
     expiryDate.setMonth(expiryDate.getMonth() + 1);
 
-    // 3. Update the Database
     const { error: updateError } = await supabaseAdmin
       .from("companies")
-      .update({ 
-        subscription_status: 'trial', 
-        is_locked: false, 
-        subscription_ends_at: expiryDate.toISOString() 
+      .update({
+        subscription_status: "trial",
+        is_locked: false,
+        subscription_ends_at: expiryDate.toISOString(),
       })
       .eq("id", companyId);
 
     if (updateError) throw updateError;
 
-    // 4. Send the Welcome Email via Resend (only on approval)
+    await getSupabaseAdmin()
+      .from("audit_logs")
+      .insert({
+        company_id: companyId,
+        actor_id: ctx.userId,
+        actor_role: ctx.role,
+        action: "COMPANY_APPROVED",
+        resource_type: "company",
+        resource_id: companyId,
+      });
+
     if (company.contact_email) {
       await sendWelcomeEmail({
         to: company.contact_email,
         contactName: company.contact_name || "Admin",
         companyName: company.name,
-      });
+      }).catch(() => {});
     }
 
     return NextResponse.json({ success: true });
-
-  } catch (error: any) {
-    console.error("Approval Error:", error);
-    return NextResponse.json({ error: error.message }, { status: 500 });
+  } catch (error) {
+    return apiErrorResponse(error, "Approval failed");
   }
 }

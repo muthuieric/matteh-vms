@@ -4,7 +4,7 @@ import { NextResponse } from "next/server";
 import { getCurrentBillingSummary, createSupabaseAdmin } from "@/lib/billing/server";
 import { initiatePayHeroPayment } from "@/lib/payhero";
 import { getAppUrl } from "@/lib/app-url";
-import { requireRole, assertCompanyAccess, getBearerToken, getAuthContextFromToken } from "@/lib/api-auth";
+import { requireRequestAuth } from "@/lib/api-auth";
 import { requireKenyanPhoneNumber, requireUuid } from "@/lib/validation";
 
 export async function POST(req: Request) {
@@ -14,16 +14,10 @@ export async function POST(req: Request) {
     const normalizedPhone = requireKenyanPhoneNumber(phoneNumber);
 
     const supabaseAdmin = createSupabaseAdmin();
-    const token = getBearerToken(req);
-    if (!token) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const ctx = await getAuthContextFromToken(supabaseAdmin, token);
-    if (!ctx || !["company_admin", "superadmin"].includes(ctx.role)) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-    const { userId, role, companyId: userCompanyId } = { userId: ctx.userId, role: ctx.role, companyId: ctx.companyId };
-    assertCompanyAccess({ userId, role, companyId: userCompanyId, gateId: null }, safeCompanyId);
+    await requireRequestAuth(req, {
+      roles: ["company_admin", "super_admin"],
+      companyId: safeCompanyId,
+    });
 
     const channelId = process.env.PAYHERO_CHANNEL_ID;
     if (!channelId) {

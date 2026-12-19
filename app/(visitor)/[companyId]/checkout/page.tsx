@@ -20,7 +20,13 @@ export default function PublicGateCheckOut() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [visitorDetails, setVisitorDetails] = useState<any | null>(null);
+  const [visitorDetails, setVisitorDetails] = useState<{
+    name: string;
+    phone?: string | null;
+    photo_url?: string | null;
+    created_at?: string | null;
+    visitorName?: string;
+  } | null>(null);
   const [checkedOutName, setCheckedOutName] = useState<string | null>(null);
 
   useEffect(() => {
@@ -67,8 +73,8 @@ export default function PublicGateCheckOut() {
       }
 
       setVisitorDetails(result.visitor);
-    } catch (err: any) {
-      setErrorMsg(err.message);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to find visit.");
     } finally {
       setIsSubmitting(false);
     }
@@ -93,9 +99,9 @@ export default function PublicGateCheckOut() {
         throw new Error(result.error || "Failed to check out.");
       }
 
-      setCheckedOutName(result.visitorName || visitorDetails.name);
-    } catch (err: any) {
-      setErrorMsg(err.message);
+      setCheckedOutName(result.visitorName || visitorDetails?.name);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to check out.");
     } finally {
       setIsSubmitting(false);
     }

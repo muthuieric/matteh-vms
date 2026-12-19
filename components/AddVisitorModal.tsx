@@ -9,6 +9,7 @@ import { Camera, Loader2, X, UserCircle, ScanLine } from "lucide-react";
 import PhoneInput from "react-phone-input-2";
 import "react-phone-input-2/lib/style.css";
 import { compressImage } from "@/lib/image-compression";
+import { authedFetch } from "@/lib/client-api";
 
 type CustomField = {
   id: string;
@@ -55,8 +56,8 @@ export default function AddVisitorModal({
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
   const [customAnswers, setCustomAnswers] = useState<Record<string, string>>({});
 
-  const [departments, setDepartments] = useState<any[]>([]);
-  const [hosts, setHosts] = useState<any[]>([]);
+const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
+const [hosts, setHosts] = useState<{ id: string; name: string; department_id: string }[]>([]);
 
   const [hostSearchQuery, setHostSearchQuery] = useState("");
   const [isHostDropdownOpen, setIsHostDropdownOpen] = useState(false);
@@ -99,13 +100,13 @@ export default function AddVisitorModal({
     const fetchDepartmentsAndHosts = async () => {
       if (!companyId || !isOpen) return;
       try {
-        const deptsRes = await fetch(`/api/departments?company_id=${companyId}`);
+        const deptsRes = await authedFetch(`/api/departments?company_id=${companyId}`);
         if (deptsRes.ok) {
           const deptsJson = await deptsRes.json();
           if (deptsJson.data) setDepartments(deptsJson.data);
         }
 
-        const hostsRes = await fetch(`/api/hosts?company_id=${companyId}`);
+        const hostsRes = await authedFetch(`/api/hosts?company_id=${companyId}`);
         if (hostsRes.ok) {
           const hostsJson = await hostsRes.json();
           if (hostsJson.data) setHosts(hostsJson.data);
@@ -202,54 +203,26 @@ export default function AddVisitorModal({
           : `+${newVisitor.phone}`;
       }
 
-      const redFlagsRes = await fetch(`/api/red-flags?company_id=${companyId}`);
+      // Server-side red-flag check: the blacklist itself (names, ID numbers,
+      // phones) is never sent to the browser.
+      const redFlagsRes = await authedFetch("/api/red-flags/check", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId,
+          phone: askPhone ? finalPhone : undefined,
+          idNumber: askId ? newVisitor.id_number || undefined : undefined,
+          vehicleReg: newVisitor.vehicle_reg || undefined,
+        }),
+      });
       if (redFlagsRes.ok) {
-        const redFlagsJson = await redFlagsRes.json();
-        const blacklisted = redFlagsJson.data || [];
-
-        if (blacklisted.length > 0) {
-          const isBanned = blacklisted.find((flag: any) => {
-            const matchId =
-              askId &&
-              flag.id_number &&
-              newVisitor.id_number &&
-              flag.id_number.trim() === newVisitor.id_number.trim();
-            const matchPhone =
-              askPhone &&
-              flag.phone &&
-              finalPhone &&
-              flag.phone.trim() === finalPhone.trim();
-            const matchName =
-              flag.name &&
-              newVisitor.name &&
-              flag.name.trim().toLowerCase() === newVisitor.name.trim().toLowerCase();
-
-            if (matchId || matchPhone) return true;
-
-            if (matchName) {
-              const hasDifferentId =
-                askId &&
-                newVisitor.id_number &&
-                flag.id_number &&
-                flag.id_number.trim() !== newVisitor.id_number.trim();
-              const hasDifferentPhone =
-                askPhone &&
-                finalPhone &&
-                flag.phone &&
-                flag.phone.trim() !== finalPhone.trim();
-              if (hasDifferentId || hasDifferentPhone) return false;
-              return true;
-            }
-            return false;
-          });
-
-          if (isBanned) {
-            alert(
-              `⚠️ ACCESS DENIED: This visitor is restricted from entering the building.\n\nReason: ${isBanned.reason}`
-            );
-            setIsSubmitting(false);
-            return;
-          }
+        const check = await redFlagsRes.json();
+        if (check.matched) {
+          alert(
+            `⚠️ ACCESS DENIED: This visitor is restricted from entering the building.\n\nReason: ${check.flags?.[0]?.reason ?? "Restricted by management"}`
+          );
+          setIsSubmitting(false);
+          return;
         }
       }
 
@@ -311,9 +284,10 @@ export default function AddVisitorModal({
       setSelfiePreview(null);
       setAgreedToTerms(false);
       onClose();
-    } catch (err: any) {
+    } catch (err) {
       console.error(err);
-      alert(err.message || "Failed to add visitor.");
+      const message = err instanceof Error ? err.message : "Failed to add visitor.";
+      alert(message || "Failed to add visitor.");
     } finally {
       setIsSubmitting(false);
     }
@@ -472,7 +446,7 @@ export default function AddVisitorModal({
                           <div className="px-3 py-1.5 text-[11px] font-semibold bg-[#F8FAFC] text-[#0A6A90] uppercase tracking-[0.12em] sticky top-0 border-b border-[#DCE2EA]">
                             {dept.name}
                           </div>
-                          {dept.hosts.map((host: any) => (
+                          {dept.hosts.map((host) => (
                             <div
                               key={host.id}
                               className="px-3 py-2 text-sm text-[#0D2842] hover:bg-[#E8EEF4] cursor-pointer border-b border-[#DCE2EA]/50 last:border-0 font-medium"

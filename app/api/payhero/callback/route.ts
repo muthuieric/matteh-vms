@@ -60,7 +60,7 @@ export async function POST(req: Request) {
     const supabaseAdmin = createSupabaseAdmin();
     const query = supabaseAdmin
       .from("transactions")
-      .select("*")
+      .select("id, company_id, amount, currency, status, provider_reference, checkout_request_id, tracking_id, external_reference, phone_number, mpesa_receipt_number, paid_at, reversed_at, updated_at, created_at, raw_callback_payload")
       .eq("provider", "payhero")
       .or(
         [

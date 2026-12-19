@@ -61,7 +61,8 @@ function VerifyContent() {
   };
 
   useEffect(() => {
-    verifyPayment();
+    const timer = setTimeout(() => verifyPayment(), 0);
+    return () => clearTimeout(timer);
   }, [searchParams]);
 
   const topBarColor =
