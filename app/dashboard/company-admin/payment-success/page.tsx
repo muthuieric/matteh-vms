@@ -3,7 +3,7 @@
 import { useEffect, useState, Suspense } from "react";
 import { useSearchParams } from "next/navigation";
 import { Loader2, CheckCircle2, XCircle, RefreshCcw, ArrowRight, ShieldCheck } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/client-api";
 
 function VerifyContent() {
   const searchParams = useSearchParams();
@@ -13,11 +13,6 @@ function VerifyContent() {
   const verifyPayment = async () => {
     setStatus("loading");
     setMessage("Checking your PayHero payment status...");
-
-    const {
-      data: { session },
-    } = await supabase.auth.getSession();
-    const token = session?.access_token || "";
 
     const reference =
       searchParams.get("reference") ||
@@ -33,12 +28,9 @@ function VerifyContent() {
     }
 
     try {
-      const res = await fetch(
+      const res = await authedFetch(
         `/api/payhero/status?reference=${encodeURIComponent(reference)}&nocache=${Date.now()}`,
-        {
-          cache: "no-store",
-          headers: { Authorization: `Bearer ${token}` },
-        }
+        { cache: "no-store" }
       );
       const data = await res.json();
 

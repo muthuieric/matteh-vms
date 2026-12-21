@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
 
 type Company = {
@@ -168,16 +169,9 @@ export function useCompanies() {
     setIsCreatingAdmin(true);
 
     try {
-      const {
-        data: { session },
-      } = await supabase.auth.getSession();
-
-      const response = await fetch("/api/admins", {
+      const response = await authedFetch("/api/admins", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ ...adminForm, companyId: selectedCompanyId }),
       });
 
@@ -274,16 +268,9 @@ export function useCompanies() {
     );
     setConfirmAction(async () => {
       try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-
-        const response = await fetch("/api/companies/approve", {
+        const response = await authedFetch("/api/companies/approve", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({ companyId }),
         });
 
@@ -314,15 +301,9 @@ export function useCompanies() {
       }
 
       try {
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        const response = await fetch(`/api/companies/${companyId}`, {
+        const response = await authedFetch(`/api/companies/${companyId}`, {
           method: "DELETE",
-          headers: {
-            "Content-Type": "application/json",
-            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-          },
+          headers: { "Content-Type": "application/json" },
         });
 
         const data = await response.json();

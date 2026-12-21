@@ -96,13 +96,13 @@ export default function DepartmentsPage() {
 
   const loadDepartmentsAndHosts = async (compId: string) => {
     try {
-      const deptsRes = await authedFetch(`/api/departments?company_id=${compId}`);
-      if (deptsRes.ok) {
-        const deptsJson = await deptsRes.json();
-        if (deptsJson.data) setDepartments(deptsJson.data);
-      }
+        const deptsRes = await authedFetch(`/api/departments?company_id=${compId}`, {}, { cacheTtlMs: 30000 });
+        if (deptsRes.ok) {
+          const deptsJson = await deptsRes.json();
+          if (deptsJson.data) setDepartments(deptsJson.data);
+        }
 
-      const hostsRes = await authedFetch(`/api/hosts?company_id=${compId}`);
+        const hostsRes = await authedFetch(`/api/hosts?company_id=${compId}`, {}, { cacheTtlMs: 30000 });
       if (hostsRes.ok) {
         const hostsJson = await hostsRes.json();
         if (hostsJson.data) setHosts(hostsJson.data);

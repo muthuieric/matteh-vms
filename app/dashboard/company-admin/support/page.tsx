@@ -6,6 +6,7 @@ import { Label } from "@/components/ui/label";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { PageHeader } from "@/components/PageHeader";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
+import { authedFetch } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
 import { Loader2, MessageSquare, Send, Clock, CheckCircle2, AlertCircle } from "lucide-react";
 
@@ -31,7 +32,7 @@ export default function SupportPage() {
 
   const fetchTickets = useCallback(async () => {
     try {
-      const res = await fetch(`/api/support?company_id=${companyId}`);
+      const res = await authedFetch(`/api/support?company_id=${companyId}`, {}, { cacheTtlMs: 30000 });
       if (res.ok) {
         const json = await res.json();
         if (json.data) setTickets(json.data);
@@ -57,7 +58,7 @@ export default function SupportPage() {
 
     setIsSubmitting(true);
     try {
-      const response = await fetch("/api/support", {
+      const response = await authedFetch("/api/support", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

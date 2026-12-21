@@ -54,6 +54,7 @@ export function useCompanyProfileState(): UseCompanyProfileResult {
 
   const requestIdRef = useRef(0);
   const mountedRef = useRef(true);
+  const lastSignedInUserIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     mountedRef.current = true;
@@ -116,6 +117,7 @@ export function useCompanyProfileState(): UseCompanyProfileResult {
         setProfile(typedProfile);
         setCompany(typedCompany);
         setError(null);
+        lastSignedInUserIdRef.current = authUser.id;
       }
     } catch (err: unknown) {
       if (isLockBrokenError(err)) {
@@ -144,6 +146,7 @@ export function useCompanyProfileState(): UseCompanyProfileResult {
       data: { subscription },
     } = supabase.auth.onAuthStateChange((event, session) => {
       if (!session?.user) {
+        lastSignedInUserIdRef.current = null;
         if (mountedRef.current) {
           setUser(null);
           setProfile(null);
@@ -155,6 +158,17 @@ export function useCompanyProfileState(): UseCompanyProfileResult {
       }
 
       if (event === "INITIAL_SESSION" || event === "TOKEN_REFRESHED") return;
+
+      // Avoid redundant refetch when a silent SIGNED_IN fires for the same user
+      // whose profile/company is already cached (provider persists across
+      // sub-route navigation via the dashboard layout).
+      if (
+        event === "SIGNED_IN" &&
+        session?.user &&
+        lastSignedInUserIdRef.current === session.user.id
+      ) {
+        return;
+      }
 
       void loadProfileAndCompany();
     });

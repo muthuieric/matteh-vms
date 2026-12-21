@@ -6,9 +6,10 @@
  * Call this from a server-only entry point (e.g. root layout) so the check
  * runs on every server-rendered request.
  *
- * In production (NODE_ENV !== "development" and !== "test"), critical DPA
- * secrets (FIELD_ENCRYPTION_KEY) are required — missing them throws so the
- * app never runs without at-rest encryption.
+ * FIELD_ENCRYPTION_KEY is validated lazily inside encryptField()/decryptField()
+ * (lib/crypto-fields.ts) so next build and /_not-found page-data collection
+ * never crash when the key isn't touched at build time. It must still be set
+ * at runtime in production before any encryption/decryption occurs.
  */
 export function validateServerEnv(): { missing: string[]; warnings: string[] } {
   const missing: string[] = [];
@@ -23,16 +24,7 @@ export function validateServerEnv(): { missing: string[]; warnings: string[] } {
     if (!process.env[key]) missing.push(key);
   }
 
-  const isProduction =
-    process.env.NODE_ENV !== "development" &&
-    process.env.NODE_ENV !== "test";
-
-  // FIELD_ENCRYPTION_KEY is a hard requirement in production so that PII is
-  // never written without at-rest encryption. In development it is a warning
-  // so local dev can proceed, but a clear error is surfaced.
-  const productionCritical = isProduction
-    ? ["FIELD_ENCRYPTION_KEY"]
-    : [];
+  const productionCritical: string[] = [];
 
   for (const key of productionCritical) {
     if (!process.env[key]) missing.push(key);
@@ -45,7 +37,6 @@ export function validateServerEnv(): { missing: string[]; warnings: string[] } {
     "ONFON_SENDER_ID",
     "RESEND_API_KEY",
     "CRON_SECRET",
-    ...(isProduction ? [] : ["FIELD_ENCRYPTION_KEY"]),
   ];
   for (const key of important) {
     if (!process.env[key]) warnings.push(key);

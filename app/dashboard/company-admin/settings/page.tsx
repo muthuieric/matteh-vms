@@ -41,9 +41,6 @@ export default function SettingsPage() {
     const file = e.target.files?.[0];
     if (!file || !companyId) return;
 
-    const { data: { session } } = await supabase.auth.getSession();
-    const accessToken = session?.access_token;
-
     setUploadingLogo(true);
     setMessage(null);
     try {
@@ -58,12 +55,9 @@ export default function SettingsPage() {
       const uploadedUrl = uploadJson.url || uploadJson.data?.url;
       if (!uploadedUrl) throw new Error("Upload did not return a URL.");
 
-      const brandRes = await fetch("/api/companies/branding", {
+      const brandRes = await authedFetch("/api/companies/branding", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ companyId, logoUrl: uploadedUrl }),
       });
       const brandJson = await brandRes.json();
@@ -84,18 +78,12 @@ export default function SettingsPage() {
   const handleRemoveLogo = async () => {
     if (!companyId) return;
 
-    const { data: { session } } = await supabase.auth.getSession();
-    const accessToken = session?.access_token;
-
     setUploadingLogo(true);
     setMessage(null);
     try {
-      const res = await fetch("/api/companies/branding", {
+      const res = await authedFetch("/api/companies/branding", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          ...(accessToken ? { Authorization: `Bearer ${accessToken}` } : {}),
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ companyId, logoUrl: null }),
       });
       const json = await res.json();

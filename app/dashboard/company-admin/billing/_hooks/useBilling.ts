@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
 
 type Transaction = {
@@ -120,12 +121,9 @@ export function useBilling() {
     setIsPaying(true);
 
     try {
-      const response = await fetch("/api/payhero/initiate", {
+      const response = await authedFetch("/api/payhero/initiate", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${sessionToken}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ companyId, phoneNumber: phoneNumber.trim() }),
       });
 
@@ -163,8 +161,8 @@ export function useBilling() {
   const handleCheckStatus = async (reference: string) => {
     setCheckingRef(reference);
     try {
-      const response = await fetch(`/api/payhero/status?reference=${reference}`, {
-        headers: { Authorization: `Bearer ${sessionToken}` },
+      const response = await authedFetch(`/api/payhero/status?reference=${reference}`, {
+        headers: {},
       });
       const data = await response.json();
 

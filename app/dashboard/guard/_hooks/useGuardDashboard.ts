@@ -3,6 +3,7 @@
 import { useEffect, useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/client-api";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useToast } from "@/components/ui/toast";
 
@@ -56,10 +57,34 @@ export function useGuardDashboard() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const isLockedRef = useRef(isLocked);
+  const guardGateIdRef = useRef<string | null>(null);
 
   useEffect(() => {
     isLockedRef.current = isLocked;
   }, [isLocked]);
+
+  const refreshVisitors = useCallback(async () => {
+    if (!companyId) return;
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+
+    let query = supabase
+      .from("visitors")
+      .select("*")
+      .eq("company_id", companyId)
+      .gte("created_at", startOfToday.toISOString())
+      .in("status", ["pending", "checked_in"])
+      .order("created_at", { ascending: false });
+
+    if (guardGateIdRef.current) {
+      query = query.eq("gate_id", guardGateIdRef.current);
+    }
+
+    const { data: visitorData, error: visitorError } = await query;
+    if (!visitorError) {
+      setVisitors(visitorData || []);
+    }
+  }, [companyId]);
 
   useEffect(() => {
     if (!companyId) {
@@ -82,6 +107,7 @@ export function useGuardDashboard() {
 
       const currentGateId = profileData?.gate_id ?? null;
       setGuardGateId(currentGateId);
+      guardGateIdRef.current = currentGateId;
 
       if (currentGateId) {
         const { data: gateData } = await supabase
@@ -136,23 +162,7 @@ export function useGuardDashboard() {
         console.error("Auto-checkout script failed:", err);
       }
 
-      let query = supabase
-        .from("visitors")
-        .select("*")
-        .eq("company_id", companyId)
-        .gte("created_at", startOfToday.toISOString())
-        .in("status", ["pending", "checked_in"])
-        .order("created_at", { ascending: false });
-
-      if (currentGateId) {
-        query = query.eq("gate_id", currentGateId);
-      }
-
-      const { data: visitorData, error: visitorError } = await query;
-
-      if (!visitorError) {
-        setVisitors(visitorData || []);
-      }
+      await refreshVisitors();
 
       const channel = supabase
         .channel("guard-dashboard")
@@ -202,7 +212,7 @@ export function useGuardDashboard() {
     return () => {
       cleanup.then((fn) => fn && fn());
     };
-  }, [companyId, toast]);
+  }, [companyId, toast, refreshVisitors]);
 
   const handleLogout = async () => {
     await supabase.auth.signOut();
@@ -233,15 +243,9 @@ export function useGuardDashboard() {
         setVerifyingId(id);
         setOtpInput("");
 
-        const {
-          data: { session },
-        } = await supabase.auth.getSession();
-        const response = await fetch("/api/sms", {
+        const response = await authedFetch("/api/sms", {
           method: "POST",
-          headers: {
-            "Content-Type": "application/json",
-            ...(session?.access_token ? { Authorization: `Bearer ${session.access_token}` } : {}),
-          },
+          headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
             phone: phone,
             message: `Your building entry code is: ${code}`,
@@ -482,6 +486,7 @@ export function useGuardDashboard() {
     checkedInCount,
     pendingCount,
     shortcuts,
+    refreshVisitors,
     handleLogout,
     handleSendOTP,
     handleConfirmOTP,

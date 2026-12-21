@@ -49,6 +49,7 @@ export default function GuardDashboard() {
     handlePrintQr,
     handleCopyLink,
     handleDeleteVisitor,
+    refreshVisitors,
   } = useGuardDashboard();
 
   // Modal state
@@ -99,7 +100,7 @@ export default function GuardDashboard() {
           break;
         case "r":
           e.preventDefault();
-          window.location.reload();
+          void refreshVisitors();
           break;
         case "1":
           e.preventDefault();
@@ -138,6 +139,7 @@ export default function GuardDashboard() {
     isLocked,
     searchInputRef,
     setStatusFilter,
+    refreshVisitors,
   ]);
 
   const headerActions = (

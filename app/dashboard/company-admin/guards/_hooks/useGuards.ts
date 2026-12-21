@@ -2,6 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/client-api";
 
 type GuardProfile = {
   id: string;
@@ -44,7 +45,7 @@ export function useGuards() {
         setGuards(guardsData || []);
 
         try {
-          const gatesRes = await fetch(`/api/gates?company_id=${profileData.company_id}`);
+          const gatesRes = await authedFetch(`/api/gates?company_id=${profileData.company_id}`, {}, { cacheTtlMs: 30000 });
           if (gatesRes.ok) {
             const gatesJson = await gatesRes.json();
             if (gatesJson.data) setGates(gatesJson.data);
@@ -67,7 +68,7 @@ export function useGuards() {
   const handleCreateGate = async (name: string) => {
     if (!companyId || !name.trim()) return;
     try {
-      const response = await fetch("/api/gates", {
+      const response = await authedFetch("/api/gates", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ company_id: companyId, name }),
@@ -88,7 +89,7 @@ export function useGuards() {
   const handleUpdateGate = async (id: string, name: string) => {
     if (!id || !name.trim()) return;
     try {
-      const response = await fetch("/api/gates", {
+      const response = await authedFetch("/api/gates", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, name }),
@@ -110,7 +111,7 @@ export function useGuards() {
     );
     if (!confirmDelete) return;
     try {
-      const response = await fetch(`/api/gates?id=${id}`, {
+      const response = await authedFetch(`/api/gates?id=${id}`, {
         method: "DELETE",
       });
       const result = await response.json();
@@ -138,12 +139,9 @@ export function useGuards() {
         alert("Session expired. Please log in again.");
         return;
       }
-      const response = await fetch("/api/guards", {
+      const response = await authedFetch("/api/guards", {
         method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${sessionData.session.access_token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify(data),
       });
       const result = await response.json();
@@ -164,12 +162,9 @@ export function useGuards() {
         alert("Session expired. Please log in again.");
         return;
       }
-      const response = await fetch("/api/guards", {
+      const response = await authedFetch("/api/guards", {
         method: "PUT",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${sessionData.session.access_token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ id, fullName, gateId }),
       });
       const result = await response.json();
@@ -194,11 +189,8 @@ export function useGuards() {
         alert("Session expired. Please log in again.");
         return;
       }
-      const response = await fetch(`/api/guards?id=${id}`, {
+      const response = await authedFetch(`/api/guards?id=${id}`, {
         method: "DELETE",
-        headers: {
-          Authorization: `Bearer ${sessionData.session.access_token}`,
-        },
       });
       const result = await response.json();
       if (result.error) {
@@ -219,12 +211,9 @@ export function useGuards() {
         alert("Session expired. Please log in again.");
         return;
       }
-      const response = await fetch(`/api/guards/${guardId}/password`, {
+      const response = await authedFetch(`/api/guards/${guardId}/password`, {
         method: "PATCH",
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: `Bearer ${sessionData.session.access_token}`,
-        },
+        headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ password }),
       });
       const result = await response.json();
