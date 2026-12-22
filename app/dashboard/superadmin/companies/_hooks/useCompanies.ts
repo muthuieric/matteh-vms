@@ -75,7 +75,6 @@ export function useCompanies() {
       .order("created_at", { ascending: false });
 
     if (error) {
-      console.error("Failed to fetch companies:", error);
       toast({
         type: "error",
         title: "Load failed",
@@ -114,8 +113,59 @@ export function useCompanies() {
   }, [toast]);
 
   useEffect(() => {
-    void fetchCompanies();
-  }, [fetchCompanies]);
+    let active = true;
+    const init = async () => {
+      const { data, error } = await supabase
+        .from("companies")
+        .select("*")
+        .is("deleted_at", null)
+        .order("created_at", { ascending: false });
+
+      if (!active) return;
+
+      if (error) {
+        toast({
+          type: "error",
+          title: "Load failed",
+          description: "Could not load companies. Please refresh and try again.",
+        });
+        setLoading(false);
+        return;
+      }
+
+      const formattedCompanies = (data || []).map((c: Company) => {
+        const isExpired = c.subscription_ends_at
+          ? new Date(c.subscription_ends_at) < new Date()
+          : false;
+        let accountStatus = c.subscription_status || "unpaid";
+        if (c.hard_locked) accountStatus = "hardlocked";
+        else if (c.is_locked) accountStatus = "softlocked";
+        else if (isExpired && c.subscription_status !== "trial") accountStatus = "expired";
+
+        return {
+          ...c,
+          subscription_status: c.subscription_status || "unpaid",
+          plan_tier: c.plan_tier || undefined,
+          is_locked: c.is_locked || false,
+          hard_locked: c.hard_locked || false,
+          current_balance: c.current_balance || 0,
+          amount_paid: c.amount_paid || 0,
+          subscription_ends_at: c.subscription_ends_at || null,
+          account_status: accountStatus,
+          isExpired,
+        };
+      });
+
+      companiesRef.current = formattedCompanies;
+      setCompanies(formattedCompanies);
+      setLoading(false);
+    };
+
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [toast]);
 
   const handleCreateCompany = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -155,7 +205,6 @@ export function useCompanies() {
     ]);
 
     if (error) {
-      console.error("Database Insert Error:", error);
       toast({
         type: "error",
         title: "Create failed",
@@ -186,7 +235,11 @@ export function useCompanies() {
       .eq("company_id", companyId);
 
     if (error) {
-      console.error("Error fetching stats:", error);
+      toast({
+        type: "error",
+        title: "Visitor stats unavailable",
+        description: error.message,
+      });
       setVisitorStats({ total: 0, inside: 0, departed: 0, pending: 0 });
     } else {
       setVisitorStats({
@@ -211,27 +264,30 @@ export function useCompanies() {
       const latest = companiesRef.current.find((c) => c.id === companyId);
       const targetLocked = latest ? !latest.is_locked : nextLocked;
 
-      const { error } = await supabase
-        .from("companies")
-        .update({ is_locked: targetLocked })
-        .eq("id", companyId)
-        .is("deleted_at", null);
+      try {
+        const response = await authedFetch(`/api/superadmin/companies/${companyId}/lock`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ is_locked: targetLocked }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.error) {
+          throw new Error(data.error || "Failed to update lock status.");
+        }
 
-      if (error) {
+        await fetchCompanies();
+        toast({
+          type: "success",
+          title: "Lock updated",
+          description: `Company ${targetLocked ? "locked" : "unlocked"}.`,
+        });
+      } catch (err) {
         toast({
           type: "error",
           title: "Update failed",
-          description: `Failed to update lock status: ${error.message}`,
+          description: err instanceof Error ? err.message : "Failed to update lock status.",
         });
-        return;
       }
-
-      await fetchCompanies();
-      toast({
-        type: "success",
-        title: "Lock updated",
-        description: `Company ${targetLocked ? "locked" : "unlocked"}.`,
-      });
     });
     setShowConfirmDialog(true);
   };
@@ -248,27 +304,30 @@ export function useCompanies() {
       const latest = companiesRef.current.find((c) => c.id === companyId);
       const targetHardLock = latest ? !latest.hard_locked : nextHardLock;
 
-      const { error } = await supabase
-        .from("companies")
-        .update({ hard_locked: targetHardLock, is_locked: true })
-        .eq("id", companyId)
-        .is("deleted_at", null);
+      try {
+        const response = await authedFetch(`/api/superadmin/companies/${companyId}/lock`, {
+          method: "PATCH",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ hard_locked: targetHardLock, is_locked: true }),
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok || data.error) {
+          throw new Error(data.error || "Failed to update hard lock status.");
+        }
 
-      if (error) {
+        await fetchCompanies();
+        toast({
+          type: "success",
+          title: "Lock updated",
+          description: `Hard lock ${targetHardLock ? "applied" : "removed"}.`,
+        });
+      } catch (err) {
         toast({
           type: "error",
           title: "Update failed",
-          description: `Failed to update hard lock status: ${error.message}`,
+          description: err instanceof Error ? err.message : "Failed to update hard lock status.",
         });
-        return;
       }
-
-      await fetchCompanies();
-      toast({
-        type: "success",
-        title: "Lock updated",
-        description: `Hard lock ${targetHardLock ? "applied" : "removed"}.`,
-      });
     });
     setShowConfirmDialog(true);
   };
@@ -304,11 +363,11 @@ export function useCompanies() {
           description: "Company approved and notification email sent!",
         });
       } catch (error) {
-        console.error("Network Error:", error);
         toast({
           type: "error",
           title: "Connection failed",
-          description: "Failed to connect to approval service.",
+          description:
+            error instanceof Error ? error.message : "Failed to connect to approval service.",
         });
       }
     });
@@ -355,11 +414,11 @@ export function useCompanies() {
             `${companyName} has been soft-deleted and hidden from active lists.`,
         });
       } catch (error) {
-        console.error("Network Error:", error);
         toast({
           type: "error",
           title: "Connection failed",
-          description: "Failed to connect to archive service.",
+          description:
+            error instanceof Error ? error.message : "Failed to connect to archive service.",
         });
       }
     });

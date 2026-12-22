@@ -7,16 +7,16 @@ import { isLockBrokenError } from "@/lib/supabase-error-handler";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Eye, EyeOff, Loader2, AlertCircle, ArrowRight, ArrowLeft } from "lucide-react";
+import { Loader2, AlertCircle, ArrowRight, ArrowLeft } from "lucide-react";
 import { useToast } from "@/components/ui/toast";
 import { AuthSplitLayout } from "@/components/AuthSplitLayout";
 import { AuthBrandAside } from "@/components/AuthBrandAside";
+import { PasswordInput } from "@/components/PasswordInput";
 
 export default function LoginPage() {
   const { toast } = useToast();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
 
@@ -67,7 +67,6 @@ export default function LoginPage() {
         setLoading(false);
         return;
       }
-      console.error(err);
       const message = err instanceof Error ? err.message : "Invalid login credentials.";
       setError(message);
       toast({
@@ -144,28 +143,18 @@ export default function LoginPage() {
                 Forgot password?
               </Link>
             </div>
-            <div className="relative">
-              <Input
-                id="password"
-                name="password"
-                type={showPassword ? "text" : "password"}
-                autoComplete="current-password"
-                required
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                className="h-[44px] px-[14px] rounded-lg border-[#C3CCD8] text-[14px] text-[#0D2842] bg-[#F8FAFC] pr-11 placeholder:text-[#4A5B70]/70 focus:bg-white"
-                placeholder="••••••••"
-              />
-              <button
-                type="button"
-                onClick={() => setShowPassword(!showPassword)}
-                aria-pressed={showPassword}
-                aria-label={showPassword ? "Hide password" : "Show password"}
-                className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#4A5B70] hover:text-[#0D2842] cursor-pointer"
-              >
-                {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-              </button>
-            </div>
+            <PasswordInput
+              id="password"
+              name="password"
+              autoComplete="current-password"
+              required
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+              className="h-[44px] px-[14px] rounded-lg border-[#C3CCD8] text-[14px] text-[#0D2842] bg-[#F8FAFC] pr-11 placeholder:text-[#4A5B70]/70 focus:bg-white"
+              placeholder="••••••••"
+              toggleButtonClassName="right-3 text-[#4A5B70] hover:text-[#0D2842]"
+              toggleIconClassName="w-4 h-4"
+            />
           </div>
 
           <Button

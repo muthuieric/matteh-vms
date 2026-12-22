@@ -123,7 +123,6 @@ export default function SuperadminTransactionsPage() {
 
       setTransactions(formattedData);
     } catch (err) {
-      console.error("Error fetching master transactions:", err);
       setError(err instanceof Error ? err.message : "An error occurred while loading the global transaction history.");
     } finally {
       setLoading(false);

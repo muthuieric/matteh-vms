@@ -45,7 +45,7 @@ export async function sendEmail({
       html,
     });
     if (error) {
-      console.error("Resend error:", error);
+      console.warn("Resend error:", error);
       return { success: false, error: error.message };
     }
     return { success: true, data };

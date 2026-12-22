@@ -1,9 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/client-api";
-import { validatePassword } from "@/lib/password";
+import { useToast } from "@/components/ui/toast";
+import { validatePassword } from "@/lib/policy";
 import type { GuardProfile } from "../_components/GuardTableSection";
 
 type Gate = {
@@ -11,13 +12,22 @@ type Gate = {
   name: string;
 };
 
+type ConfirmPrompt = {
+  title: string;
+  description: string;
+  confirmLabel: string;
+  onConfirm: () => Promise<void>;
+};
+
 export function useGuards() {
+  const { toast } = useToast();
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [guards, setGuards] = useState<GuardProfile[]>([]);
   const [gates, setGates] = useState<Gate[]>([]);
   const [loading, setLoading] = useState(true);
+  const [confirmState, setConfirmState] = useState<ConfirmPrompt | null>(null);
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     const { data: authData } = await supabase.auth.getUser();
 
     if (authData?.user) {
@@ -50,19 +60,27 @@ export function useGuards() {
             if (gatesJson.data) setGates(gatesJson.data);
           }
         } catch (error) {
-          console.error("Error fetching gates:", error);
+          toast({
+            type: "error",
+            title: "Unable to load gates",
+            description: error instanceof Error ? error.message : "Please refresh and try again.",
+          });
         }
       }
     }
     setLoading(false);
-  };
+  }, [toast]);
 
   useEffect(() => {
-    const initialize = async () => {
-      await fetchData();
+    let active = true;
+    const init = async () => {
+      if (active) await fetchData();
     };
-    void initialize();
-  }, []);
+    void init();
+    return () => {
+      active = false;
+    };
+  }, [fetchData]);
 
   const handleCreateGate = async (name: string) => {
     if (!companyId || !name.trim()) return;
@@ -74,14 +92,23 @@ export function useGuards() {
       });
       const result = await response.json();
       if (!response.ok) {
-        alert(`Failed to create gate: ${result.error}`);
+        toast({
+          type: "error",
+          title: "Gate creation failed",
+          description: result.error || "Could not create gate.",
+        });
         return;
       }
       if (result.data) {
         setGates((prev) => [...prev, result.data]);
+        toast({ type: "success", title: "Gate created", description: `${result.data.name} added.` });
       }
     } catch {
-      alert("An unexpected error occurred while creating the gate.");
+      toast({
+        type: "error",
+        title: "Gate creation failed",
+        description: "An unexpected error occurred while creating the gate.",
+      });
     }
   };
 
@@ -95,34 +122,55 @@ export function useGuards() {
       });
       const result = await response.json();
       if (!response.ok) {
-        alert(`Failed to update gate: ${result.error}`);
+        toast({
+          type: "error",
+          title: "Update failed",
+          description: result.error || "Failed to update gate.",
+        });
         return;
       }
       setGates((prev) => prev.map((g) => (g.id === id ? { ...g, name } : g)));
+      toast({ type: "success", title: "Gate updated", description: "Gate name saved." });
     } catch {
-      alert("An unexpected error occurred while updating the gate.");
+      toast({
+        type: "error",
+        title: "Update failed",
+        description: "An unexpected error occurred while updating the gate.",
+      });
     }
   };
 
-  const handleDeleteGate = async (id: string, gateName: string) => {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to delete the gate "${gateName}"?\n\nAny guards assigned to this gate will become Unassigned.`
-    );
-    if (!confirmDelete) return;
-    try {
-      const response = await authedFetch(`/api/gates?id=${id}`, {
-        method: "DELETE",
-      });
-      const result = await response.json();
-      if (!response.ok) {
-        alert(`Failed to delete gate: ${result.error}`);
-        return;
-      }
-      setGates((prev) => prev.filter((g) => g.id !== id));
-      setGuards((prev) => prev.map((g) => (g.gate_id === id ? { ...g, gate_id: null } : g)));
-    } catch {
-      alert("An unexpected error occurred while deleting the gate.");
-    }
+  const handleDeleteGate = (id: string, gateName: string) => {
+    setConfirmState({
+      title: "Delete Gate",
+      description: `Are you sure you want to delete the gate "${gateName}"? Any guards assigned to this gate will become Unassigned.`,
+      confirmLabel: "Delete Gate",
+      onConfirm: async () => {
+        try {
+          const response = await authedFetch(`/api/gates?id=${id}`, {
+            method: "DELETE",
+          });
+          const result = await response.json();
+          if (!response.ok) {
+            toast({
+              type: "error",
+              title: "Delete failed",
+              description: result.error || "Failed to delete gate.",
+            });
+            return;
+          }
+          setGates((prev) => prev.filter((g) => g.id !== id));
+          setGuards((prev) => prev.map((g) => (g.gate_id === id ? { ...g, gate_id: null } : g)));
+          toast({ type: "success", title: "Gate deleted", description: `"${gateName}" removed.` });
+        } catch {
+          toast({
+            type: "error",
+            title: "Delete failed",
+            description: "An unexpected error occurred while deleting the gate.",
+          });
+        }
+      },
+    });
   };
 
   const handleCreateGuard = async (data: {
@@ -135,13 +183,21 @@ export function useGuards() {
   }) => {
     const check = validatePassword(data.password);
     if (!check.valid) {
-      alert(check.error);
+      toast({
+        type: "error",
+        title: "Invalid password",
+        description: check.error || "Password does not meet security requirements.",
+      });
       return;
     }
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       if (!sessionData?.session) {
-        alert("Session expired. Please log in again.");
+        toast({
+          type: "error",
+          title: "Session expired",
+          description: "Please log in again.",
+        });
         return;
       }
       const response = await authedFetch("/api/guards", {
@@ -150,13 +206,26 @@ export function useGuards() {
         body: JSON.stringify(data),
       });
       const result = await response.json();
-      if (result.error) {
-        alert(`Error: ${result.error}`);
+      if (!response.ok || result.error) {
+        toast({
+          type: "error",
+          title: "Create failed",
+          description: result.error || "Failed to create guard.",
+        });
       } else {
         await fetchData();
+        toast({
+          type: "success",
+          title: "Guard created",
+          description: `${data.fullName} can now sign in.`,
+        });
       }
     } catch {
-      alert("Something went wrong connecting to the server.");
+      toast({
+        type: "error",
+        title: "Connection failed",
+        description: "Something went wrong connecting to the server.",
+      });
     }
   };
 
@@ -169,7 +238,11 @@ export function useGuards() {
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       if (!sessionData?.session) {
-        alert("Session expired. Please log in again.");
+        toast({
+          type: "error",
+          title: "Session expired",
+          description: "Please log in again.",
+        });
         return;
       }
       const response = await authedFetch("/api/guards", {
@@ -178,52 +251,93 @@ export function useGuards() {
         body: JSON.stringify({ id, fullName, phone, gateId }),
       });
       const result = await response.json();
-      if (result.error) {
-        alert(`Error: ${result.error}`);
+      if (!response.ok || result.error) {
+        toast({
+          type: "error",
+          title: "Update failed",
+          description: result.error || "Failed to update guard.",
+        });
       } else {
         await fetchData();
+        toast({
+          type: "success",
+          title: "Guard updated",
+          description: `${fullName}'s profile has been updated.`,
+        });
       }
     } catch {
-      alert("Something went wrong updating the guard.");
+      toast({
+        type: "error",
+        title: "Update failed",
+        description: "Something went wrong updating the guard.",
+      });
     }
   };
 
-  const handleDeleteGuard = async (id: string, name: string) => {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to PERMANENTLY delete ${name}'s account?`
-    );
-    if (!confirmDelete) return;
-    try {
-      const { data: sessionData } = await supabase.auth.getSession();
-      if (!sessionData?.session) {
-        alert("Session expired. Please log in again.");
-        return;
-      }
-      const response = await authedFetch(`/api/guards?id=${id}`, {
-        method: "DELETE",
-      });
-      const result = await response.json();
-      if (result.error) {
-        alert(`Error: ${result.error}`);
-      } else {
-        setGuards((prev) => prev.filter((g) => g.id !== id));
-      }
-    } catch {
-      alert("Failed to delete guard.");
-    }
+  const handleDeleteGuard = (id: string, name: string) => {
+    setConfirmState({
+      title: "Delete Guard",
+      description: `Are you sure you want to PERMANENTLY delete ${name}'s account?`,
+      confirmLabel: "Delete Guard",
+      onConfirm: async () => {
+        try {
+          const { data: sessionData } = await supabase.auth.getSession();
+          if (!sessionData?.session) {
+            toast({
+              type: "error",
+              title: "Session expired",
+              description: "Please log in again.",
+            });
+            return;
+          }
+          const response = await authedFetch(`/api/guards?id=${id}`, {
+            method: "DELETE",
+          });
+          const result = await response.json();
+          if (!response.ok || result.error) {
+            toast({
+              type: "error",
+              title: "Delete failed",
+              description: result.error || "Failed to delete guard.",
+            });
+          } else {
+            setGuards((prev) => prev.filter((g) => g.id !== id));
+            toast({
+              type: "success",
+              title: "Guard deleted",
+              description: `${name}'s account was removed.`,
+            });
+          }
+        } catch {
+          toast({
+            type: "error",
+            title: "Delete failed",
+            description: "Failed to delete guard.",
+          });
+        }
+      },
+    });
   };
 
   const handleChangePassword = async (guardId: string, guardName: string, password: string) => {
     const check = validatePassword(password);
     if (!check.valid) {
-      alert(check.error);
+      toast({
+        type: "error",
+        title: "Invalid password",
+        description: check.error || "Password does not meet security requirements.",
+      });
       return;
     }
     if (!guardId) return;
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       if (!sessionData?.session) {
-        alert("Session expired. Please log in again.");
+        toast({
+          type: "error",
+          title: "Session expired",
+          description: "Please log in again.",
+        });
         return;
       }
       const response = await authedFetch(`/api/guards/${guardId}/password`, {
@@ -233,12 +347,24 @@ export function useGuards() {
       });
       const result = await response.json();
       if (!response.ok) {
-        alert(`Error: ${result.error || "Failed to change password."}`);
+        toast({
+          type: "error",
+          title: "Password update failed",
+          description: result.error || "Failed to change password.",
+        });
       } else {
-        alert(`Password updated successfully for ${guardName}.`);
+        toast({
+          type: "success",
+          title: "Password updated",
+          description: `Password updated successfully for ${guardName}.`,
+        });
       }
     } catch {
-      alert("Something went wrong changing the password.");
+      toast({
+        type: "error",
+        title: "Password update failed",
+        description: "Something went wrong changing the password.",
+      });
     }
   };
 
@@ -253,6 +379,8 @@ export function useGuards() {
     guards,
     gates,
     loading,
+    confirmState,
+    setConfirmState,
     fetchData,
     handleCreateGate,
     handleUpdateGate,

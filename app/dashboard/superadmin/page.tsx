@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { authedFetch } from "@/lib/client-api";
 import { PageHeader } from "@/components/PageHeader";
 import {
   Building2,
@@ -15,6 +15,7 @@ import {
   Crown,
   TrendingUp,
   CheckCircle2,
+  AlertCircle,
 } from "lucide-react";
 
 type TopCompany = {
@@ -26,6 +27,7 @@ type TopCompany = {
 
 export default function SuperadminOverview() {
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [topCompanies, setTopCompanies] = useState<TopCompany[]>([]);
   const [stats, setStats] = useState({
     totalCompanies: 0,
@@ -39,96 +41,39 @@ export default function SuperadminOverview() {
   });
 
   useEffect(() => {
+    let active = true;
     const fetchGlobalStats = async () => {
-      setLoading(true);
-
-      const startOfToday = new Date();
-      startOfToday.setHours(0, 0, 0, 0);
-
       try {
-        const [
-          companiesRes,
-          txRes,
-          visitorCountRes,
-          todayVisitorRes,
-          pendingCountRes,
-          insideCountRes,
-          guardCountRes,
-          visitorIdsRes,
-        ] = await Promise.all([
-          supabase
-            .from("companies")
-            .select("id, name, logo_url, is_locked, subscription_ends_at"),
-          supabase.from("transactions").select("amount").ilike("status", "%completed%"),
-          supabase.from("visitors").select("*", { count: "exact", head: true }),
-          supabase
-            .from("visitors")
-            .select("*", { count: "exact", head: true })
-            .gte("created_at", startOfToday.toISOString()),
-          supabase.from("visitors").select("*", { count: "exact", head: true }).eq("status", "pending"),
-          supabase
-            .from("visitors")
-            .select("*", { count: "exact", head: true })
-            .eq("status", "checked_in"),
-          supabase.from("profiles").select("*", { count: "exact", head: true }).eq("role", "guard"),
-          supabase.from("visitors").select("company_id"),
-        ]);
-
-        const companiesData = companiesRes.data || [];
-        const totalCompanies = companiesData.length;
-        const activeCompanies = companiesData.filter((c) => {
-          const isExpired = c.subscription_ends_at
-            ? new Date(c.subscription_ends_at) < new Date()
-            : true;
-          return !c.is_locked && !isExpired;
-        }).length;
-
-        const txData = txRes.data || [];
-        const totalRevenue = txData.reduce((sum, tx) => sum + (Number(tx.amount) || 0), 0);
-
-        const visitorCount = visitorCountRes.count || 0;
-        const todayVisitorCount = todayVisitorRes.count || 0;
-        const pendingCount = pendingCountRes.count || 0;
-        const insideCount = insideCountRes.count || 0;
-        const guardCount = guardCountRes.count || 0;
-
-        const companyCounts: Record<string, number> = {};
-        (visitorIdsRes.data || []).forEach((v) => {
-          if (v.company_id) {
-            companyCounts[v.company_id] = (companyCounts[v.company_id] || 0) + 1;
-          }
-        });
-
-        const leaderboard = companiesData
-          .map((c) => ({
-            id: c.id,
-            name: c.name,
-            logo_url: c.logo_url || null,
-            visitors: companyCounts[c.id] || 0,
-          }))
-          .sort((a, b) => b.visitors - a.visitors)
-          .slice(0, 6);
+        const res = await authedFetch("/api/superadmin/stats");
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || "Failed to load global statistics.");
+        }
+        if (!active) return;
 
         setStats({
-          totalCompanies,
-          activeCompanies,
-          totalRevenue,
-          totalVisitors: visitorCount,
-          todayVisitors: todayVisitorCount,
-          totalGuards: guardCount,
-          pendingVisitors: pendingCount,
-          insideVisitors: insideCount,
+          totalCompanies: Number(data.totalCompanies || 0),
+          activeCompanies: Number(data.activeCompanies || 0),
+          totalRevenue: Number(data.totalRevenue || 0),
+          totalVisitors: Number(data.totalVisitors || 0),
+          todayVisitors: Number(data.todayVisitors || 0),
+          totalGuards: Number(data.totalGuards || 0),
+          pendingVisitors: Number(data.pendingVisitors || 0),
+          insideVisitors: Number(data.insideVisitors || 0),
         });
-
-        setTopCompanies(leaderboard);
+        setTopCompanies(Array.isArray(data.topCompanies) ? data.topCompanies : []);
       } catch (error) {
-        console.error("Failed to fetch global stats:", error);
+        if (!active) return;
+        setErrorMsg(error instanceof Error ? error.message : "Failed to load global statistics.");
       } finally {
-        setLoading(false);
+        if (active) setLoading(false);
       }
     };
 
-    fetchGlobalStats();
+    void fetchGlobalStats();
+    return () => {
+      active = false;
+    };
   }, []);
 
   return (
@@ -140,6 +85,15 @@ export default function SuperadminOverview() {
       />
 
       <div className="mx-auto max-w-7xl px-4 md:px-6 lg:px-10 mt-6 md:mt-8 space-y-6 md:space-y-8">
+        {errorMsg && (
+          <div
+            role="alert"
+            className="bg-[#FFF4EB] text-[#B4500A] p-4 rounded-[12px] border border-[#F68220]/40 flex items-start gap-3"
+          >
+            <AlertCircle className="w-5 h-5 mt-0.5 shrink-0 text-[#F68220]" />
+            <p className="m-0 font-medium text-sm">{errorMsg}</p>
+          </div>
+        )}
         {loading ? (
           <div className="flex flex-col items-center justify-center py-28 text-[#4A5B70]">
             <Loader2 className="w-11 h-11 animate-spin mb-4 text-[#0A6A90]" />

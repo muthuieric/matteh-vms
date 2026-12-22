@@ -2,12 +2,16 @@
 
 import { useState } from "react";
 import { useRouter } from "next/navigation";
-import { Loader2, Lock, ArrowRight, ShieldCheck, AlertCircle, Eye, EyeOff } from "lucide-react";
+import { Loader2, Lock, ArrowRight, ShieldCheck, AlertCircle } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { Input } from "@/components/ui/input";
+import { PasswordInput } from "@/components/PasswordInput";
 import { Label } from "@/components/ui/label";
 import { supabase } from "@/lib/supabase";
-import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/password-policy-rules";
+import {
+  isStrongPassword,
+  MIN_PASSWORD_LENGTH,
+  PASSWORD_REQUIREMENTS_MESSAGE,
+} from "@/lib/policy";
 import { useToast } from "@/components/ui/toast";
 import { PublicHeader } from "@/components/PublicHeader";
 
@@ -17,8 +21,6 @@ export default function ResetPasswordPage() {
   const [loading, setLoading] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirm, setShowConfirm] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
   const handleSubmit = async (e: React.FormEvent) => {
@@ -97,69 +99,47 @@ export default function ResetPasswordPage() {
               <p id="reset-password-rules" className="m-0 text-xs text-[#4A5B70] leading-relaxed">
                 {PASSWORD_REQUIREMENTS_MESSAGE}
               </p>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4A5B70]" />
-                <Input
-                  id="new-password"
-                  name="password"
-                  required
-                  type={showPassword ? "text" : "password"}
-                  minLength={8}
-                  autoComplete="new-password"
-                  aria-describedby="reset-password-rules"
-                  placeholder="Enter new password"
-                  className="h-11 rounded-lg border-[#C3CCD8] bg-[#F8FAFC] pl-10 pr-10 text-base text-[#0D2842] placeholder:text-[#4A5B70]/70 focus:bg-white md:text-sm"
-                  value={password}
-                  onChange={(e) => {
-                    setPassword(e.target.value);
-                    if (errorMsg) setErrorMsg(null);
-                  }}
-                  disabled={loading}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowPassword(!showPassword)}
-                  aria-pressed={showPassword}
-                  aria-label={showPassword ? "Hide password" : "Show password"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#4A5B70] hover:text-[#0D2842] cursor-pointer"
-                >
-                  {showPassword ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <PasswordInput
+                id="new-password"
+                name="password"
+                required
+                minLength={MIN_PASSWORD_LENGTH}
+                autoComplete="new-password"
+                aria-describedby="reset-password-rules"
+                placeholder="Enter new password"
+                className="h-11 rounded-lg border-[#C3CCD8] bg-[#F8FAFC] text-base text-[#0D2842] placeholder:text-[#4A5B70]/70 focus:bg-white md:text-sm"
+                leadingIcon={<Lock className="h-4 w-4" />}
+                toggleButtonClassName="right-2.5 text-[#4A5B70] hover:text-[#0D2842]"
+                value={password}
+                onChange={(e) => {
+                  setPassword(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                disabled={loading}
+              />
             </div>
 
             <div className="space-y-1.5">
               <Label htmlFor="confirm-password" className="font-semibold text-[#0D2842]">
                 Confirm New Password <span className="text-[#B4500A]">*</span>
               </Label>
-              <div className="relative">
-                <Lock className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-[#4A5B70]" />
-                <Input
-                  id="confirm-password"
-                  name="confirmPassword"
-                  required
-                  type={showConfirm ? "text" : "password"}
-                  minLength={8}
-                  autoComplete="new-password"
-                  placeholder="Retype new password"
-                  className="h-11 rounded-lg border-[#C3CCD8] bg-[#F8FAFC] pl-10 pr-10 text-base text-[#0D2842] placeholder:text-[#4A5B70]/70 focus:bg-white md:text-sm"
-                  value={confirmPassword}
-                  onChange={(e) => {
-                    setConfirmPassword(e.target.value);
-                    if (errorMsg) setErrorMsg(null);
-                  }}
-                  disabled={loading}
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowConfirm(!showConfirm)}
-                  aria-pressed={showConfirm}
-                  aria-label={showConfirm ? "Hide password" : "Show password"}
-                  className="absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#4A5B70] hover:text-[#0D2842] cursor-pointer"
-                >
-                  {showConfirm ? <EyeOff className="h-4 w-4" /> : <Eye className="h-4 w-4" />}
-                </button>
-              </div>
+              <PasswordInput
+                id="confirm-password"
+                name="confirmPassword"
+                required
+                minLength={MIN_PASSWORD_LENGTH}
+                autoComplete="new-password"
+                placeholder="Retype new password"
+                className="h-11 rounded-lg border-[#C3CCD8] bg-[#F8FAFC] text-base text-[#0D2842] placeholder:text-[#4A5B70]/70 focus:bg-white md:text-sm"
+                leadingIcon={<Lock className="h-4 w-4" />}
+                toggleButtonClassName="right-2.5 text-[#4A5B70] hover:text-[#0D2842]"
+                value={confirmPassword}
+                onChange={(e) => {
+                  setConfirmPassword(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
+                disabled={loading}
+              />
             </div>
 
             <Button

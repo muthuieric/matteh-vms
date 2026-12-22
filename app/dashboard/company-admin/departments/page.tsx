@@ -1,8 +1,10 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useCallback, useState, useEffect } from "react";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/client-api";
+import { useToast } from "@/components/ui/toast";
+import { ConfirmDialog } from "@/components/ui/dialogs";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -29,10 +31,19 @@ type Department = { id: string; name: string };
 type Host = { id: string; name: string; phone: string; email: string; department_id: string };
 
 export default function DepartmentsPage() {
+  const { toast } = useToast();
   const [departments, setDepartments] = useState<Department[]>([]);
   const [hosts, setHosts] = useState<Host[]>([]);
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+
+  // Confirm Dialog State
+  const [confirmState, setConfirmState] = useState<{
+    title: string;
+    description: string;
+    onConfirm: () => Promise<void>;
+  } | null>(null);
 
   // Search State
   const [searchQuery, setSearchQuery] = useState("");
@@ -52,18 +63,33 @@ export default function DepartmentsPage() {
   const [editingHostData, setEditingHostData] = useState({ name: "", phone: "", email: "" });
   const [isUpdatingHost, setIsUpdatingHost] = useState(false);
 
-  useEffect(() => {
-    fetchCompanyData();
+  const loadDepartmentsAndHosts = useCallback(async (compId: string) => {
+    try {
+      const [deptsRes, hostsRes] = await Promise.all([
+        authedFetch(`/api/departments?company_id=${compId}`, {}, { cacheTtlMs: 30000 }),
+        authedFetch(`/api/hosts?company_id=${compId}`, {}, { cacheTtlMs: 30000 }),
+      ]);
+      if (deptsRes.ok) {
+        const deptsJson = await deptsRes.json();
+        if (deptsJson.data) setDepartments(deptsJson.data);
+      }
+      if (hostsRes.ok) {
+        const hostsJson = await hostsRes.json();
+        if (hostsJson.data) setHosts(hostsJson.data);
+      }
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load departments and hosts.");
+    }
   }, []);
 
-  const fetchCompanyData = async () => {
+  const fetchCompanyData = useCallback(async () => {
+    setErrorMsg(null);
     try {
       const {
         data: { session },
         error: sessionError,
       } = await supabase.auth.getSession();
       if (sessionError || !session) {
-        console.error("No session found", sessionError);
         setIsLoading(false);
         return;
       }
@@ -75,8 +101,8 @@ export default function DepartmentsPage() {
         .single();
 
       if (profileError) {
-        console.error("Error fetching profile:", profileError);
-        alert(`Error fetching profile: ${profileError.message}`);
+        setErrorMsg(`Error fetching profile: ${profileError.message}`);
+        toast({ type: "error", title: "Profile error", description: profileError.message });
         setIsLoading(false);
         return;
       }
@@ -85,32 +111,23 @@ export default function DepartmentsPage() {
         setCompanyId(profile.company_id);
         await loadDepartmentsAndHosts(profile.company_id);
       } else {
-        alert("Warning: Your profile does not have an assigned company_id.");
+        setErrorMsg("Your profile does not have an assigned building.");
+        toast({
+          type: "error",
+          title: "Missing company",
+          description: "Your profile does not have an assigned company.",
+        });
       }
     } catch (err) {
-      console.error("Unexpected error:", err);
+      setErrorMsg(err instanceof Error ? err.message : "Failed to load workspace.");
     } finally {
       setIsLoading(false);
     }
-  };
+  }, [loadDepartmentsAndHosts, toast]);
 
-  const loadDepartmentsAndHosts = async (compId: string) => {
-    try {
-        const deptsRes = await authedFetch(`/api/departments?company_id=${compId}`, {}, { cacheTtlMs: 30000 });
-        if (deptsRes.ok) {
-          const deptsJson = await deptsRes.json();
-          if (deptsJson.data) setDepartments(deptsJson.data);
-        }
-
-        const hostsRes = await authedFetch(`/api/hosts?company_id=${compId}`, {}, { cacheTtlMs: 30000 });
-      if (hostsRes.ok) {
-        const hostsJson = await hostsRes.json();
-        if (hostsJson.data) setHosts(hostsJson.data);
-      }
-    } catch (err) {
-      console.error("Error fetching data:", err);
-    }
-  };
+  useEffect(() => {
+    void fetchCompanyData();
+  }, [fetchCompanyData]);
 
   // --- DEPARTMENT CRUD ---
   const handleAddDepartment = async (e: React.FormEvent) => {
@@ -125,14 +142,18 @@ export default function DepartmentsPage() {
       });
 
       const result = await response.json();
-      if (!response.ok) return alert(`Failed to save: ${result.error}`);
+      if (!response.ok) {
+        toast({ type: "error", title: "Save failed", description: result.error || "Could not create department." });
+        return;
+      }
 
       if (result.data) {
         setDepartments([...departments, result.data]);
         setNewDeptName("");
+        toast({ type: "success", title: "Department created", description: `${result.data.name} added.` });
       }
-    } catch (err) {
-      alert("An unexpected error occurred while saving.");
+    } catch {
+      toast({ type: "error", title: "Save failed", description: "An unexpected error occurred while saving." });
     }
   };
 
@@ -150,7 +171,7 @@ export default function DepartmentsPage() {
 
       const result = await response.json();
       if (!response.ok) {
-        alert(`Failed to update department: ${result.error}`);
+        toast({ type: "error", title: "Update failed", description: result.error || "Failed to update department." });
         return;
       }
 
@@ -158,32 +179,36 @@ export default function DepartmentsPage() {
         departments.map((d) => (d.id === editingDeptId ? { ...d, name: editingDeptName } : d))
       );
       setEditingDeptId(null);
-    } catch (error) {
-      alert("An error occurred while updating the department.");
+      toast({ type: "success", title: "Department updated", description: "Changes saved." });
+    } catch {
+      toast({ type: "error", title: "Update failed", description: "An error occurred while updating the department." });
     } finally {
       setIsUpdatingDept(false);
     }
   };
 
-  const handleDeleteDepartment = async (id: string, name: string) => {
-    if (
-      !window.confirm(
-        `Are you sure you want to delete the "${name}" department?\n\nAny hosts inside this department will also be removed.`
-      )
-    )
-      return;
+  const handleDeleteDepartment = (id: string, name: string) => {
+    setConfirmState({
+      title: "Delete Department",
+      description: `Are you sure you want to delete the "${name}" department? Any hosts inside this department will also be removed.`,
+      onConfirm: async () => {
+        try {
+          const response = await authedFetch(`/api/departments?id=${id}`, { method: "DELETE" });
+          const result = await response.json();
 
-    try {
-      const response = await authedFetch(`/api/departments?id=${id}`, { method: "DELETE" });
-      const result = await response.json();
+          if (!response.ok) {
+            toast({ type: "error", title: "Delete failed", description: result.error || "Failed to delete department." });
+            return;
+          }
 
-      if (!response.ok) return alert(`Failed to delete: ${result.error}`);
-
-      setDepartments(departments.filter((d) => d.id !== id));
-      setHosts(hosts.filter((h) => h.department_id !== id));
-    } catch (error) {
-      alert("An error occurred while deleting.");
-    }
+          setDepartments((prev) => prev.filter((d) => d.id !== id));
+          setHosts((prev) => prev.filter((h) => h.department_id !== id));
+          toast({ type: "success", title: "Department deleted", description: `"${name}" removed.` });
+        } catch {
+          toast({ type: "error", title: "Delete failed", description: "An error occurred while deleting." });
+        }
+      },
+    });
   };
 
   // --- HOST CRUD ---
@@ -205,20 +230,27 @@ export default function DepartmentsPage() {
       });
 
       const result = await response.json();
-      if (!response.ok) return alert(`Failed to save host: ${result.error}`);
+      if (!response.ok) {
+        toast({ type: "error", title: "Save failed", description: result.error || "Failed to save host." });
+        return;
+      }
 
       if (result.data) {
         setHosts([...hosts, result.data]);
         setNewHost({ name: "", phone: "", email: "" });
         setSelectedDeptId(null);
+        toast({ type: "success", title: "Host added", description: `${result.data.name} saved.` });
       }
-    } catch (err) {
-      alert("An unexpected error occurred while saving.");
+    } catch {
+      toast({ type: "error", title: "Save failed", description: "An unexpected error occurred while saving." });
     }
   };
 
   const handleUpdateHost = async (hostId: string) => {
-    if (!editingHostData.name.trim()) return alert("Host name is required.");
+    if (!editingHostData.name.trim()) {
+      toast({ type: "error", title: "Validation error", description: "Host name is required." });
+      return;
+    }
 
     setIsUpdatingHost(true);
     try {
@@ -235,32 +267,41 @@ export default function DepartmentsPage() {
 
       const result = await response.json();
       if (!response.ok) {
-        alert(`Failed to update host: ${result.error}`);
+        toast({ type: "error", title: "Update failed", description: result.error || "Failed to update host." });
         return;
       }
 
       setHosts(hosts.map((h) => (h.id === hostId ? { ...h, ...editingHostData } : h)));
       setEditingHostId(null);
-    } catch (error) {
-      alert("An error occurred while updating the host.");
+      toast({ type: "success", title: "Host updated", description: "Changes saved." });
+    } catch {
+      toast({ type: "error", title: "Update failed", description: "An error occurred while updating the host." });
     } finally {
       setIsUpdatingHost(false);
     }
   };
 
-  const handleDeleteHost = async (id: string, name: string) => {
-    if (!window.confirm(`Are you sure you want to delete the host "${name}"?`)) return;
+  const handleDeleteHost = (id: string, name: string) => {
+    setConfirmState({
+      title: "Delete Host",
+      description: `Are you sure you want to delete the host "${name}"?`,
+      onConfirm: async () => {
+        try {
+          const response = await authedFetch(`/api/hosts?id=${id}`, { method: "DELETE" });
+          const result = await response.json();
 
-    try {
-      const response = await authedFetch(`/api/hosts?id=${id}`, { method: "DELETE" });
-      const result = await response.json();
+          if (!response.ok) {
+            toast({ type: "error", title: "Delete failed", description: result.error || "Failed to delete host." });
+            return;
+          }
 
-      if (!response.ok) return alert(`Failed to delete: ${result.error}`);
-
-      setHosts(hosts.filter((h) => h.id !== id));
-    } catch (error) {
-      alert("An error occurred while deleting.");
-    }
+          setHosts((prev) => prev.filter((h) => h.id !== id));
+          toast({ type: "success", title: "Host deleted", description: `"${name}" removed.` });
+        } catch {
+          toast({ type: "error", title: "Delete failed", description: "An error occurred while deleting." });
+        }
+      },
+    });
   };
 
   if (isLoading) {
@@ -339,6 +380,14 @@ export default function DepartmentsPage() {
       </header>
 
       <main className="max-w-6xl mx-auto px-6 sm:px-8 py-8 space-y-8">
+        {errorMsg && (
+          <div
+            role="alert"
+            className="rounded-[12px] border border-[#F68220]/40 bg-[#FFF4EB] px-5 py-4 text-sm font-medium text-[#B4500A]"
+          >
+            {errorMsg}
+          </div>
+        )}
         {/* ADD NEW DEPARTMENT CARD */}
         <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden">
           <div className="p-6 sm:p-7 border-b border-[#DCE2EA]">
@@ -690,6 +739,20 @@ export default function DepartmentsPage() {
           )}
         </div>
       </main>
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmState)}
+        title={confirmState?.title || "Confirm"}
+        description={confirmState?.description || ""}
+        confirmLabel="Delete"
+        cancelLabel="Cancel"
+        onConfirm={() => {
+          const action = confirmState?.onConfirm;
+          setConfirmState(null);
+          if (action) void action();
+        }}
+        onClose={() => setConfirmState(null)}
+      />
     </div>
   );
 }

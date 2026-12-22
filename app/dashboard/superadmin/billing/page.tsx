@@ -22,6 +22,7 @@ import { authedFetch } from "@/lib/client-api";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useToast } from "@/components/ui/toast";
 import { PageHeader } from "@/components/PageHeader";
+import { ConfirmDialog } from "@/components/ui/dialogs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
@@ -114,6 +115,7 @@ export default function SuperadminBillingPage() {
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | BillingState | "expiring">("all");
   const [nowMs, setNowMs] = useState(() => Date.now());
+  const [pendingLockCompany, setPendingLockCompany] = useState<Company | null>(null);
 
   const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
@@ -194,15 +196,16 @@ export default function SuperadminBillingPage() {
     };
   }, [profileLoading, isSuperAdmin, fetchCompanies]);
 
-  const handleToggleLock = async (company: Company) => {
-    const nextLocked = !company.is_locked;
-    const confirmed = window.confirm(
-      nextLocked
-        ? `Lock tenant access for "${company.name}"? Guards and admins will be blocked.`
-        : `Unlock tenant access for "${company.name}"?`
-    );
-    if (!confirmed) return;
+  const handleToggleLock = (company: Company) => {
+    setPendingLockCompany(company);
+  };
 
+  const confirmToggleLock = async () => {
+    const company = pendingLockCompany;
+    if (!company) return;
+    setPendingLockCompany(null);
+
+    const nextLocked = !company.is_locked;
     setBusyCompanyId(company.id);
     try {
       const res = await authedFetch(`/api/superadmin/companies/${company.id}/lock`, {
@@ -680,6 +683,20 @@ export default function SuperadminBillingPage() {
           </div>
         </div>
       </div>
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingLockCompany)}
+        title={pendingLockCompany?.is_locked ? "Unlock Tenant" : "Lock Tenant"}
+        description={
+          pendingLockCompany?.is_locked
+            ? `Unlock tenant access for "${pendingLockCompany?.name}"?`
+            : `Lock tenant access for "${pendingLockCompany?.name}"? Guards and admins will be blocked.`
+        }
+        confirmLabel={pendingLockCompany?.is_locked ? "Unlock" : "Lock"}
+        cancelLabel="Cancel"
+        onConfirm={() => void confirmToggleLock()}
+        onClose={() => setPendingLockCompany(null)}
+      />
     </div>
   );
 }

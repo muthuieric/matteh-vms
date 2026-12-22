@@ -129,15 +129,6 @@ async function parsePayHeroResponse(response: Response, endpointUrl: string, pay
   const data = await readPayHeroResponseBody(response);
 
   if (!response.ok) {
-    console.error("PayHero API error", {
-      status: response.status,
-      endpointUrl,
-      responseBody: JSON.stringify(data, null, 2),
-      payload: payload
-        ? JSON.stringify({ ...payload, phone_number: "[redacted]" }, null, 2)
-        : null,
-    });
-
     throw new PayHeroRequestError(getPayHeroErrorMessage(response.status, data), response.status, data, endpointUrl, payload);
   }
 

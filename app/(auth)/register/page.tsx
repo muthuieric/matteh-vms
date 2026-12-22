@@ -5,8 +5,6 @@ import Link from "next/link";
 import {
   ShieldCheck,
   Building2,
-  Eye,
-  EyeOff,
   ArrowRight,
   ArrowLeft,
   Loader2,
@@ -15,17 +13,15 @@ import {
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PasswordInput } from "@/components/PasswordInput";
 import { useToast } from "@/components/ui/toast";
-import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/password-policy-rules";
+import {
+  isStrongPassword,
+  MIN_PASSWORD_LENGTH,
+  PASSWORD_REQUIREMENTS_MESSAGE,
+} from "@/lib/policy";
+import { isValidKenyanPhone, requireKenyanPhoneNumber } from "@/lib/validation";
 import { AuthBrandAside } from "@/components/AuthBrandAside";
-
-function normalizeKenyanPhone(raw: string): string | null {
-  const digits = raw.replace(/\D/g, "");
-  if (/^254[17]\d{8}$/.test(digits)) return digits;
-  if (/^0[17]\d{8}$/.test(digits)) return `254${digits.slice(1)}`;
-  if (/^[17]\d{8}$/.test(digits)) return `254${digits}`;
-  return null;
-}
 
 export default function RegisterPage() {
   const { toast } = useToast();
@@ -33,8 +29,6 @@ export default function RegisterPage() {
   const [success, setSuccess] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [consent, setConsent] = useState(false);
   const [logoFile, setLogoFile] = useState<File | null>(null);
   const logoInputRef = useRef<HTMLInputElement>(null);
@@ -73,7 +67,7 @@ export default function RegisterPage() {
         break;
       case "phone":
         if (!value.trim()) return "Mobile number is required.";
-        if (!normalizeKenyanPhone(value)) {
+        if (!isValidKenyanPhone(value)) {
           return "Enter a valid Kenyan mobile number (e.g. 712 345 678 or 0712345678).";
         }
         break;
@@ -160,7 +154,7 @@ export default function RegisterPage() {
       return;
     }
 
-    const normalizedPhone = normalizeKenyanPhone(formData.phone) || formData.phone.trim();
+    const normalizedPhone = requireKenyanPhoneNumber(formData.phone);
 
     setLoading(true);
     try {
@@ -194,7 +188,6 @@ export default function RegisterPage() {
         });
       }
     } catch (error) {
-      console.error(error);
       toast({
         type: "error",
         title: "Registration error",
@@ -485,30 +478,21 @@ export default function RegisterPage() {
                       <Label htmlFor="reg-password" className="text-[14px] font-medium text-[#0D2842]">
                         Password <span className="text-[#B4500A]">*</span>
                       </Label>
-                      <div className="relative">
-                        <Input
-                          id="reg-password"
-                          name="password"
-                          required
-                          type={showPassword ? "text" : "password"}
-                          placeholder="••••••••"
-                          className="h-[46px] px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] pr-11 placeholder:text-[#4A5B70]/70 focus:bg-white"
-                          value={formData.password}
-                          onChange={handleChange}
-                          onBlur={handleBlur}
-                          aria-invalid={errors.password ? "true" : "false"}
-                          aria-describedby={errors.password ? "pw-error" : undefined}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowPassword(!showPassword)}
-                          aria-pressed={showPassword}
-                          aria-label={showPassword ? "Hide password" : "Show password"}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#4A5B70] hover:text-[#0D2842] cursor-pointer"
-                        >
-                          {showPassword ? <EyeOff className="w-4 h-4" /> : <Eye className="w-4 h-4" />}
-                        </button>
-                      </div>
+                      <PasswordInput
+                        id="reg-password"
+                        name="password"
+                        required
+                        minLength={MIN_PASSWORD_LENGTH}
+                        placeholder="••••••••"
+                        className="h-[46px] px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] pr-11 placeholder:text-[#4A5B70]/70 focus:bg-white"
+                        value={formData.password}
+                        onChange={handleChange}
+                        onBlur={handleBlur}
+                        aria-invalid={errors.password ? "true" : "false"}
+                        aria-describedby={errors.password ? "pw-error" : undefined}
+                        toggleButtonClassName="right-3 text-[#4A5B70] hover:text-[#0D2842]"
+                        toggleIconClassName="w-4 h-4"
+                      />
                       {errors.password && (
                         <p id="pw-error" className="m-0 text-[13px] text-[#B4500A] font-medium">
                           {errors.password}
@@ -523,34 +507,21 @@ export default function RegisterPage() {
                       >
                         Confirm password <span className="text-[#B4500A]">*</span>
                       </Label>
-                      <div className="relative">
-                        <Input
-                          id="reg-confirmPassword"
-                          name="confirmPassword"
-                          required
-                          type={showConfirmPassword ? "text" : "password"}
-                          placeholder="••••••••"
-                          className="h-[46px] px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] pr-11 placeholder:text-[#4A5B70]/70 focus:bg-white"
-                          value={formData.confirmPassword}
-                          onChange={handleChange}
-                          onBlur={handleBlur}
-                          aria-invalid={errors.confirmPassword ? "true" : "false"}
-                          aria-describedby={errors.confirmPassword ? "pw2-error" : undefined}
-                        />
-                        <button
-                          type="button"
-                          onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                          aria-pressed={showConfirmPassword}
-                          aria-label={showConfirmPassword ? "Hide password" : "Show password"}
-                          className="absolute right-3 top-1/2 -translate-y-1/2 p-1 text-[#4A5B70] hover:text-[#0D2842] cursor-pointer"
-                        >
-                          {showConfirmPassword ? (
-                            <EyeOff className="w-4 h-4" />
-                          ) : (
-                            <Eye className="w-4 h-4" />
-                          )}
-                        </button>
-                      </div>
+                      <PasswordInput
+                        id="reg-confirmPassword"
+                        name="confirmPassword"
+                        required
+                        minLength={MIN_PASSWORD_LENGTH}
+                        placeholder="••••••••"
+                        className="h-[46px] px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] pr-11 placeholder:text-[#4A5B70]/70 focus:bg-white"
+                        value={formData.confirmPassword}
+                        onChange={handleChange}
+                        onBlur={handleBlur}
+                        aria-invalid={errors.confirmPassword ? "true" : "false"}
+                        aria-describedby={errors.confirmPassword ? "pw2-error" : undefined}
+                        toggleButtonClassName="right-3 text-[#4A5B70] hover:text-[#0D2842]"
+                        toggleIconClassName="w-4 h-4"
+                      />
                       {errors.confirmPassword && (
                         <p id="pw2-error" className="m-0 text-[13px] text-[#B4500A] font-medium">
                           {errors.confirmPassword}
@@ -560,7 +531,7 @@ export default function RegisterPage() {
                   </div>
 
                   <p className="m-0 text-[12px] leading-relaxed text-[#4A5B70]">
-                    At least 10 characters, with an uppercase letter, a number and a symbol.
+                    {PASSWORD_REQUIREMENTS_MESSAGE}
                   </p>
                 </fieldset>
 

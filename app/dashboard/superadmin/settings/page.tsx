@@ -2,11 +2,12 @@
 
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/PageHeader";
+import { PasswordRuleChecklist } from "@/components/PasswordRuleChecklist";
+import { PasswordInput } from "@/components/PasswordInput";
 import { useToast } from "@/components/ui/toast";
-import { PASSWORD_RULES, validatePassword } from "@/lib/password";
+import { MIN_PASSWORD_LENGTH, validatePassword } from "@/lib/policy";
 import {
   KeyRound,
   Mail,
@@ -15,10 +16,6 @@ import {
   CheckCircle2,
   AlertCircle,
   ShieldCheck,
-  Eye,
-  EyeOff,
-  Check,
-  Circle,
 } from "lucide-react";
 
 export default function SuperAdminSettingsPage() {
@@ -31,8 +28,6 @@ export default function SuperAdminSettingsPage() {
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loadingPass, setLoadingPass] = useState(false);
-  const [showNewPassword, setShowNewPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
@@ -56,14 +51,18 @@ export default function SuperAdminSettingsPage() {
           setUserName("Super Admin");
         }
       } catch (err) {
-        console.error("Failed to load super admin profile:", err);
+        toast({
+          type: "error",
+          title: "Profile load failed",
+          description: err instanceof Error ? err.message : "Could not load your profile.",
+        });
       } finally {
         setLoadingProfile(false);
       }
     };
 
     void loadProfile();
-  }, []);
+  }, [toast]);
 
   const passwordCheck = validatePassword(newPassword);
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
@@ -230,79 +229,34 @@ export default function SuperAdminSettingsPage() {
                     <Label className="text-[14px] font-medium text-[#0D2842]">
                       New Password <span className="text-[#B4500A]">*</span>
                     </Label>
-                    <div className="relative">
-                      <Input
-                        type={showNewPassword ? "text" : "password"}
-                        required
-                        minLength={8}
-                        value={newPassword}
-                        onChange={(e) => setNewPassword(e.target.value)}
-                        className="h-[48px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white pr-10"
-                        placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowNewPassword(!showNewPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4A5B70] hover:text-[#0D2842] transition-colors cursor-pointer"
-                        aria-label={showNewPassword ? "Hide password" : "Show password"}
-                      >
-                        {showNewPassword ? (
-                          <EyeOff className="w-5 h-5" />
-                        ) : (
-                          <Eye className="w-5 h-5" />
-                        )}
-                      </button>
-                    </div>
+                    <PasswordInput
+                      required
+                      minLength={MIN_PASSWORD_LENGTH}
+                      value={newPassword}
+                      onChange={(e) => setNewPassword(e.target.value)}
+                      className="h-[48px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
+                      placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol"
+                      toggleButtonClassName="right-3 text-[#4A5B70] hover:text-[#0D2842]"
+                      toggleIconClassName="w-5 h-5"
+                    />
 
-                    <ul className="mt-2 space-y-1 text-xs">
-                      {PASSWORD_RULES.map((rule) => {
-                        const passed = rule.test(newPassword);
-                        return (
-                          <li
-                            key={rule.id}
-                            className={`flex items-center gap-1.5 ${
-                              passed ? "text-[#166534] font-medium" : "text-[#4A5B70]"
-                            }`}
-                          >
-                            {passed ? (
-                              <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
-                            ) : (
-                              <Circle className="w-3 h-3 text-[#94A3B8] shrink-0" />
-                            )}
-                            <span>{rule.label}</span>
-                          </li>
-                        );
-                      })}
-                    </ul>
+                    <PasswordRuleChecklist password={newPassword} />
                   </div>
 
                   <div className="space-y-2">
                     <Label className="text-[14px] font-medium text-[#0D2842]">
                       Confirm New Password <span className="text-[#B4500A]">*</span>
                     </Label>
-                    <div className="relative">
-                      <Input
-                        type={showConfirmPassword ? "text" : "password"}
-                        required
-                        minLength={8}
-                        value={confirmPassword}
-                        onChange={(e) => setConfirmPassword(e.target.value)}
-                        className="h-[48px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white pr-10"
-                        placeholder="Type password again"
-                      />
-                      <button
-                        type="button"
-                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4A5B70] hover:text-[#0D2842] transition-colors cursor-pointer"
-                        aria-label={showConfirmPassword ? "Hide password" : "Show password"}
-                      >
-                        {showConfirmPassword ? (
-                          <EyeOff className="w-5 h-5" />
-                        ) : (
-                          <Eye className="w-5 h-5" />
-                        )}
-                      </button>
-                    </div>
+                    <PasswordInput
+                      required
+                      minLength={MIN_PASSWORD_LENGTH}
+                      value={confirmPassword}
+                      onChange={(e) => setConfirmPassword(e.target.value)}
+                      className="h-[48px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
+                      placeholder="Type password again"
+                      toggleButtonClassName="right-3 text-[#4A5B70] hover:text-[#0D2842]"
+                      toggleIconClassName="w-5 h-5"
+                    />
                   </div>
 
                   <div className="pt-3">

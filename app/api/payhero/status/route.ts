@@ -6,15 +6,14 @@ import {
 } from "@/lib/billing/server";
 import { getPayHeroTransactionStatus, normalizePayHeroProviderStatus } from "@/lib/payhero";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
-
-const SAFE_REF_REGEX = /^[A-Za-z0-9._-]{3,128}$/;
+import { safeNumber, sanitizeSafeReference } from "@/lib/validation";
 
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
-    const reference = (searchParams.get("reference") || "").trim();
+    const reference = sanitizeSafeReference(searchParams.get("reference"));
 
-    if (!reference || !SAFE_REF_REGEX.test(reference)) {
+    if (!reference) {
       return NextResponse.json({ error: "Invalid transaction reference." }, { status: 400 });
     }
 
@@ -46,6 +45,23 @@ export async function GET(req: Request) {
 
     const statusData = await getPayHeroTransactionStatus(reference);
     const normalizedStatus = normalizePayHeroProviderStatus(statusData);
+    const expectedAmount = Number(existing.amount || 0);
+    const providerAmount = safeNumber(statusData.Amount ?? statusData.amount, expectedAmount);
+
+    if (normalizedStatus === "paid" && Math.round(providerAmount) !== Math.round(expectedAmount)) {
+      await supabaseAdmin
+        .from("transactions")
+        .update({
+          status: "failed",
+          raw_callback_payload: statusData,
+          updated_at: new Date().toISOString(),
+        })
+        .eq("id", existing.id)
+        .neq("status", "paid");
+      await reconcileCompanyBilling(existing.company_id);
+      return NextResponse.json({ error: "Payment amount mismatch." }, { status: 400 });
+    }
+
     const paidAt =
       normalizedStatus === "paid"
         ? existing.paid_at || new Date().toISOString()
@@ -68,7 +84,7 @@ export async function GET(req: Request) {
         const paidPeriod = await markCompanyPaymentSuccessful(
           existing.company_id,
           paidAt,
-          Number(existing.amount || 0)
+          expectedAmount
         );
         if (paidPeriod) {
           await supabaseAdmin

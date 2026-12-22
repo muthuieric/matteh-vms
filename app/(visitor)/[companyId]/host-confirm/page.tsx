@@ -82,8 +82,7 @@ function HostConfirmContent() {
       }
 
       setStep(3);
-    } catch (err) {
-      console.error(err);
+    } catch {
       setErrorMsg("Failed to confirm visit. Please try again.");
     } finally {
       setIsLoading(false);

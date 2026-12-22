@@ -1,7 +1,14 @@
 export const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+export const SAFE_REF_REGEX = /^[A-Za-z0-9._-]{3,128}$/;
 
 export function isValidEmail(value: string): boolean {
   return EMAIL_REGEX.test(value.trim());
+}
+
+export function sanitizeSafeReference(value: unknown): string {
+  if (typeof value !== "string") return "";
+  const trimmed = value.trim();
+  return SAFE_REF_REGEX.test(trimmed) ? trimmed : "";
 }
 
 export function isUuid(value: unknown): value is string {
@@ -180,4 +187,3 @@ export function validateUuid(value: unknown, field = "id"): ValidationResult<str
     ? { ok: true, data: value as string }
     : { ok: false, error: `${field} must be a valid UUID` };
 }
-

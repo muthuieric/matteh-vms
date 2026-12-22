@@ -38,14 +38,14 @@ export async function POST(request: Request) {
     return NextResponse.json({ success: true, data });
   } catch (error) {
     if (error instanceof SmsConfigError) {
-      console.error("SMS not configured:", error.message);
+      console.warn("SMS not configured:", error.message);
       return NextResponse.json(
         { error: "SMS is not configured on the server." },
         { status: 500 }
       );
     }
     if (error instanceof SmsDeliveryError) {
-      console.error("SMS delivery failed:", error.message);
+      console.warn("SMS delivery failed:", error.message);
       return NextResponse.json({ error: error.message }, { status: 502 });
     }
     // Invalid phone format from sendSms validation

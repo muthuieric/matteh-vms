@@ -3,6 +3,7 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { compressImage } from "@/lib/image-compression";
+import { useToast } from "@/components/ui/toast";
 
 type CustomField = {
   id: string;
@@ -38,6 +39,7 @@ interface UseGateCheckInProps {
 }
 
 export function useGateCheckIn({ companyId, urlGateId }: UseGateCheckInProps) {
+  const { toast } = useToast();
   const [loading, setLoading] = useState(true);
   const [companyName, setCompanyName] = useState("");
   const [accessDenied, setAccessDenied] = useState(false);
@@ -121,14 +123,18 @@ export function useGateCheckIn({ companyId, urlGateId }: UseGateCheckInProps) {
           if (hostsJson.data) setHosts(hostsJson.data);
         }
       } catch (err) {
-        console.error("Error fetching hosts/departments", err);
+        toast({
+          type: "error",
+          title: "Unable to load visitor details",
+          description: err instanceof Error ? err.message : "Please refresh and try again.",
+        });
       }
 
       setLoading(false);
     };
 
     fetchCompanyData();
-  }, [companyId]);
+  }, [companyId, toast]);
 
   const handleImageCapture = async (file: File) => {
     try {
@@ -156,8 +162,7 @@ export function useGateCheckIn({ companyId, urlGateId }: UseGateCheckInProps) {
           alert("Could not read the ID clearly. Please type it manually.");
         }
       };
-    } catch (error) {
-      console.error(error);
+    } catch {
       alert("Error scanning ID. Please try manually.");
     }
   };
@@ -339,14 +344,20 @@ export function useGateCheckIn({ companyId, urlGateId }: UseGateCheckInProps) {
               }),
             });
           } catch (notifyError) {
-            console.error("Failed to trigger host notification:", notifyError);
+            toast({
+              type: "error",
+              title: "Host notification failed",
+              description:
+                notifyError instanceof Error
+                  ? notifyError.message
+                  : "The visitor was checked in, but the host could not be notified.",
+            });
           }
         }
       }
 
       setSubmitted(true);
     } catch (err: unknown) {
-      console.error(err);
       alert(err instanceof Error ? err.message : "Failed to submit registration.");
     } finally {
       setIsSubmitting(false);

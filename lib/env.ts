@@ -53,7 +53,7 @@ export function validateServerEnv(): { missing: string[]; warnings: string[] } {
   }
 
   if (warnings.length > 0) {
-    console.error(
+    console.warn(
       `[DPA/SECURITY WARNING] Missing recommended environment variables: ${warnings.join(
         ", "
       )}. Related features (encryption, SMS, email, cron) will be unavailable.`

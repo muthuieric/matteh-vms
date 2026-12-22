@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
 import { assertResourceCompanyAccess } from "@/lib/api-resources";
 import { isUuid } from "@/lib/validation";
-import { generateTemporaryPassword } from "@/lib/password-policy";
+import { generateTemporaryPassword } from "@/lib/policy";
 
 export async function POST(request: Request) {
   try {

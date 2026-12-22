@@ -1,10 +1,11 @@
 "use client";
 
 import { useState } from "react";
-import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2, Eye, EyeOff, X, Check, Circle } from "lucide-react";
-import { PASSWORD_RULES, validatePassword } from "@/lib/password";
+import { Loader2, X } from "lucide-react";
+import { PasswordInput } from "@/components/PasswordInput";
+import { PasswordRuleChecklist } from "@/components/PasswordRuleChecklist";
+import { MIN_PASSWORD_LENGTH, validatePassword } from "@/lib/policy";
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
@@ -24,7 +25,6 @@ export function ChangePasswordModal({
   isChangingPassword,
 }: ChangePasswordModalProps) {
   const [newPassword, setNewPassword] = useState("");
-  const [showChangePassword, setShowChangePassword] = useState(false);
   const [passwordError, setPasswordError] = useState<string | null>(null);
 
   if (!isOpen) return null;
@@ -77,49 +77,21 @@ export function ChangePasswordModal({
               <Label className="text-[14px] font-medium text-[#0D2842]">
                 New Password <span className="text-[#B4500A]">*</span>
               </Label>
-              <div className="relative">
-                <Input
-                  required
-                  type={showChangePassword ? "text" : "password"}
-                  placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol"
-                  minLength={8}
-                  value={newPassword}
-                  onChange={(e) => {
-                    setNewPassword(e.target.value);
-                    if (passwordError) setPasswordError(null);
-                  }}
-                  className="h-[46px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white pr-10"
-                />
-                <button
-                  type="button"
-                  onClick={() => setShowChangePassword(!showChangePassword)}
-                  className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4A5B70] hover:text-[#0D2842] transition-colors cursor-pointer"
-                  aria-label={showChangePassword ? "Hide password" : "Show password"}
-                >
-                  {showChangePassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
-                </button>
-              </div>
+              <PasswordInput
+                required
+                placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol"
+                minLength={MIN_PASSWORD_LENGTH}
+                value={newPassword}
+                onChange={(e) => {
+                  setNewPassword(e.target.value);
+                  if (passwordError) setPasswordError(null);
+                }}
+                className="h-[46px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
+                toggleButtonClassName="right-3 text-[#4A5B70] hover:text-[#0D2842]"
+                toggleIconClassName="w-5 h-5"
+              />
 
-              <ul className="mt-2 space-y-1 text-xs">
-                {PASSWORD_RULES.map((rule) => {
-                  const passed = rule.test(newPassword);
-                  return (
-                    <li
-                      key={rule.id}
-                      className={`flex items-center gap-1.5 ${
-                        passed ? "text-[#166534] font-medium" : "text-[#4A5B70]"
-                      }`}
-                    >
-                      {passed ? (
-                        <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
-                      ) : (
-                        <Circle className="w-3 h-3 text-[#94A3B8] shrink-0" />
-                      )}
-                      <span>{rule.label}</span>
-                    </li>
-                  );
-                })}
-              </ul>
+              <PasswordRuleChecklist password={newPassword} />
 
               {passwordError && (
                 <p className="m-0 text-xs font-medium text-[#B4500A]">{passwordError}</p>

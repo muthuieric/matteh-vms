@@ -5,7 +5,7 @@ import {
   apiErrorResponse,
 } from "@/lib/api-auth";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/password-policy";
+import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/policy";
 import { isUuid } from "@/lib/validation";
 
 export async function PATCH(

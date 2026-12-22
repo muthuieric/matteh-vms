@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { isValidKenyanPhone, requireKenyanPhoneNumber } from "@/lib/validation";
-import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/password-policy";
+import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/policy";
 import { rateLimit, getClientIp } from "@/lib/rate-limit";
 import { sendNewRegistrationAlert, ADMIN_NOTIFICATION_EMAIL } from "@/lib/email";
 

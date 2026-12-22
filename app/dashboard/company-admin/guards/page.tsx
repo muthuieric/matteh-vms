@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import { Shield, Plus } from "lucide-react";
+import { ConfirmDialog } from "@/components/ui/dialogs";
 import { useGuards } from "./_hooks/useGuards";
 import { GateSection } from "./_components/GateSection";
 import { GuardTableSection } from "./_components/GuardTableSection";
@@ -15,6 +16,8 @@ export default function ManageGuards() {
     guards,
     gates,
     loading,
+    confirmState,
+    setConfirmState,
     handleCreateGate,
     handleUpdateGate,
     handleDeleteGate,
@@ -31,7 +34,12 @@ export default function ManageGuards() {
   const [showPasswordModal, setShowPasswordModal] = useState(false);
 
   // Edit guard form state
-  const [editingGuardData, setEditingGuardData] = useState({ id: "", name: "", gateId: "" });
+  const [editingGuardData, setEditingGuardData] = useState({
+    id: "",
+    name: "",
+    phone: "",
+    gateId: "",
+  });
 
   // Change password form state
   const [passwordGuard, setPasswordGuardData] = useState({ id: "", name: "" });
@@ -41,10 +49,16 @@ export default function ManageGuards() {
   const [editingGateId, setEditingGateId] = useState<string | null>(null);
   const [editingGateName, setEditingGateName] = useState("");
 
-  const openEditGuardModal = (guard: { id: string; full_name: string; gate_id: string | null }) => {
+  const openEditGuardModal = (guard: {
+    id: string;
+    full_name: string;
+    phone?: string | null;
+    gate_id: string | null;
+  }) => {
     setEditingGuardData({
       id: guard.id,
       name: guard.full_name,
+      phone: guard.phone || "",
       gateId: guard.gate_id || "",
     });
     setShowEditGuardModal(true);
@@ -164,9 +178,11 @@ export default function ManageGuards() {
       />
 
       <EditGuardModal
+        key={`${editingGuardData.id}-${showEditGuardModal}`}
         isOpen={showEditGuardModal}
         guardId={editingGuardData.id}
         guardName={editingGuardData.name}
+        guardPhone={editingGuardData.phone}
         gateId={editingGuardData.gateId}
         gates={gates}
         onClose={() => setShowEditGuardModal(false)}
@@ -181,6 +197,20 @@ export default function ManageGuards() {
         onClose={() => setShowPasswordModal(false)}
         onSubmit={handleChangePassword}
         isChangingPassword={false}
+      />
+
+      <ConfirmDialog
+        isOpen={Boolean(confirmState)}
+        title={confirmState?.title || "Confirm"}
+        description={confirmState?.description || ""}
+        confirmLabel={confirmState?.confirmLabel || "Confirm"}
+        cancelLabel="Cancel"
+        onConfirm={() => {
+          const action = confirmState?.onConfirm;
+          setConfirmState(null);
+          if (action) void action();
+        }}
+        onClose={() => setConfirmState(null)}
       />
     </div>
   );

@@ -121,10 +121,22 @@ export function useBilling() {
     setIsPaying(true);
 
     try {
+      const idempotencyKey =
+        typeof crypto !== "undefined" && typeof crypto.randomUUID === "function"
+          ? crypto.randomUUID()
+          : `pay-${companyId}-${Date.now()}`;
+
       const response = await authedFetch("/api/payhero/initiate", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyId, phoneNumber: phoneNumber.trim() }),
+        headers: {
+          "Content-Type": "application/json",
+          "Idempotency-Key": idempotencyKey,
+        },
+        body: JSON.stringify({
+          companyId,
+          phoneNumber: phoneNumber.trim(),
+          idempotencyKey,
+        }),
       });
 
       const data = await response.json();
@@ -144,7 +156,6 @@ export function useBilling() {
         loadBillingData(true);
       }, 3500);
     } catch (error) {
-      console.error(error);
       toast({
         type: "error",
         title: "Payment failed",
@@ -161,9 +172,10 @@ export function useBilling() {
   const handleCheckStatus = async (reference: string) => {
     setCheckingRef(reference);
     try {
-      const response = await authedFetch(`/api/payhero/status?reference=${reference}`, {
-        headers: {},
-      });
+      const response = await authedFetch(
+        `/api/payhero/status?reference=${encodeURIComponent(reference)}`,
+        { headers: {} }
+      );
       const data = await response.json();
 
       if (!response.ok) {

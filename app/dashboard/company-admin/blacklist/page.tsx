@@ -1,8 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/client-api";
+import { useToast } from "@/components/ui/toast";
+import { ConfirmDialog } from "@/components/ui/dialogs";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -20,47 +22,54 @@ type RedFlag = {
 };
 
 export default function BlacklistPage() {
+  const { toast } = useToast();
   const [companyId, setCompanyId] = useState<string | null>(null);
   const [redFlags, setRedFlags] = useState<RedFlag[]>([]);
   const [loading, setLoading] = useState(true);
+  const [errorMsg, setErrorMsg] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState("");
+  const [pendingDelete, setPendingDelete] = useState<{ id: string; name: string } | null>(null);
 
   // Red Flag Form State
   const [showRedFlagModal, setShowRedFlagModal] = useState(false);
   const [isSubmittingRedFlag, setIsSubmittingRedFlag] = useState(false);
   const [newRedFlag, setNewRedFlag] = useState({ name: "", id_number: "", phone: "", reason: "" });
 
-  useEffect(() => {
-    fetchData();
-  }, []);
-
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
     setLoading(true);
-    const { data: authData } = await supabase.auth.getUser();
+    setErrorMsg(null);
+    try {
+      const { data: authData } = await supabase.auth.getUser();
 
-    if (authData?.user) {
-      const { data: profileData } = await supabase
-        .from("profiles")
-        .select("company_id")
-        .eq("id", authData.user.id)
-        .single();
+      if (authData?.user) {
+        const { data: profileData } = await supabase
+          .from("profiles")
+          .select("company_id")
+          .eq("id", authData.user.id)
+          .single();
 
-      if (profileData?.company_id) {
-        setCompanyId(profileData.company_id);
+        if (profileData?.company_id) {
+          setCompanyId(profileData.company_id);
 
-        try {
           const res = await authedFetch(`/api/red-flags?company_id=${profileData.company_id}`);
-          if (res.ok) {
-            const json = await res.json();
-            if (json.data) setRedFlags(json.data);
+          const json = await res.json().catch(() => ({}));
+          if (!res.ok) {
+            throw new Error(json.error || "Could not load restricted visitors.");
           }
-        } catch (err) {
-          console.error("Error fetching red flags:", err);
+          if (json.data) setRedFlags(json.data);
         }
       }
+    } catch (err) {
+      const message = err instanceof Error ? err.message : "Error fetching red flags.";
+      setErrorMsg(message);
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
-  };
+  }, []);
+
+  useEffect(() => {
+    void fetchData();
+  }, [fetchData]);
 
   const handleCreateRedFlag = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -93,24 +102,31 @@ export default function BlacklistPage() {
 
       setNewRedFlag({ name: "", id_number: "", phone: "", reason: "" });
       setShowRedFlagModal(false);
-      fetchData();
+      toast({
+        type: "success",
+        title: "Red flag added",
+        description: `${newRedFlag.name} has been added to the restriction list.`,
+      });
+      await fetchData();
     } catch (error) {
-      console.error(error);
       const message = error instanceof Error ? error.message : "Failed to add red flag.";
-      alert(message || "Failed to add red flag. Make sure the API route exists.");
+      toast({ type: "error", title: "Save failed", description: message });
     } finally {
       setIsSubmittingRedFlag(false);
     }
   };
 
-  const handleDeleteRedFlag = async (id: string, name: string) => {
-    const confirmDelete = window.confirm(
-      `Are you sure you want to remove the red flag for ${name}? They will be allowed to enter the building again.`
-    );
-    if (!confirmDelete) return;
+  const handleDeleteRedFlag = (id: string, name: string) => {
+    setPendingDelete({ id, name });
+  };
+
+  const confirmDeleteRedFlag = async () => {
+    const target = pendingDelete;
+    if (!target) return;
+    setPendingDelete(null);
 
     try {
-      const response = await authedFetch(`/api/red-flags?id=${id}`, {
+      const response = await authedFetch(`/api/red-flags?id=${target.id}`, {
         method: "DELETE",
       });
 
@@ -120,11 +136,15 @@ export default function BlacklistPage() {
         throw new Error(result.error);
       }
 
-      setRedFlags((prev) => prev.filter((r) => r.id !== id));
+      setRedFlags((prev) => prev.filter((r) => r.id !== target.id));
+      toast({
+        type: "success",
+        title: "Restriction removed",
+        description: `${target.name} has been removed from the restriction list.`,
+      });
     } catch (error) {
-      console.error(error);
       const message = error instanceof Error ? error.message : "Failed to remove red flag.";
-      alert(message || "Failed to remove red flag.");
+      toast({ type: "error", title: "Remove failed", description: message });
     }
   };
 
@@ -207,6 +227,14 @@ export default function BlacklistPage() {
       </header>
 
       <main className="max-w-6xl mx-auto px-6 sm:px-8 py-8 space-y-6">
+        {errorMsg && (
+          <div
+            role="alert"
+            className="rounded-[12px] border border-[#F68220]/40 bg-[#FFF4EB] px-5 py-4 text-sm font-medium text-[#B4500A]"
+          >
+            {errorMsg}
+          </div>
+        )}
         {/* RED FLAGS / BLACKLIST TABLE CARD */}
         <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden">
           <div className="p-6 sm:p-7 border-b border-[#DCE2EA] flex flex-col md:flex-row md:items-center justify-between gap-4">
@@ -437,6 +465,16 @@ export default function BlacklistPage() {
           </div>
         </div>
       )}
+
+      <ConfirmDialog
+        isOpen={Boolean(pendingDelete)}
+        title="Remove Red Flag"
+        description={`Are you sure you want to remove the red flag for ${pendingDelete?.name ?? "this visitor"}? They will be allowed to enter the building again.`}
+        confirmLabel="Remove"
+        cancelLabel="Cancel"
+        onConfirm={() => void confirmDeleteRedFlag()}
+        onClose={() => setPendingDelete(null)}
+      />
     </div>
   );
 }

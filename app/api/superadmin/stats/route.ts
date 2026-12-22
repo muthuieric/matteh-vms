@@ -1,12 +1,11 @@
 import { NextResponse } from "next/server";
-import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
 
 export const dynamic = "force-dynamic";
 
 export async function GET(request: Request) {
   try {
-    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+    const { supabaseAdmin } = await requireRequestAuth(request, {
       roles: ["super_admin"],
     });
 
@@ -90,6 +89,6 @@ export async function GET(request: Request) {
       topCompanies,
     });
   } catch (error) {
-    return NextResponse.json({ error: "Superadmin stats could not be loaded." }, { status: 500 });
+    return apiErrorResponse(error, "Superadmin stats could not be loaded.");
   }
 }

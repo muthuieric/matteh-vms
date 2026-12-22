@@ -2,9 +2,8 @@ import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
 import { createSupabaseAdmin } from "@/lib/billing/server";
-import { isUuid } from "@/lib/validation";
+import { isUuid, isValidKenyanPhone, requireKenyanPhoneNumber } from "@/lib/validation";
 
-const PHONE_REGEX = /^254[17]\d{8}$/;
 const IDEMPOTENCY_KEY_REGEX = /^[A-Za-z0-9._-]{8,128}$/;
 
 // Fallback server-side plan catalog (prefer reading active pricing from DB if available).
@@ -14,13 +13,9 @@ const SERVER_PLAN_PRICES_KES: Record<string, { amount: number; months: number; l
   annual_enterprise: { amount: 22000, months: 12, label: "Annual Enterprise" },
 };
 
-function normalizeKenyanPhone(raw: unknown): string | null {
+function normalizePaymentPhone(raw: unknown): string | null {
   if (typeof raw !== "string") return null;
-  const digits = raw.replace(/\D/g, "");
-  if (PHONE_REGEX.test(digits)) return digits;
-  if (/^0[17]\d{8}$/.test(digits)) return `254${digits.slice(1)}`;
-  if (/^[17]\d{8}$/.test(digits)) return `254${digits}`;
-  return null;
+  return isValidKenyanPhone(raw) ? requireKenyanPhoneNumber(raw) : null;
 }
 
 function sanitizeIdempotencyKey(req: Request, bodyKey: unknown): string | null {
@@ -85,7 +80,7 @@ export async function POST(req: Request) {
 
     assertCompanyAccess(ctx, companyId);
 
-    const phoneNumber = normalizeKenyanPhone(body.phoneNumber ?? body.phone);
+    const phoneNumber = normalizePaymentPhone(body.phoneNumber ?? body.phone);
     if (!phoneNumber) {
       return NextResponse.json(
         { error: "Enter a valid Kenyan M-Pesa phone number (2547XXXXXXXX or 2541XXXXXXXX)." },
@@ -210,10 +205,22 @@ export async function POST(req: Request) {
       throw insertError;
     }
 
-    const stkUrl = process.env.PAYHERO_STK_PUSH_URL;
-    const authHeader = process.env.PAYHERO_BASIC_AUTH;
+    const stkUrl =
+      process.env.PAYHERO_STK_PUSH_URL || "https://backend.payhero.co.ke/api/v2/payments";
+    const username = process.env.PAYHERO_API_USERNAME;
+    const password = process.env.PAYHERO_API_PASSWORD;
+    const basicEnv = process.env.PAYHERO_BASIC_AUTH;
+    const authHeader = basicEnv
+      ? basicEnv.startsWith("Basic ")
+        ? basicEnv
+        : `Basic ${basicEnv}`
+      : username && password
+        ? `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`
+        : "";
     const channelId = process.env.PAYHERO_CHANNEL_ID;
-    const callbackUrl = process.env.PAYHERO_CALLBACK_URL;
+    const appOrigin = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "";
+    const callbackUrl =
+      process.env.PAYHERO_CALLBACK_URL || (appOrigin ? `${appOrigin}/api/payhero/callback` : "");
     const callbackSecret = process.env.PAYHERO_CALLBACK_SECRET;
 
     if (!stkUrl || !authHeader || !channelId || !callbackUrl) {
@@ -238,13 +245,14 @@ export async function POST(req: Request) {
         signal: controller.signal,
         headers: {
           "Content-Type": "application/json",
-          Authorization: authHeader.startsWith("Basic ") ? authHeader : `Basic ${authHeader}`,
+          Authorization: authHeader,
           ...(callbackSecret ? { "X-PayHero-Callback-Secret": callbackSecret } : {}),
         },
         body: JSON.stringify({
           amount: pricing.amount,
           phone_number: phoneNumber,
           channel_id: Number(channelId) || channelId,
+          provider: "m-pesa",
           external_reference: externalReference,
           callback_url: callbackUrl,
           customer_name: company.name,

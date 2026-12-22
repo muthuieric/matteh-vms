@@ -10,15 +10,7 @@ import {
   getPayHeroReference,
   normalizePayHeroProviderStatus,
 } from "@/lib/payhero";
-import { safeNumber } from "@/lib/validation";
-
-const SAFE_REF_REGEX = /^[A-Za-z0-9._-]{3,128}$/;
-
-function sanitizeRef(val: unknown): string {
-  if (typeof val !== "string") return "";
-  const trimmed = val.trim();
-  return SAFE_REF_REGEX.test(trimmed) ? trimmed : "";
-}
+import { safeNumber, sanitizeSafeReference } from "@/lib/validation";
 
 function getPayloadValue(payload: Record<string, unknown>, keys: string[]) {
   for (const key of keys) {
@@ -63,8 +55,8 @@ export async function POST(req: Request) {
       body.response && typeof body.response === "object" ? body.response : body
     ) as Record<string, unknown>;
 
-    const providerReference = sanitizeRef(getPayHeroReference(payload));
-    const externalReference = sanitizeRef(getPayHeroExternalReference(payload));
+    const providerReference = sanitizeSafeReference(getPayHeroReference(payload));
+    const externalReference = sanitizeSafeReference(getPayHeroExternalReference(payload));
     const status = normalizePayHeroProviderStatus(payload);
 
     if (!providerReference && !externalReference) {
@@ -191,8 +183,15 @@ export async function POST(req: Request) {
           })
           .eq("id", existing.id);
       }
-    } else {
+    } else if (status === "reversed") {
       await supabaseAdmin.from("transactions").update(baseUpdate).eq("id", existing.id);
+      await reconcileCompanyBilling(companyId);
+    } else {
+      await supabaseAdmin
+        .from("transactions")
+        .update(baseUpdate)
+        .eq("id", existing.id)
+        .neq("status", "paid");
       await reconcileCompanyBilling(companyId);
     }
 

@@ -29,6 +29,8 @@ export type Visitor = {
 
 type Shortcut = { key: string; description: string };
 
+const IDLE_LOCK_MS = 10 * 60 * 1000; // 10 minutes of inactivity
+
 function mergeUniqueVisitors(existing: Visitor[], incoming: Visitor[]): Visitor[] {
   const byId = new Map<string, Visitor>();
   for (const row of existing) byId.set(row.id, row);
@@ -48,9 +50,7 @@ export function useGuardDashboard() {
   const [loading, setLoading] = useState(true);
   const [idleLock, setIdleLock] = useState(false);
 
-  const IDLE_LOCK_MS = 10 * 60 * 1000; // 10 minutes of inactivity
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const activityRef = useRef<() => void>(() => {});
 
   const [guardGateId, setGuardGateId] = useState<string | null>(null);
   const [guardGateName, setGuardGateName] = useState<string>("All Gates");
@@ -195,7 +195,7 @@ export function useGuardDashboard() {
       startOfToday.setHours(0, 0, 0, 0);
 
       try {
-        await supabase
+        const { error: autoCheckoutError } = await supabase
           .from("visitors")
           .update({
             status: "auto_checked_out",
@@ -205,8 +205,13 @@ export function useGuardDashboard() {
           .eq("company_id", companyId)
           .in("status", ["pending", "checked_in"])
           .lt("created_at", startOfToday.toISOString());
+        if (autoCheckoutError) throw autoCheckoutError;
       } catch (err) {
-        console.error("Auto-checkout script failed:", err);
+        toast({
+          type: "error",
+          title: "Auto-checkout failed",
+          description: err instanceof Error ? err.message : "Unable to close yesterday's visits.",
+        });
       }
 
       await refreshVisitors();
@@ -303,7 +308,11 @@ export function useGuardDashboard() {
           if (!data || data.length === 0) isUnique = true;
         }
 
-        await supabase.from("visitors").update({ otp_code: code }).eq("id", id);
+        await supabase
+          .from("visitors")
+          .update({ otp_code: code })
+          .eq("id", id)
+          .eq("company_id", companyId);
         setVerifyingId(id);
         setOtpInput("");
 
@@ -326,11 +335,11 @@ export function useGuardDashboard() {
           description: `Verification code sent to ${phone}`,
         });
       } catch (err) {
-        console.error(err);
         toast({
           type: "error",
           title: "SMS failed",
-          description: "Could not send verification code. Please try again.",
+          description:
+            err instanceof Error ? err.message : "Could not send verification code. Please try again.",
         });
       } finally {
         setSendingOtpId(null);
@@ -357,7 +366,7 @@ export function useGuardDashboard() {
       }
 
       try {
-        await supabase
+        const { error } = await supabase
           .from("visitors")
           .update({
             status: "checked_in",
@@ -365,6 +374,7 @@ export function useGuardDashboard() {
           })
           .eq("id", visitor.id)
           .eq("company_id", companyId);
+        if (error) throw error;
 
         toast({
           type: "success",
@@ -374,11 +384,11 @@ export function useGuardDashboard() {
 
         setVerifyingId(null);
       } catch (err) {
-        console.error(err);
         toast({
           type: "error",
           title: "Check-in failed",
-          description: "Could not check in visitor. Please try again.",
+          description:
+            err instanceof Error ? err.message : "Could not check in visitor. Please try again.",
         });
       }
     },
@@ -388,7 +398,7 @@ export function useGuardDashboard() {
   const handleCheckOut = useCallback(
     async (id: string) => {
       try {
-        await supabase
+        const { error } = await supabase
           .from("visitors")
           .update({
             status: "checked_out",
@@ -397,6 +407,7 @@ export function useGuardDashboard() {
           })
           .eq("id", id)
           .eq("company_id", companyId);
+        if (error) throw error;
 
         toast({
           type: "success",
@@ -404,11 +415,11 @@ export function useGuardDashboard() {
           description: "Visitor has been checked out successfully",
         });
       } catch (err) {
-        console.error(err);
         toast({
           type: "error",
           title: "Checkout failed",
-          description: "Could not check out visitor. Please try again.",
+          description:
+            err instanceof Error ? err.message : "Could not check out visitor. Please try again.",
         });
       }
     },

@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, X } from "lucide-react";
@@ -38,14 +38,6 @@ export function EditGuardModal({
     phone: guardPhone || "",
     gateId,
   });
-
-  useEffect(() => {
-    setEditingData({
-      name: guardName,
-      phone: guardPhone || "",
-      gateId,
-    });
-  }, [guardId, guardName, guardPhone, gateId, isOpen]);
 
   if (!isOpen) return null;
 

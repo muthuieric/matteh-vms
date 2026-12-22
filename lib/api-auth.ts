@@ -190,6 +190,6 @@ export function apiErrorResponse(
   if (error instanceof ApiAuthError) {
     return NextResponse.json({ error: error.message }, { status: error.status });
   }
-  console.error(fallbackMessage, error);
+  console.warn(fallbackMessage, error);
   return NextResponse.json({ error: fallbackMessage }, { status: 500 });
 }

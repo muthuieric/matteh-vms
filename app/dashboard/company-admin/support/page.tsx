@@ -67,7 +67,11 @@ export default function SupportPage() {
         if (json.data) setTickets(json.data);
       }
     } catch (err) {
-      console.error("Error fetching tickets:", err);
+      toast({
+        type: "error",
+        title: "Unable to load support tickets",
+        description: err instanceof Error ? err.message : "Please try again.",
+      });
     } finally {
       setLoading(false);
     }
@@ -113,7 +117,6 @@ export default function SupportPage() {
         description: "Our team will review it shortly.",
       });
     } catch (err) {
-      console.error(err);
       toast({
         type: "error",
         title: "Failed to submit ticket",

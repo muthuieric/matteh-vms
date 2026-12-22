@@ -7,6 +7,7 @@ import {
 } from "@/lib/api-auth";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { isUuid } from "@/lib/validation";
+import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/policy";
 
 export async function POST(request: Request) {
   try {
@@ -29,6 +30,9 @@ export async function POST(request: Request) {
 
     if (!email || !password || !fullName) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
+    }
+    if (!isStrongPassword(password)) {
+      return NextResponse.json({ error: PASSWORD_REQUIREMENTS_MESSAGE }, { status: 400 });
     }
 
     const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({

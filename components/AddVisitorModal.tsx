@@ -10,6 +10,7 @@ import PhoneInput from "react-phone-input-2";
 import "react-phone-input-2/lib/style.css";
 import { compressImage } from "@/lib/image-compression";
 import { authedFetch } from "@/lib/client-api";
+import { useToast } from "@/components/ui/toast";
 
 type CustomField = {
   id: string;
@@ -44,6 +45,7 @@ export default function AddVisitorModal({
   askVehicle = false,
   guardGateId = null,
 }: AddVisitorModalProps) {
+  const { toast } = useToast();
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [newVisitor, setNewVisitor] = useState({
     name: "",
@@ -114,13 +116,17 @@ export default function AddVisitorModal({
           if (hostsJson.data) setHosts(hostsJson.data);
         }
       } catch (error) {
-        console.error("Error fetching hosts/departments", error);
+        toast({
+          type: "error",
+          title: "Unable to load visitor details",
+          description: error instanceof Error ? error.message : "Please try again.",
+        });
       }
     };
 
     fetchCustomFields();
     fetchDepartmentsAndHosts();
-  }, [companyId, isOpen]);
+  }, [companyId, isOpen, toast]);
 
   const filteredDepartments = departments
     .map((dept) => {
@@ -161,11 +167,19 @@ export default function AddVisitorModal({
           id_number: result.data.id_number || prev.id_number,
         }));
       } else {
-        alert("Could not read the ID clearly. Please type it manually.");
+        toast({
+          type: "error",
+          title: "Scan unreadable",
+          description: "Could not read the ID clearly. Please type it manually.",
+        });
       }
     } catch (error) {
-      console.error(error);
-      alert("Error scanning ID. Please try manually.");
+      toast({
+        type: "error",
+        title: "Scan failed",
+        description:
+          error instanceof Error ? error.message : "Error scanning ID. Please try manually.",
+      });
     } finally {
       setIsScanning(false);
     }
@@ -175,22 +189,38 @@ export default function AddVisitorModal({
     e.preventDefault();
 
     if (!companyId) {
-      alert("Could not identify your building assignment. Please refresh the page.");
+      toast({
+        type: "error",
+        title: "Missing assignment",
+        description: "Could not identify your building assignment. Please refresh the page.",
+      });
       return;
     }
 
     if (!agreedToTerms) {
-      alert("You must agree to the Terms and Conditions to register.");
+      toast({
+        type: "error",
+        title: "Consent required",
+        description: "You must agree to the Terms and Conditions to register.",
+      });
       return;
     }
 
     if (requirePhoto && !selfieFile) {
-      alert("A security photo is required by building management.");
+      toast({
+        type: "error",
+        title: "Photo required",
+        description: "A security photo is required by building management.",
+      });
       return;
     }
 
     if (askHost && !newVisitor.host_id) {
-      alert("Please select a valid host from the dropdown list.");
+      toast({
+        type: "error",
+        title: "Host required",
+        description: "Please select a valid host from the dropdown list.",
+      });
       return;
     }
 
@@ -220,9 +250,11 @@ export default function AddVisitorModal({
       if (redFlagsRes.ok) {
         const check = await redFlagsRes.json();
         if (check.matched) {
-          alert(
-            `⚠️ ACCESS DENIED: This visitor is restricted from entering the building.\n\nReason: ${check.flags?.[0]?.reason ?? "Restricted by management"}`
-          );
+          toast({
+            type: "error",
+            title: "Access denied",
+            description: `Visitor restricted: ${check.flags?.[0]?.reason ?? "Restricted by management"}`,
+          });
           setIsSubmitting(false);
           return;
         }
@@ -289,9 +321,12 @@ export default function AddVisitorModal({
       await onCreated?.();
       onClose();
     } catch (err) {
-      console.error(err);
       const message = err instanceof Error ? err.message : "Failed to add visitor.";
-      alert(message || "Failed to add visitor.");
+      toast({
+        type: "error",
+        title: "Failed to add visitor",
+        description: message,
+      });
     } finally {
       setIsSubmitting(false);
     }

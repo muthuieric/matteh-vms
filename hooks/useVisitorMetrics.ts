@@ -86,7 +86,6 @@ export function useVisitorMetrics(companyId: string | null): VisitorMetrics {
       }
     } catch (err: unknown) {
       const message = err instanceof Error ? err.message : "Failed to load visitor metrics.";
-      console.error("useVisitorMetrics failed:", err);
       if (mountedRef.current) {
         setError(message);
         setVisitors([]);

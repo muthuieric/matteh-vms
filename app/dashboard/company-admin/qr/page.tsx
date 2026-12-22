@@ -9,7 +9,7 @@ import { useToast } from "@/components/ui/toast";
 
 export default function QRCodeGenerator() {
   const { toast } = useToast();
-  const { companyId, company, loading } = useCompanyProfile();
+  const { companyId, loading } = useCompanyProfile();
 
   const [copiedGate, setCopiedGate] = useState(false);
   const [copiedCheckout, setCopiedCheckout] = useState(false);
@@ -84,7 +84,7 @@ export default function QRCodeGenerator() {
         actions={
           <button
             type="button"
-            onClick={() => handleCopyGate()}
+            onClick={() => window.print()}
             className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-sm font-semibold border-0 border-b-4 border-b-[#F68220] transition-colors cursor-pointer self-start sm:self-auto shrink-0"
           >
             <Printer className="mr-2 h-4 w-4 text-[#F68220]" /> Print Posters
