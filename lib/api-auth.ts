@@ -1,6 +1,7 @@
 import { NextResponse } from "next/server";
 import { SupabaseClient, createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { getOtpCookieValue, isAdminRole, verifyOtpCookieValue } from "@/lib/auth/otp";
 
 export type Role =
   | "super_admin"
@@ -152,6 +153,7 @@ export async function requireRequestAuth(
     roles?: Role[];
     companyId?: string | null;
     requireCompany?: boolean;
+    skipAdminOtp?: boolean;
   } = {}
 ): Promise<{ ctx: AuthContext; supabaseAdmin: SupabaseClient }> {
   const token = getBearerToken(request);
@@ -178,6 +180,14 @@ export async function requireRequestAuth(
 
   if (options.companyId) {
     assertCompanyAccess(ctx, options.companyId);
+  }
+
+  if (
+    !options.skipAdminOtp &&
+    isAdminRole(ctx.role) &&
+    !verifyOtpCookieValue(getOtpCookieValue(request), ctx.userId)
+  ) {
+    throw new ApiAuthError("Admin email verification required", 403);
   }
 
   return { ctx, supabaseAdmin };

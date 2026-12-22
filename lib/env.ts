@@ -38,6 +38,9 @@ export function validateServerEnv(): { missing: string[]; warnings: string[] } {
     "ONFON_API_KEY",
     "ONFON_SENDER_ID",
     "RESEND_API_KEY",
+    "RESEND_FROM_EMAIL",
+    "OTP_HASH_SECRET",
+    "OTP_COOKIE_SECRET",
     "CRON_SECRET",
   ];
   for (const key of important) {

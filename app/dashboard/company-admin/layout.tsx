@@ -21,6 +21,7 @@ import { DashboardShell, type DashboardNavItem } from "@/components/DashboardShe
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { BRAND_NAME } from "@/lib/brand";
+import { AdminOtpGate } from "@/components/AdminOtpGate";
 
 export default function CompanyAdminLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -199,15 +200,17 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
   ) : null;
 
   return (
-    <DashboardShell
-      title={company?.name || BRAND_NAME}
-      subtitle="Company Admin"
-      navItems={navItems}
-      banner={lockBanner}
-      sidebarFooter={sidebarFooter}
-      onSignOut={handleSignOut}
-    >
-      {children}
-    </DashboardShell>
+    <AdminOtpGate onSignOut={() => void handleSignOut()}>
+      <DashboardShell
+        title={company?.name || BRAND_NAME}
+        subtitle="Company Admin"
+        navItems={navItems}
+        banner={lockBanner}
+        sidebarFooter={sidebarFooter}
+        onSignOut={handleSignOut}
+      >
+        {children}
+      </DashboardShell>
+    </AdminOtpGate>
   );
 }
