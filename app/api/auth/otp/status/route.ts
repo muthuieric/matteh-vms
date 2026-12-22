@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { apiErrorResponse, requireRequestAuth } from "@/lib/api-auth";
 import {
   getOtpCookieValue,
+  isAdminEmailOtpEnabled,
   isAdminOtpConfigured,
   isAdminRole,
   verifyOtpCookieValue,
@@ -21,8 +22,12 @@ export async function GET(request: Request) {
       skipAdminOtp: true,
     });
 
+    if (!isAdminEmailOtpEnabled() || !isAdminRole(ctx.role)) {
+      return NextResponse.json({ verified: true, required: false });
+    }
+
     return NextResponse.json({
-      required: isAdminRole(ctx.role),
+      required: true,
       configured: isAdminOtpConfigured(),
       verified: verifyOtpCookieValue(getOtpCookieValue(request), ctx.userId),
       email: maskEmail(ctx.email),

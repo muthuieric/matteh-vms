@@ -5,11 +5,14 @@ export const OTP_RESEND_COOLDOWN_SECONDS = 60;
 export const OTP_COOKIE_TTL_SECONDS = 12 * 60 * 60;
 export const OTP_COOKIE_NAME = "matteh_admin_otp_verified";
 
+export function isAdminEmailOtpEnabled(): boolean {
+  const value = process.env.ADMIN_EMAIL_OTP_ENABLED?.trim().toLowerCase();
+  return value !== "false" && value !== "0";
+}
+
 export function isAdminRole(role?: string | null): boolean {
   const normalized = (role || "").trim().toLowerCase();
-  return ["super_admin", "superadmin", "company_admin", "company-admin", "admin"].includes(
-    normalized
-  );
+  return normalized === "company_admin" || normalized === "admin";
 }
 
 function getOtpSecrets(): { hashSecret: string; cookieSecret: string } {

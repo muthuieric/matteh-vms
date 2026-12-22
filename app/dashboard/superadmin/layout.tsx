@@ -9,7 +9,6 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { BRAND_NAME } from "@/lib/brand";
-import { AdminOtpGate } from "@/components/AdminOtpGate";
 import {
   Lock,
   LayoutDashboard,
@@ -97,15 +96,13 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
   ];
 
   return (
-    <AdminOtpGate onSignOut={() => void handleSignOut()}>
-      <DashboardShell
-        title={BRAND_NAME}
-        subtitle="Platform Administration"
-        navItems={navItems}
-        onSignOut={handleSignOut}
-      >
-        {children}
-      </DashboardShell>
-    </AdminOtpGate>
+    <DashboardShell
+      title={BRAND_NAME}
+      subtitle="Platform Administration"
+      navItems={navItems}
+      onSignOut={handleSignOut}
+    >
+      {children}
+    </DashboardShell>
   );
 }

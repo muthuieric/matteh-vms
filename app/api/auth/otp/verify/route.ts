@@ -4,6 +4,7 @@ import { logAudit } from "@/lib/audit-log";
 import {
   getOtpCookieValue,
   hashOtpCode,
+  isAdminEmailOtpEnabled,
   isAdminOtpConfigured,
   isAdminRole,
   OTP_COOKIE_NAME,
@@ -17,14 +18,6 @@ import { checkAuthRateLimit, rateLimitHeaders } from "@/lib/security/rate-limit"
 const OTP_CODE_REGEX = /^\d{6}$/;
 
 export async function POST(request: Request) {
-  const rate = checkAuthRateLimit(request);
-  if (!rate.allowed) {
-    return NextResponse.json(
-      { error: "Too many verification attempts. Try again later." },
-      { status: 429, headers: rateLimitHeaders(rate) }
-    );
-  }
-
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
       roles: ["company_admin", "super_admin"],
@@ -38,10 +31,22 @@ export async function POST(request: Request) {
       );
     }
 
+    if (!isAdminEmailOtpEnabled()) {
+      return NextResponse.json({ success: true, disabled: true });
+    }
+
     if (!isAdminOtpConfigured()) {
       return NextResponse.json(
         { error: "Admin email verification is not configured on the server." },
         { status: 503 }
+      );
+    }
+
+    const rate = checkAuthRateLimit(request);
+    if (!rate.allowed) {
+      return NextResponse.json(
+        { error: "Too many verification attempts. Try again later." },
+        { status: 429, headers: rateLimitHeaders(rate) }
       );
     }
 

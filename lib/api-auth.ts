@@ -1,7 +1,12 @@
 import { NextResponse } from "next/server";
 import { SupabaseClient, createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { getOtpCookieValue, isAdminRole, verifyOtpCookieValue } from "@/lib/auth/otp";
+import {
+  getOtpCookieValue,
+  isAdminEmailOtpEnabled,
+  isAdminRole,
+  verifyOtpCookieValue,
+} from "@/lib/auth/otp";
 
 export type Role =
   | "super_admin"
@@ -184,6 +189,7 @@ export async function requireRequestAuth(
 
   if (
     !options.skipAdminOtp &&
+    isAdminEmailOtpEnabled() &&
     isAdminRole(ctx.role) &&
     !verifyOtpCookieValue(getOtpCookieValue(request), ctx.userId)
   ) {
