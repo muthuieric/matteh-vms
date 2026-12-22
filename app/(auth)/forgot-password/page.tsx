@@ -20,11 +20,28 @@ export default function ForgotPasswordPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    const trimmedEmail = email.trim();
+
+    if (!trimmedEmail) {
+      const msg = "Please enter your work email address.";
+      setErrorMsg(msg);
+      toast({ type: "error", title: "Email required", description: msg });
+      return;
+    }
+
+    const emailRegex = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+    if (!emailRegex.test(trimmedEmail)) {
+      const msg = "Please enter a valid email address.";
+      setErrorMsg(msg);
+      toast({ type: "error", title: "Invalid email", description: msg });
+      return;
+    }
+
     setLoading(true);
     setErrorMsg(null);
 
     try {
-      const { error } = await supabase.auth.resetPasswordForEmail(email.trim(), {
+      const { error } = await supabase.auth.resetPasswordForEmail(trimmedEmail, {
         redirectTo: `${window.location.origin}/reset-password`,
       });
 
@@ -32,11 +49,12 @@ export default function ForgotPasswordPage() {
         setErrorMsg(error.message);
         toast({ type: "error", title: "Could not send link", description: error.message });
       } else {
+        setEmail(trimmedEmail);
         setSuccess(true);
         toast({
           type: "success",
           title: "Recovery email sent",
-          description: `Check ${email.trim()} for instructions.`,
+          description: `Check ${trimmedEmail} for instructions.`,
         });
       }
     } catch {
@@ -120,15 +138,18 @@ export default function ForgotPasswordPage() {
                 placeholder="admin@building.com"
                 className="h-[48px] px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] placeholder:text-[#4A5B70]/70 focus:bg-white"
                 value={email}
-                onChange={(e) => setEmail(e.target.value)}
+                onChange={(e) => {
+                  setEmail(e.target.value);
+                  if (errorMsg) setErrorMsg(null);
+                }}
                 disabled={loading}
               />
             </div>
 
             <Button
               type="submit"
-              className="h-[52px] rounded-lg bg-[#0D2842] text-white text-[16px] font-semibold flex items-center justify-center gap-3 border-0 border-b-4 border-b-[#F68220] hover:bg-[#0A7BA7] transition-colors cursor-pointer"
-              disabled={loading}
+              className="h-[52px] rounded-lg bg-[#0D2842] text-white text-[16px] font-semibold flex items-center justify-center gap-3 border-0 border-b-4 border-b-[#F68220] hover:bg-[#0A7BA7] transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed"
+              disabled={loading || !email.trim()}
             >
               {loading ? (
                 <>

@@ -3,7 +3,8 @@
 import { useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Loader2, Eye, EyeOff, X } from "lucide-react";
+import { Loader2, Eye, EyeOff, X, Check, Circle } from "lucide-react";
+import { PASSWORD_RULES, validatePassword } from "@/lib/password";
 
 interface ChangePasswordModalProps {
   isOpen: boolean;
@@ -24,8 +25,11 @@ export function ChangePasswordModal({
 }: ChangePasswordModalProps) {
   const [newPassword, setNewPassword] = useState("");
   const [showChangePassword, setShowChangePassword] = useState(false);
+  const [passwordError, setPasswordError] = useState<string | null>(null);
 
   if (!isOpen) return null;
+
+  const passwordCheck = validatePassword(newPassword);
 
   return (
     <div
@@ -59,6 +63,12 @@ export function ChangePasswordModal({
           <form
             onSubmit={(e) => {
               e.preventDefault();
+              const check = validatePassword(newPassword);
+              if (!check.valid) {
+                setPasswordError(check.error);
+                return;
+              }
+              setPasswordError(null);
               onSubmit(guardId, guardName, newPassword);
             }}
             className="space-y-4"
@@ -71,10 +81,13 @@ export function ChangePasswordModal({
                 <Input
                   required
                   type={showChangePassword ? "text" : "password"}
-                  placeholder="Enter a strong password"
-                  minLength={6}
+                  placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol"
+                  minLength={8}
                   value={newPassword}
-                  onChange={(e) => setNewPassword(e.target.value)}
+                  onChange={(e) => {
+                    setNewPassword(e.target.value);
+                    if (passwordError) setPasswordError(null);
+                  }}
                   className="h-[46px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white pr-10"
                 />
                 <button
@@ -86,15 +99,37 @@ export function ChangePasswordModal({
                   {showChangePassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                 </button>
               </div>
-              <p className="m-0 text-xs text-[#4A5B70]">
-                Use at least 6 characters with a mix of letters, numbers &amp; symbols.
-              </p>
+
+              <ul className="mt-2 space-y-1 text-xs">
+                {PASSWORD_RULES.map((rule) => {
+                  const passed = rule.test(newPassword);
+                  return (
+                    <li
+                      key={rule.id}
+                      className={`flex items-center gap-1.5 ${
+                        passed ? "text-[#166534] font-medium" : "text-[#4A5B70]"
+                      }`}
+                    >
+                      {passed ? (
+                        <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                      ) : (
+                        <Circle className="w-3 h-3 text-[#94A3B8] shrink-0" />
+                      )}
+                      <span>{rule.label}</span>
+                    </li>
+                  );
+                })}
+              </ul>
+
+              {passwordError && (
+                <p className="m-0 text-xs font-medium text-[#B4500A]">{passwordError}</p>
+              )}
             </div>
 
             <div className="pt-3">
               <button
                 type="submit"
-                disabled={isChangingPassword || !newPassword.trim()}
+                disabled={isChangingPassword || !passwordCheck.valid}
                 className="w-full h-[50px] rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-[15px] font-semibold border-b-4 border-b-[#F68220] flex items-center justify-center transition-colors cursor-pointer disabled:opacity-50"
               >
                 {isChangingPassword ? (

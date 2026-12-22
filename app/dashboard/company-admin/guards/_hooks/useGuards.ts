@@ -3,13 +3,8 @@
 import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/client-api";
-
-type GuardProfile = {
-  id: string;
-  full_name: string;
-  role: string;
-  gate_id: string | null;
-};
+import { validatePassword } from "@/lib/password";
+import type { GuardProfile } from "../_components/GuardTableSection";
 
 type Gate = {
   id: string;
@@ -37,7 +32,7 @@ export function useGuards() {
 
         const { data: guardsData } = await supabase
           .from("profiles")
-          .select("*")
+          .select("id, full_name, email, phone, role, gate_id")
           .eq("company_id", profileData.company_id)
           .eq("role", "guard")
           .order("created_at", { ascending: false });
@@ -45,7 +40,11 @@ export function useGuards() {
         setGuards(guardsData || []);
 
         try {
-          const gatesRes = await authedFetch(`/api/gates?company_id=${profileData.company_id}`, {}, { cacheTtlMs: 30000 });
+          const gatesRes = await authedFetch(
+            `/api/gates?company_id=${profileData.company_id}`,
+            {},
+            { cacheTtlMs: 30000 }
+          );
           if (gatesRes.ok) {
             const gatesJson = await gatesRes.json();
             if (gatesJson.data) setGates(gatesJson.data);
@@ -129,10 +128,16 @@ export function useGuards() {
   const handleCreateGuard = async (data: {
     fullName: string;
     email: string;
+    phone: string;
     password: string;
     companyId: string | null;
     gateId: string | null;
   }) => {
+    const check = validatePassword(data.password);
+    if (!check.valid) {
+      alert(check.error);
+      return;
+    }
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       if (!sessionData?.session) {
@@ -155,7 +160,12 @@ export function useGuards() {
     }
   };
 
-  const handleUpdateGuard = async (id: string, fullName: string, gateId: string | null) => {
+  const handleUpdateGuard = async (
+    id: string,
+    fullName: string,
+    phone: string,
+    gateId: string | null
+  ) => {
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       if (!sessionData?.session) {
@@ -165,7 +175,7 @@ export function useGuards() {
       const response = await authedFetch("/api/guards", {
         method: "PUT",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ id, fullName, gateId }),
+        body: JSON.stringify({ id, fullName, phone, gateId }),
       });
       const result = await response.json();
       if (result.error) {
@@ -204,7 +214,12 @@ export function useGuards() {
   };
 
   const handleChangePassword = async (guardId: string, guardName: string, password: string) => {
-    if (!guardId || !password.trim()) return;
+    const check = validatePassword(password);
+    if (!check.valid) {
+      alert(check.error);
+      return;
+    }
+    if (!guardId) return;
     try {
       const { data: sessionData } = await supabase.auth.getSession();
       if (!sessionData?.session) {

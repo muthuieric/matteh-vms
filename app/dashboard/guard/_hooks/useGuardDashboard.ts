@@ -29,6 +29,16 @@ export type Visitor = {
 
 type Shortcut = { key: string; description: string };
 
+function mergeUniqueVisitors(existing: Visitor[], incoming: Visitor[]): Visitor[] {
+  const byId = new Map<string, Visitor>();
+  for (const row of existing) byId.set(row.id, row);
+  for (const row of incoming) byId.set(row.id, row);
+
+  return Array.from(byId.values()).sort(
+    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
+  );
+}
+
 export function useGuardDashboard() {
   const router = useRouter();
   const { toast } = useToast();
@@ -119,7 +129,7 @@ export function useGuardDashboard() {
 
     const { data: visitorData, error: visitorError } = await query;
     if (!visitorError) {
-      setVisitors(visitorData || []);
+      setVisitors(mergeUniqueVisitors([], (visitorData as Visitor[]) || []));
     }
   }, [companyId]);
 
@@ -202,17 +212,29 @@ export function useGuardDashboard() {
       await refreshVisitors();
 
       const channel = supabase
-        .channel("guard-dashboard")
+        .channel(`guard-dashboard-${companyId}-${currentGateId ?? "all"}`)
         .on(
           "postgres_changes",
-          { event: "*", schema: "public", table: "visitors" },
+          {
+            event: "*",
+            schema: "public",
+            table: "visitors",
+            filter: `company_id=eq.${companyId}`,
+          },
           (payload) => {
             if (isLockedRef.current) return;
 
             if (payload.eventType === "INSERT") {
               const newVisitor = payload.new as Visitor;
-              if (!currentGateId || newVisitor.gate_id === currentGateId) {
-                setVisitors((prev) => [newVisitor, ...prev]);
+              if (currentGateId && newVisitor.gate_id !== currentGateId) return;
+
+              let isNew = false;
+              setVisitors((prev) => {
+                isNew = !prev.some((v) => v.id === newVisitor.id);
+                return mergeUniqueVisitors(prev, [newVisitor]);
+              });
+
+              if (isNew) {
                 toast({
                   type: "info",
                   title: "New visitor arrived",
@@ -221,15 +243,14 @@ export function useGuardDashboard() {
                 });
               }
             } else if (payload.eventType === "UPDATE") {
+              const updated = payload.new as Visitor;
               if (
-                payload.new.status === "checked_out" ||
-                payload.new.status === "auto_checked_out"
+                updated.status === "checked_out" ||
+                updated.status === "auto_checked_out"
               ) {
-                setVisitors((prev) => prev.filter((v) => v.id !== payload.new.id));
+                setVisitors((prev) => prev.filter((v) => v.id !== updated.id));
               } else {
-                setVisitors((prev) =>
-                  prev.map((v) => (v.id === payload.new.id ? (payload.new as Visitor) : v))
-                );
+                setVisitors((prev) => mergeUniqueVisitors(prev, [updated]));
               }
             } else if (payload.eventType === "DELETE") {
               setVisitors((prev) => prev.filter((v) => v.id !== payload.old.id));

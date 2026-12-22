@@ -1,12 +1,27 @@
 "use client";
 
-import { Fragment, useEffect, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
-import { Eye, EyeOff, Users, UserCheck, Clock, QrCode, RefreshCw } from "lucide-react";
+import {
+  Eye,
+  EyeOff,
+  Users,
+  UserCheck,
+  Clock,
+  QrCode,
+  RefreshCw,
+  Search,
+  RotateCcw,
+} from "lucide-react";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { PageHeader } from "@/components/PageHeader";
 import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
 import { useVisitorMetrics, type VisitorRow } from "@/hooks/useVisitorMetrics";
+
+const MAX_VISIBLE_LOGS = 50;
+
+type VisitorState = "waiting" | "on_site" | "checked_out";
 
 function formatDateTime(value?: string | null): string {
   if (!value) return "—";
@@ -34,6 +49,40 @@ function getCustomDataEntries(customData?: Record<string, unknown> | null): [str
   return Object.entries(customData);
 }
 
+function hasCustomData(visitor: VisitorRow): boolean {
+  return Object.values(visitor.custom_data || {}).some((value) =>
+    typeof value === "string"
+      ? value.trim() !== ""
+      : value != null && String(value).trim() !== ""
+  );
+}
+
+function getVisitorState(visitor: VisitorRow): VisitorState {
+  const status = (visitor.status || "").toLowerCase().trim();
+
+  if (Boolean(visitor.checked_out_at) || status === "checked_out") {
+    return "checked_out";
+  }
+
+  if (
+    status === "pending" ||
+    status === "waiting" ||
+    status === "pre_registered" ||
+    status === "registered" ||
+    !visitor.checked_in_at
+  ) {
+    return "waiting";
+  }
+
+  return "on_site";
+}
+
+function getTimestampMs(value?: string | null): number {
+  if (!value) return 0;
+  const ms = new Date(value).getTime();
+  return Number.isNaN(ms) ? 0 : ms;
+}
+
 function maskValue(value?: string | null, last4Override?: string | null): string {
   if (!value) return "—";
   const digits = (last4Override || value).replace(/\D/g, "");
@@ -45,18 +94,30 @@ function maskValue(value?: string | null, last4Override?: string | null): string
 }
 
 function VisitorStatusBadge({ visitor }: { visitor: VisitorRow }) {
-  const isCheckedOut =
-    Boolean(visitor.checked_out_at) || (visitor.status || "").toLowerCase() === "checked_out";
+  const state = getVisitorState(visitor);
+
+  if (state === "waiting") {
+    return (
+      <span className="inline-flex items-center gap-2 rounded-full bg-[#FFF7ED] px-2.5 py-1 text-xs font-semibold text-[#9A3412] border border-[#FED7AA]">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#F68220] shrink-0" />
+        Waiting
+      </span>
+    );
+  }
+
+  if (state === "checked_out") {
+    return (
+      <span className="inline-flex items-center gap-2 rounded-full bg-[#F1F5F9] px-2.5 py-1 text-xs font-semibold text-[#475569] border border-[#CBD5E1]">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#64748B] shrink-0" />
+        Checked Out
+      </span>
+    );
+  }
 
   return (
-    <span
-      className={`inline-flex items-center px-2.5 py-0.5 rounded-md text-xs font-semibold ${
-        isCheckedOut
-          ? "bg-[#E8EEF4] text-[#4A5B70]"
-          : "bg-[#FFF4EB] text-[#B4500A] border border-[#F68220]/30"
-      }`}
-    >
-      {isCheckedOut ? "Checked Out" : "On-Site"}
+    <span className="inline-flex items-center gap-2 rounded-full bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold text-[#0A6A90] border border-[#BFDBFE]">
+      <span className="h-1.5 w-1.5 rounded-full bg-[#0A6A90] shrink-0" />
+      On-Site
     </span>
   );
 }
@@ -159,16 +220,68 @@ export default function AdminDashboard() {
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [revealedId, setRevealedId] = useState<string | null>(null);
 
+  const [searchQuery, setSearchQuery] = useState("");
+  const [statusFilter, setStatusFilter] = useState<"all" | VisitorState>("all");
+  const [customFilter, setCustomFilter] = useState<"all" | "with_custom" | "no_custom">("all");
+
   const loadError = profileError ?? metricsError;
 
-  const customFieldLogsCount = visitors.filter((v) =>
-    Object.values(v.custom_data || {}).some(
-      (value) =>
-        typeof value === "string"
-          ? value.trim() !== ""
-          : value != null && String(value).trim() !== ""
-    )
-  ).length;
+  const customFieldLogsCount = useMemo(
+    () => visitors.filter(hasCustomData).length,
+    [visitors]
+  );
+
+  const sortedAndFilteredVisitors = useMemo(() => {
+    const q = searchQuery.trim().toLowerCase();
+
+    const sorted = [...visitors].sort((a, b) => {
+      const aTime = getTimestampMs(
+        a.checked_in_at || (a as VisitorRow & { created_at?: string | null }).created_at
+      );
+      const bTime = getTimestampMs(
+        b.checked_in_at || (b as VisitorRow & { created_at?: string | null }).created_at
+      );
+      return bTime - aTime;
+    });
+
+    return sorted.filter((visitor) => {
+      const state = getVisitorState(visitor);
+
+      if (statusFilter !== "all" && state !== statusFilter) return false;
+
+      const hasCustom = hasCustomData(visitor);
+      if (customFilter === "with_custom" && !hasCustom) return false;
+      if (customFilter === "no_custom" && hasCustom) return false;
+
+      if (!q) return true;
+      const haystack = [
+        visitor.name,
+        visitor.host_name,
+        visitor.purpose,
+        visitor.phone_last4,
+        visitor.id_number_last4,
+      ]
+        .filter(Boolean)
+        .join(" ")
+        .toLowerCase();
+
+      return haystack.includes(q);
+    });
+  }, [visitors, searchQuery, statusFilter, customFilter]);
+
+  const visibleVisitors = useMemo(
+    () => sortedAndFilteredVisitors.slice(0, MAX_VISIBLE_LOGS),
+    [sortedAndFilteredVisitors]
+  );
+
+  const hasActiveFilters =
+    searchQuery.trim() !== "" || statusFilter !== "all" || customFilter !== "all";
+
+  const resetFilters = () => {
+    setSearchQuery("");
+    setStatusFilter("all");
+    setCustomFilter("all");
+  };
 
   const toggleDetails = (id: string) => {
     if (expandedId === id) {
@@ -202,15 +315,13 @@ export default function AdminDashboard() {
               <RefreshCw className={`w-4 h-4 mr-2 text-[#F68220] ${loading ? "animate-spin" : ""}`} />
               Refresh
             </Button>
-            <Button
-              asChild
-              className="h-10 px-4 rounded-lg bg-[#F68220] text-[#0D2842] font-bold hover:bg-[#ff9338]"
+            <Link
+              href="/dashboard/company-admin/qr"
+              className="inline-flex h-10 items-center justify-center rounded-lg bg-[#F68220] px-4 text-sm font-bold text-[#0D2842] transition-colors hover:bg-[#e57314] hover:text-[#0D2842] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-white/80 shrink-0"
             >
-              <Link href="/dashboard/company-admin/qr">
-                <QrCode className="w-4 h-4 mr-2" />
-                Gate QR &amp; Passes
-              </Link>
-            </Button>
+              <QrCode className="w-4 h-4 mr-2 shrink-0" />
+              Gate QR &amp; Passes
+            </Link>
           </>
         }
       />
@@ -266,26 +377,82 @@ export default function AdminDashboard() {
 
       {/* Recent Visitor Logs */}
       <section className="rounded-[12px] bg-[#FFFFFF] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] p-6">
-        <div className="flex items-center justify-between gap-4 border-b border-[#DCE2EA] pb-4 mb-4">
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between border-b border-[#DCE2EA] pb-4 mb-4">
           <div>
             <p className="m-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#0A6A90]">
-              RECENT ACTIVITY
+              RECENT ACTIVITY · NEWEST FIRST
             </p>
             <h2 className="m-0 mt-1 text-lg font-bold text-[#0D2842]">Recent Visitor Logs</h2>
+            <p className="m-0 mt-0.5 text-xs text-[#4A5B70]">
+              Showing {visibleVisitors.length} of {sortedAndFilteredVisitors.length} matching records
+              (capped at first {MAX_VISIBLE_LOGS}).
+            </p>
           </div>
           <Link
             href="/dashboard/company-admin/rules"
-            className="text-xs font-semibold text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
+            className="text-xs font-semibold text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2 shrink-0"
           >
             Configure entry rules
           </Link>
         </div>
 
+        {/* Filters */}
+        <div className="flex flex-col md:flex-row gap-3 mb-5">
+          <div className="relative flex-1">
+            <Search className="w-4 h-4 text-[#4A5B70] absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <Input
+              value={searchQuery}
+              onChange={(e) => setSearchQuery(e.target.value)}
+              placeholder="Search visitor, host, purpose, or last 4 digits..."
+              className="pl-10 h-10 bg-[#F8FAFC] border-[#DCE2EA]"
+            />
+          </div>
+
+          <select
+            value={statusFilter}
+            onChange={(e) => setStatusFilter(e.target.value as "all" | VisitorState)}
+            aria-label="Filter by visitor status"
+            className="h-10 rounded-lg border border-[#DCE2EA] bg-[#F8FAFC] px-3 text-sm font-medium text-[#0D2842] focus:outline-none focus:border-[#0A6A90]"
+          >
+            <option value="all">All statuses</option>
+            <option value="waiting">Waiting</option>
+            <option value="on_site">On-Site</option>
+            <option value="checked_out">Checked Out</option>
+          </select>
+
+          <select
+            value={customFilter}
+            onChange={(e) =>
+              setCustomFilter(e.target.value as "all" | "with_custom" | "no_custom")
+            }
+            aria-label="Filter by custom rule entries"
+            className="h-10 rounded-lg border border-[#DCE2EA] bg-[#F8FAFC] px-3 text-sm font-medium text-[#0D2842] focus:outline-none focus:border-[#0A6A90]"
+          >
+            <option value="all">All custom data</option>
+            <option value="with_custom">Has custom data</option>
+            <option value="no_custom">No custom data</option>
+          </select>
+
+          {hasActiveFilters && (
+            <Button
+              type="button"
+              variant="outline"
+              onClick={resetFilters}
+              className="h-10 px-3 text-xs font-semibold text-[#0D2842] shrink-0"
+            >
+              <RotateCcw className="w-3.5 h-3.5 mr-1.5" />
+              Reset
+            </Button>
+          )}
+        </div>
+
         {loading && visitors.length === 0 ? (
           <p className="m-0 text-sm text-[#4A5B70]">Loading visitor logs...</p>
-        ) : visitors.length === 0 ? (
+        ) : visibleVisitors.length === 0 ? (
           <p className="m-0 text-sm text-[#4A5B70]">
-            No visitor check-ins recorded for this facility yet.
+            {hasActiveFilters
+              ? "No visitor logs match your current filters."
+              : "No visitor check-ins recorded for this facility yet."}
           </p>
         ) : (
           <div className="overflow-x-auto">
@@ -303,7 +470,7 @@ export default function AdminDashboard() {
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#DCE2EA]">
-                {visitors.map((visitor) => {
+                {visibleVisitors.map((visitor) => {
                   const isExpanded = expandedId === visitor.id;
 
                   return (

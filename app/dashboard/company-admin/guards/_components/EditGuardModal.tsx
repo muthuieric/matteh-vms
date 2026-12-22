@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, X } from "lucide-react";
@@ -14,10 +14,11 @@ interface EditGuardModalProps {
   isOpen: boolean;
   guardId: string;
   guardName: string;
+  guardPhone?: string | null;
   gateId: string;
   gates: Gate[];
   onClose: () => void;
-  onSubmit: (id: string, fullName: string, gateId: string | null) => void;
+  onSubmit: (id: string, fullName: string, phone: string, gateId: string | null) => void;
   isEditing: boolean;
 }
 
@@ -25,6 +26,7 @@ export function EditGuardModal({
   isOpen,
   guardId,
   guardName,
+  guardPhone,
   gateId,
   gates,
   onClose,
@@ -33,8 +35,17 @@ export function EditGuardModal({
 }: EditGuardModalProps) {
   const [editingData, setEditingData] = useState({
     name: guardName,
+    phone: guardPhone || "",
     gateId,
   });
+
+  useEffect(() => {
+    setEditingData({
+      name: guardName,
+      phone: guardPhone || "",
+      gateId,
+    });
+  }, [guardId, guardName, guardPhone, gateId, isOpen]);
 
   if (!isOpen) return null;
 
@@ -62,7 +73,7 @@ export function EditGuardModal({
           </p>
           <h2 className="m-0 mt-1 text-xl font-bold text-[#0D2842]">Edit Guard Profile</h2>
           <p className="m-0 mt-1 text-sm text-[#4A5B70]">
-            Update the guard&apos;s name or assigned gate location.
+            Update the guard&apos;s name, phone number, or assigned gate location.
           </p>
         </div>
 
@@ -70,7 +81,12 @@ export function EditGuardModal({
           <form
             onSubmit={(e) => {
               e.preventDefault();
-              onSubmit(guardId, editingData.name, editingData.gateId === "" ? null : editingData.gateId);
+              onSubmit(
+                guardId,
+                editingData.name.trim(),
+                editingData.phone.trim(),
+                editingData.gateId === "" ? null : editingData.gateId
+              );
             }}
             className="space-y-4"
           >
@@ -82,6 +98,17 @@ export function EditGuardModal({
                 required
                 value={editingData.name}
                 onChange={(e) => setEditingData({ ...editingData, name: e.target.value })}
+                className="h-[46px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
+              />
+            </div>
+
+            <div className="space-y-1.5">
+              <Label className="text-[14px] font-medium text-[#0D2842]">Phone Number</Label>
+              <Input
+                type="tel"
+                placeholder="e.g. +254 712 345 678"
+                value={editingData.phone}
+                onChange={(e) => setEditingData({ ...editingData, phone: e.target.value })}
                 className="h-[46px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
               />
             </div>

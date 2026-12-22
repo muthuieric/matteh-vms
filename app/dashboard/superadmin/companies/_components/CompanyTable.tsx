@@ -5,7 +5,6 @@ import {
   Lock,
   Unlock,
   Ban,
-  UserPlus,
   Eye,
   Trash2,
   CheckCircle,
@@ -16,6 +15,7 @@ import {
   DoorOpen,
   CalendarDays,
   Building2,
+  Search,
 } from "lucide-react";
 
 type Company = {
@@ -44,7 +44,6 @@ interface CompanyTableProps {
   searchTerm: string;
   onSearchChange: (value: string) => void;
   onApprove: (id: string) => void;
-  onAddAdmin: (id: string) => void;
   onViewVisitors: (id: string, name: string) => void;
   onToggleLock: (id: string, currentLockStatus: boolean) => void;
   onToggleHardLock: (id: string, currentHardLock: boolean) => void;
@@ -69,7 +68,6 @@ export function CompanyTable({
   searchTerm,
   onSearchChange,
   onApprove,
-  onAddAdmin,
   onViewVisitors,
   onToggleLock,
   onToggleHardLock,
@@ -86,76 +84,79 @@ export function CompanyTable({
     );
   }
 
-  if (companies.length === 0) {
-    return (
-      <div className="text-center py-16 text-[#4A5B70] px-4">
-        <div className="bg-[#F8FAFC] border border-[#DCE2EA] w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-          <Building2 className="w-8 h-8 text-[#0A6A90]" />
-        </div>
-        <p className="m-0 font-bold text-[#0D2842] text-lg">No companies found</p>
-        <p className="m-0 text-sm mt-1 max-w-sm mx-auto">
-          Click &ldquo;New Company&rdquo; to onboard your first client.
-        </p>
-      </div>
-    );
-  }
-
-  const filteredCompanies = companies.filter(
-    (c) =>
-      c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (c.contact_email && c.contact_email.toLowerCase().includes(searchTerm.toLowerCase()))
-  );
-
-  if (filteredCompanies.length === 0) {
-    return (
-      <div className="text-center py-14 text-[#4A5B70] px-4">
-        <p className="m-0 font-bold text-[#0D2842]">No matching companies</p>
-        <p className="m-0 text-sm mt-1">Try adjusting your search query.</p>
-      </div>
-    );
-  }
-
   return (
     <div>
-      <div className="relative w-full md:max-w-sm">
-        <SearchIcon className="absolute left-3.5 top-3.5 h-4 w-4 text-[#4A5B70]" />
-        <input
-          placeholder="Search by company or email..."
-          className="pl-10 h-[44px] rounded-lg border-[#C3CCD8] bg-[#F8FAFC] text-[#0D2842] focus:bg-white w-full"
-          value={searchTerm}
-          onChange={(e) => onSearchChange(e.target.value)}
-        />
+      <div className="px-6 pt-5">
+        <div className="relative w-full md:max-w-sm">
+          <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-[#4A5B70]" />
+          <input
+            placeholder="Search by company or email..."
+            className="pl-10 h-[44px] rounded-lg border border-[#C3CCD8] bg-[#F8FAFC] text-[#0D2842] focus:bg-white w-full"
+            value={searchTerm}
+            onChange={(e) => onSearchChange(e.target.value)}
+          />
+        </div>
       </div>
 
-      {/* Desktop Table View */}
-      <div className="hidden md:block overflow-x-auto mt-6">
-        <Table>
-          <TableHeader className="bg-[#F8FAFC] border-b border-[#DCE2EA]">
-            <TableRow>
-              <TableHead className="pl-6 py-3.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                Company Info
-              </TableHead>
-              <TableHead className="py-3.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                Contact Details
-              </TableHead>
-              <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                Status
-              </TableHead>
-              <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                Date Added
-              </TableHead>
-              <TableHead className="pr-6 text-right text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                Actions
-              </TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody className="divide-y divide-[#DCE2EA]">
-            {filteredCompanies.map((company) => (
-              <CompanyRow
+      {companies.length === 0 ? (
+        <div className="text-center py-16 text-[#4A5B70] px-4">
+          <div className="bg-[#F8FAFC] border border-[#DCE2EA] w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
+            <Building2 className="w-8 h-8 text-[#0A6A90]" />
+          </div>
+          <p className="m-0 font-bold text-[#0D2842] text-lg">No companies found</p>
+          <p className="m-0 text-sm mt-1 max-w-sm mx-auto">
+            No companies match your current search or filter.
+          </p>
+        </div>
+      ) : (
+        <>
+          {/* Desktop Table View */}
+          <div className="hidden md:block overflow-x-auto mt-6">
+            <Table>
+              <TableHeader className="bg-[#F8FAFC] border-b border-[#DCE2EA]">
+                <TableRow>
+                  <TableHead className="pl-6 py-3.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
+                    Company Info
+                  </TableHead>
+                  <TableHead className="py-3.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
+                    Contact Details
+                  </TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
+                    Status
+                  </TableHead>
+                  <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
+                    Date Added
+                  </TableHead>
+                  <TableHead className="pr-6 text-right text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
+                    Actions
+                  </TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody className="divide-y divide-[#DCE2EA]">
+                {companies.map((company) => (
+                  <CompanyRow
+                    key={company.id}
+                    company={company}
+                    onApprove={onApprove}
+                    onViewVisitors={onViewVisitors}
+                    onToggleLock={onToggleLock}
+                    onToggleHardLock={onToggleHardLock}
+                    onDelete={onDelete}
+                    getAccountStatusColor={getAccountStatusColor}
+                    getAccountStatusLabel={getAccountStatusLabel}
+                  />
+                ))}
+              </TableBody>
+            </Table>
+          </div>
+
+          {/* Mobile Stacked Cards */}
+          <div className="md:hidden divide-y divide-[#DCE2EA] mt-6">
+            {companies.map((company) => (
+              <CompanyMobileCard
                 key={company.id}
                 company={company}
                 onApprove={onApprove}
-                onAddAdmin={onAddAdmin}
                 onViewVisitors={onViewVisitors}
                 onToggleLock={onToggleLock}
                 onToggleHardLock={onToggleHardLock}
@@ -164,39 +165,16 @@ export function CompanyTable({
                 getAccountStatusLabel={getAccountStatusLabel}
               />
             ))}
-          </TableBody>
-        </Table>
-      </div>
-
-      {/* Mobile Stacked Cards */}
-      <div className="md:hidden divide-y divide-[#DCE2EA] mt-6">
-        {filteredCompanies.map((company) => (
-          <CompanyMobileCard
-            key={company.id}
-            company={company}
-            onApprove={onApprove}
-            onAddAdmin={onAddAdmin}
-            onViewVisitors={onViewVisitors}
-            onToggleLock={onToggleLock}
-            onToggleHardLock={onToggleHardLock}
-            onDelete={onDelete}
-            getAccountStatusColor={getAccountStatusColor}
-            getAccountStatusLabel={getAccountStatusLabel}
-          />
-        ))}
-      </div>
+          </div>
+        </>
+      )}
     </div>
   );
-}
-
-function SearchIcon({ className }: { className: string }) {
-  return <span className={className} />;
 }
 
 function CompanyRow({
   company,
   onApprove,
-  onAddAdmin,
   onViewVisitors,
   onToggleLock,
   onToggleHardLock,
@@ -206,7 +184,6 @@ function CompanyRow({
 }: {
   company: Company;
   onApprove: (id: string) => void;
-  onAddAdmin: (id: string) => void;
   onViewVisitors: (id: string, name: string) => void;
   onToggleLock: (id: string, currentLockStatus: boolean) => void;
   onToggleHardLock: (id: string, currentHardLock: boolean) => void;
@@ -225,7 +202,7 @@ function CompanyRow({
   ) => string;
 }) {
   return (
-    <TableRow key={company.id} className="hover:bg-[#F8FAFC] transition-colors align-top">
+    <TableRow className="hover:bg-[#F8FAFC] transition-colors align-top">
       <TableCell className="pl-6 py-4 whitespace-nowrap">
         <div className="flex items-center gap-3">
           {company.logo_url ? (
@@ -313,13 +290,6 @@ function CompanyRow({
             <>
               <button
                 type="button"
-                onClick={() => onAddAdmin(company.id)}
-                className="inline-flex h-8 items-center rounded-lg bg-[#FFFFFF] hover:bg-[#E8EEF4] border border-[#C3CCD8] px-2.5 text-xs font-semibold text-[#0D2842] transition-colors cursor-pointer"
-              >
-                <UserPlus className="h-3.5 w-3.5 mr-1 text-[#0A6A90]" /> Add Admin
-              </button>
-              <button
-                type="button"
                 onClick={() => onViewVisitors(company.id, company.name)}
                 className="inline-flex h-8 items-center rounded-lg bg-[#FFFFFF] hover:bg-[#E8EEF4] border border-[#C3CCD8] px-2.5 text-xs font-semibold text-[#0D2842] transition-colors cursor-pointer"
               >
@@ -380,7 +350,6 @@ function CompanyRow({
 function CompanyMobileCard({
   company,
   onApprove,
-  onAddAdmin,
   onViewVisitors,
   onToggleLock,
   onToggleHardLock,
@@ -390,7 +359,6 @@ function CompanyMobileCard({
 }: {
   company: Company;
   onApprove: (id: string) => void;
-  onAddAdmin: (id: string) => void;
   onViewVisitors: (id: string, name: string) => void;
   onToggleLock: (id: string, currentLockStatus: boolean) => void;
   onToggleHardLock: (id: string, currentHardLock: boolean) => void;
@@ -409,7 +377,7 @@ function CompanyMobileCard({
   ) => string;
 }) {
   return (
-    <div key={company.id} className="p-4 space-y-4 hover:bg-[#F8FAFC] transition-colors">
+    <div className="p-4 space-y-4 hover:bg-[#F8FAFC] transition-colors">
       <div className="flex justify-between items-start gap-2">
         <div className="font-semibold text-[#0D2842] flex items-start gap-2.5 leading-tight">
           {company.logo_url ? (
@@ -493,15 +461,8 @@ function CompanyMobileCard({
           <>
             <button
               type="button"
-              onClick={() => onAddAdmin(company.id)}
-              className="flex-1 min-w-[120px] h-9 rounded-lg bg-[#FFFFFF] hover:bg-[#E8EEF4] border border-[#C3CCD8] text-[#0D2842] text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <UserPlus className="h-3.5 w-3.5 mr-1 text-[#0A6A90]" /> Add Admin
-            </button>
-            <button
-              type="button"
               onClick={() => onViewVisitors(company.id, company.name)}
-              className="flex-1 min-w-[120px] h-9 rounded-lg bg-[#FFFFFF] hover:bg-[#E8EEF4] border border-[#C3CCD8] text-[#0D2842] text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer"
+              className="w-full h-9 rounded-lg bg-[#FFFFFF] hover:bg-[#E8EEF4] border border-[#C3CCD8] text-[#0D2842] text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer"
             >
               <Eye className="h-3.5 w-3.5 mr-1 text-[#0A6A90]" /> View Data
             </button>

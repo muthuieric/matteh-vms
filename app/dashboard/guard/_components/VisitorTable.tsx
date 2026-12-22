@@ -2,7 +2,7 @@
 
 import Image from "next/image";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Info, UserCircle, X } from "lucide-react";
+import { Info, UserCircle } from "lucide-react";
 import type { Visitor } from "../_hooks/useGuardDashboard";
 
 interface VisitorTableProps {
@@ -14,7 +14,6 @@ interface VisitorTableProps {
   onSendOTP: (id: string, phone: string) => void;
   onConfirmOTP: (visitor: Visitor) => void | Promise<void>;
   onCheckOut: (id: string) => void;
-  onDelete: (id: string) => void;
   onEnlargePhoto: (url: string) => void;
   verifyingId: string | null;
   sendingOtpId: string | null;
@@ -32,7 +31,6 @@ export function VisitorTable({
   onSendOTP,
   onConfirmOTP,
   onCheckOut,
-  onDelete,
   onEnlargePhoto,
   verifyingId,
   sendingOtpId,
@@ -110,7 +108,6 @@ export function VisitorTable({
                 onSendOTP={onSendOTP}
                 onConfirmOTP={onConfirmOTP}
                 onCheckOut={onCheckOut}
-                onDelete={onDelete}
                 onEnlargePhoto={onEnlargePhoto}
                 verifyingId={verifyingId}
                 sendingOtpId={sendingOtpId}
@@ -133,7 +130,6 @@ function VisitorRow({
   onSendOTP,
   onConfirmOTP,
   onCheckOut,
-  onDelete,
   onEnlargePhoto,
   verifyingId,
   sendingOtpId,
@@ -145,9 +141,8 @@ function VisitorRow({
   hasExtraInfo: boolean;
   onViewInfo: (visitor: Visitor) => void;
   onSendOTP: (id: string, phone: string) => void;
-  onConfirmOTP: (visitor: Visitor) => void;
+  onConfirmOTP: (visitor: Visitor) => void | Promise<void>;
   onCheckOut: (id: string) => void;
-  onDelete: (id: string) => void;
   onEnlargePhoto: (url: string) => void;
   verifyingId: string | null;
   sendingOtpId: string | null;
@@ -156,15 +151,15 @@ function VisitorRow({
   setVerifyingId: (value: string | null) => void;
 }) {
   return (
-    <TableRow key={visitor.id} className="border-[#DCE2EA] hover:bg-[#F5F7FA]">
-      <TableCell className="font-medium text-[#4A5B70] whitespace-nowrap">
+    <TableRow className="border-[#DCE2EA] hover:bg-[#F5F7FA] align-middle">
+      <TableCell className="font-medium text-[#4A5B70] whitespace-nowrap align-middle">
         {new Date(visitor.created_at).toLocaleTimeString([], {
           hour: "2-digit",
           minute: "2-digit",
         })}
       </TableCell>
 
-      <TableCell>
+      <TableCell className="align-middle">
         <div className="flex items-center gap-3">
           {visitor.photo_url ? (
             <Image
@@ -201,7 +196,7 @@ function VisitorRow({
         </div>
       </TableCell>
 
-      <TableCell>
+      <TableCell className="align-middle">
         <div className="text-sm font-medium text-[#0D2842] whitespace-nowrap">
           {visitor.phone || "—"}
         </div>
@@ -210,7 +205,7 @@ function VisitorRow({
         </div>
       </TableCell>
 
-      <TableCell>
+      <TableCell className="align-middle">
         {visitor.status === "pending" ? (
           <span className="inline-flex items-center rounded-md bg-[#FFF4EB] px-2.5 py-1 text-xs font-semibold text-[#B4500A] whitespace-nowrap border border-[#F68220]/30">
             Pending
@@ -222,30 +217,35 @@ function VisitorRow({
         )}
       </TableCell>
 
-      <TableCell className="text-right">
+      <TableCell className="text-right align-middle whitespace-nowrap">
         {visitor.status === "pending" ? (
           verifyingId === visitor.id ? (
-            <div className="flex items-center justify-end gap-2">
+            <div className="inline-flex items-center justify-end gap-1.5 h-8">
               <input
                 type="text"
-                maxLength={4}
+                inputMode="numeric"
+                maxLength={6}
                 placeholder="OTP"
-                className="w-16 rounded-lg border border-[#C3CCD8] px-2 py-1 text-center text-sm text-[#0D2842] bg-[#FFFFFF]"
+                aria-label="OTP code"
+                className="h-8 w-20 rounded-lg border border-[#C3CCD8] px-2.5 text-center text-xs font-medium tabular-nums text-[#0D2842] bg-[#FFFFFF] focus:border-[#0A6A90] focus:outline-none"
                 value={otpInput}
-                onChange={(e) => setOtpInput(e.target.value)}
+                onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
                 autoFocus
               />
               <button
                 type="button"
-                onClick={() => onConfirmOTP(visitor)}
-                className="h-8 px-3 rounded-lg bg-[#0D2842] text-white text-xs font-semibold border-b-2 border-b-[#F68220] hover:bg-[#0A7BA7] cursor-pointer"
+                onClick={() => void onConfirmOTP(visitor)}
+                className="inline-flex items-center justify-center h-8 px-3 rounded-lg bg-[#0D2842] text-white text-xs font-semibold border-b-2 border-b-[#F68220] hover:bg-[#0A7BA7] whitespace-nowrap cursor-pointer"
               >
                 Confirm
               </button>
               <button
                 type="button"
-                onClick={() => setVerifyingId(null)}
-                className="text-[#4A5B70]"
+                onClick={() => {
+                  setVerifyingId(null);
+                  setOtpInput("");
+                }}
+                className="inline-flex items-center justify-center h-8 px-2.5 rounded-lg border border-[#C3CCD8] bg-[#FFFFFF] text-xs font-medium text-[#4A5B70] hover:text-[#0D2842] hover:bg-[#F5F7FA] whitespace-nowrap cursor-pointer"
               >
                 Cancel
               </button>
@@ -255,7 +255,7 @@ function VisitorRow({
               type="button"
               onClick={() => onSendOTP(visitor.id, visitor.phone)}
               disabled={sendingOtpId === visitor.id}
-              className="whitespace-nowrap bg-[#FFFFFF] hover:bg-[#F5F7FA] text-[#0D2842] font-semibold border border-[#0D2842] rounded-lg disabled:opacity-50"
+              className="inline-flex items-center justify-center h-8 px-3 text-xs whitespace-nowrap bg-[#FFFFFF] hover:bg-[#F5F7FA] text-[#0D2842] font-semibold border border-[#0D2842] rounded-lg disabled:opacity-50 cursor-pointer"
             >
               {sendingOtpId === visitor.id ? "Sending..." : "Verify & Send OTP"}
             </button>
@@ -264,19 +264,9 @@ function VisitorRow({
           <button
             type="button"
             onClick={() => onCheckOut(visitor.id)}
-            className="whitespace-nowrap bg-[#F5F7FA] hover:bg-[#E8EEF4] text-[#0D2842] font-semibold border border-[#C3CCD8] rounded-lg"
+            className="inline-flex items-center justify-center h-8 px-3 text-xs whitespace-nowrap bg-[#F5F7FA] hover:bg-[#E8EEF4] text-[#0D2842] font-semibold border border-[#C3CCD8] rounded-lg cursor-pointer"
           >
             Check Out
-          </button>
-        )}
-        {visitor.status === "pending" && (
-          <button
-            type="button"
-            onClick={() => onDelete(visitor.id)}
-            className="ml-2 h-8 px-2 rounded-lg border border-[#C3CCD8] bg-[#FFFFFF] text-[#4A5B70] text-xs font-semibold hover:bg-[#FFF4EB] hover:text-[#B4500A] transition-colors cursor-pointer shrink-0"
-            title="Delete visitor"
-          >
-            <X className="w-4 h-4" />
           </button>
         )}
       </TableCell>

@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { authedFetch } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
-import { Loader2, MessageSquare, Send, Clock, CheckCircle2, AlertCircle } from "lucide-react";
+import { Loader2, MessageSquare, Send, AlertCircle } from "lucide-react";
 
 type Ticket = {
   id: string;
@@ -17,6 +17,31 @@ type Ticket = {
   status: "pending" | "in_progress" | "resolved";
   created_at: string;
 };
+
+function TicketStatusBadge({ status }: { status: Ticket["status"] }) {
+  if (status === "pending") {
+    return (
+      <span className="inline-flex items-center gap-2 rounded-full bg-[#FFF7ED] px-2.5 py-1 text-xs font-semibold text-[#9A3412] border border-[#FED7AA]">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#F68220] shrink-0" />
+        Pending
+      </span>
+    );
+  }
+  if (status === "in_progress") {
+    return (
+      <span className="inline-flex items-center gap-2 rounded-full bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold text-[#0A6A90] border border-[#BFDBFE]">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#0A6A90] shrink-0" />
+        In Progress
+      </span>
+    );
+  }
+  return (
+    <span className="inline-flex items-center gap-2 rounded-full bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#166534] border border-[#BBF7D0]">
+      <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A] shrink-0" />
+      Resolved
+    </span>
+  );
+}
 
 export default function SupportPage() {
   const { toast } = useToast();
@@ -32,7 +57,11 @@ export default function SupportPage() {
 
   const fetchTickets = useCallback(async () => {
     try {
-      const res = await authedFetch(`/api/support?company_id=${companyId}`, {}, { cacheTtlMs: 30000 });
+      const res = await authedFetch(
+        `/api/support?company_id=${companyId}`,
+        {},
+        { cacheTtlMs: 30000 }
+      );
       if (res.ok) {
         const json = await res.json();
         if (json.data) setTickets(json.data);
@@ -75,7 +104,7 @@ export default function SupportPage() {
         throw new Error(result.error);
       }
 
-      setTickets([result.data, ...tickets]);
+      setTickets((prev) => [result.data, ...prev]);
       setSubject("");
       setDescription("");
       toast({
@@ -121,7 +150,12 @@ export default function SupportPage() {
         title="Help Desk"
         description="Submit support requests, gate setup questions, or issue reports directly to our team."
       />
-            <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden sticky top-6">
+
+      <main className="mx-auto max-w-6xl px-4 sm:px-6 lg:px-10 mt-6 md:mt-8">
+        <div className="grid grid-cols-1 lg:grid-cols-3 gap-6 items-start">
+          {/* Submit Ticket Form */}
+          <div className="lg:col-span-1">
+            <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden lg:sticky lg:top-6">
               <div className="h-1.5 w-full bg-[#F68220]" />
               <div className="p-6 bg-[#F8FAFC] border-b border-[#DCE2EA]">
                 <p className="m-0 text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
@@ -179,6 +213,7 @@ export default function SupportPage() {
                     </button>
                   </div>
                 </form>
+              </div>
             </div>
           </div>
 
@@ -209,7 +244,8 @@ export default function SupportPage() {
                     </div>
                     <p className="m-0 font-bold text-[#0D2842] text-lg">No support tickets.</p>
                     <p className="m-0 text-sm mt-1 max-w-sm mx-auto text-[#4A5B70]">
-                      You haven&apos;t submitted any requests yet. Use the form on the left to reach support.
+                      You haven&apos;t submitted any requests yet. Use the form on the left to reach
+                      support.
                     </p>
                   </div>
                 ) : (
@@ -243,24 +279,14 @@ export default function SupportPage() {
                               </p>
                             </TableCell>
                             <TableCell className="whitespace-nowrap">
-                              {ticket.status === "pending" && (
-                                <span className="inline-flex items-center gap-1.5 rounded-md bg-[#FFF4EB] px-2.5 py-1 text-xs font-semibold text-[#B4500A] border border-[#F68220]/35">
-                                  <Clock className="w-3.5 h-3.5 text-[#F68220]" /> Pending Review
-                                </span>
-                              )}
-                              {ticket.status === "in_progress" && (
-                                <span className="inline-flex items-center gap-1.5 rounded-md bg-[#E8EEF4] px-2.5 py-1 text-xs font-semibold text-[#0A6A90] border border-[#0A6A90]/25">
-                                  <Loader2 className="w-3.5 h-3.5 animate-spin" /> In Progress
-                                </span>
-                              )}
-                              {ticket.status === "resolved" && (
-                                <span className="inline-flex items-center gap-1.5 rounded-md bg-[#E8EEF4] px-2.5 py-1 text-xs font-semibold text-[#0D2842] border border-[#0D2842]/20">
-                                  <CheckCircle2 className="w-3.5 h-3.5 text-[#0A6A90]" /> Resolved
-                                </span>
-                              )}
+                              <TicketStatusBadge status={ticket.status} />
                             </TableCell>
                             <TableCell className="text-right whitespace-nowrap pr-4 sm:pr-6 text-xs font-medium text-[#4A5B70]">
-                              {new Date(ticket.created_at).toLocaleDateString()}
+                              {new Date(ticket.created_at).toLocaleDateString("en-GB", {
+                                day: "numeric",
+                                month: "short",
+                                year: "numeric",
+                              })}
                             </TableCell>
                           </TableRow>
                         ))}
@@ -269,8 +295,10 @@ export default function SupportPage() {
                   </div>
                 )}
               </div>
+            </div>
+          </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

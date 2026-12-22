@@ -100,7 +100,7 @@ export async function GET(request: Request) {
     let query = supabaseAdmin
       .from("support_tickets")
       .select(
-        "id, company_id, subject, description, status, created_by, created_at, updated_at, companies(name)"
+        "id, company_id, subject, description, status, created_by, created_at, companies(name)"
       )
       .order("created_at", { ascending: false });
 
@@ -127,7 +127,7 @@ export async function PATCH(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
       roles: ["company_admin", "super_admin"],
-      requireCompany: true,
+      requireCompany: false,
     });
 
     const body = await request.json().catch(() => ({}));
@@ -142,7 +142,7 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Invalid status value" }, { status: 400 });
     }
 
-    // Verify ticket belongs to caller's company before mutating.
+    // Verify ticket exists before mutating.
     const { data: ticket } = await supabaseAdmin
       .from("support_tickets")
       .select("id, company_id")
@@ -153,7 +153,9 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Ticket not found" }, { status: 404 });
     }
 
-    assertCompanyAccess(ctx, ticket.company_id);
+    if (ctx.role !== "super_admin") {
+      assertCompanyAccess(ctx, ticket.company_id);
+    }
 
     const { data, error } = await supabaseAdmin
       .from("support_tickets")

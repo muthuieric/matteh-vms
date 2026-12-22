@@ -1,13 +1,15 @@
 "use client";
 
+import { useMemo, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import { ConfirmDialog, PromptDialog } from "@/components/ui/dialogs";
 import { useCompanies } from "./_hooks/useCompanies";
 import { CompanyTable } from "./_components/CompanyTable";
 import { AddCompanyModal } from "./_components/AddCompanyModal";
-import { CreateAdminModal } from "./_components/CreateAdminModal";
 import { VisitorStatsModal } from "./_components/VisitorStatsModal";
 import { Plus } from "lucide-react";
+
+type StatusFilter = "all" | "active" | "pending" | "locked" | "hard_locked";
 
 export default function ManageCompaniesPage() {
   const {
@@ -22,13 +24,6 @@ export default function ManageCompaniesPage() {
     planType,
     setPlanType,
     isSubmitting,
-    showAdminModal,
-    setShowAdminModal,
-    adminForm,
-    setAdminForm,
-    isCreatingAdmin,
-    showAdminPassword,
-    setShowAdminPassword,
     showVisitorsModal,
     setShowVisitorsModal,
     visitorStats,
@@ -48,8 +43,6 @@ export default function ManageCompaniesPage() {
     promptAction,
     setPromptAction,
     handleCreateCompany,
-    openAdminModal,
-    handleCreateAdmin,
     viewCompanyVisitors,
     toggleCompanyLock,
     toggleHardLock,
@@ -59,12 +52,53 @@ export default function ManageCompaniesPage() {
     getAccountStatusLabel,
   } = useCompanies();
 
+  const [statusFilter, setStatusFilter] = useState<StatusFilter>("all");
+  const [isConfirming, setIsConfirming] = useState(false);
+
+  const filteredCompanies = useMemo(() => {
+    const q = searchTerm.trim().toLowerCase();
+
+    return companies.filter((company) => {
+      const record = company as unknown as Record<string, unknown>;
+      const name = String(record.name ?? "").toLowerCase();
+      const email = String(record.email ?? record.contact_email ?? "").toLowerCase();
+      const isHardLocked = Boolean(record.is_hard_locked ?? record.hard_locked);
+      const isLocked = Boolean(record.is_locked ?? record.locked);
+      const isApproved =
+        record.is_approved === undefined ? true : Boolean(record.is_approved);
+
+      const matchesSearch = !q || name.includes(q) || email.includes(q);
+
+      let matchesStatus = true;
+      if (statusFilter === "hard_locked") matchesStatus = isHardLocked;
+      else if (statusFilter === "locked") matchesStatus = !isHardLocked && isLocked;
+      else if (statusFilter === "pending") matchesStatus = !isApproved;
+      else if (statusFilter === "active")
+        matchesStatus = isApproved && !isLocked && !isHardLocked;
+
+      return matchesSearch && matchesStatus;
+    });
+  }, [companies, searchTerm, statusFilter]);
+
+  const handleConfirmOnce = async () => {
+    if (isConfirming || !confirmAction) return;
+    const actionToRun = confirmAction;
+    setIsConfirming(true);
+    setConfirmAction(null);
+    try {
+      await actionToRun();
+    } finally {
+      setIsConfirming(false);
+      setShowConfirmDialog(false);
+    }
+  };
+
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] pb-12">
       <PageHeader
         sectionLabel="PLATFORM CONTROL"
         title="Client Companies"
-        description="Manage organizations, subscription states, and admin accounts across the platform."
+        description="Manage organizations, subscription states, and accounts across the platform."
         actions={
           <button
             type="button"
@@ -90,15 +124,39 @@ export default function ManageCompaniesPage() {
                 All organizations currently onboarded on the platform.
               </p>
             </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {(
+                [
+                  ["all", "All"],
+                  ["active", "Active"],
+                  ["pending", "Pending Approval"],
+                  ["locked", "Locked"],
+                  ["hard_locked", "Hard Locked"],
+                ] as const
+              ).map(([value, label]) => (
+                <button
+                  key={value}
+                  type="button"
+                  onClick={() => setStatusFilter(value)}
+                  className={`h-8 px-3.5 rounded-lg text-xs font-semibold transition-colors cursor-pointer border ${
+                    statusFilter === value
+                      ? "bg-[#0D2842] text-white border-[#0D2842]"
+                      : "bg-[#F8FAFC] text-[#4A5B70] border-[#DCE2EA] hover:text-[#0D2842] hover:bg-[#E8EEF4]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
+            </div>
           </div>
 
           <CompanyTable
-            companies={companies}
+            companies={filteredCompanies}
             loading={loading}
             searchTerm={searchTerm}
             onSearchChange={setSearchTerm}
             onApprove={approveCompany}
-            onAddAdmin={openAdminModal}
             onViewVisitors={viewCompanyVisitors}
             onToggleLock={toggleCompanyLock}
             onToggleHardLock={toggleHardLock}
@@ -120,17 +178,6 @@ export default function ManageCompaniesPage() {
         onSubmit={handleCreateCompany}
       />
 
-      <CreateAdminModal
-        isOpen={showAdminModal}
-        onClose={() => setShowAdminModal(false)}
-        adminForm={adminForm}
-        setAdminForm={setAdminForm}
-        showAdminPassword={showAdminPassword}
-        setShowAdminPassword={setShowAdminPassword}
-        isCreatingAdmin={isCreatingAdmin}
-        onSubmit={handleCreateAdmin}
-      />
-
       <VisitorStatsModal
         isOpen={showVisitorsModal}
         onClose={() => setShowVisitorsModal(false)}
@@ -143,19 +190,18 @@ export default function ManageCompaniesPage() {
         isOpen={showConfirmDialog}
         title={confirmTitle}
         description={confirmDescription}
-        confirmLabel="Confirm"
+        confirmLabel={isConfirming ? "Confirming..." : "Confirm"}
         cancelLabel="Cancel"
         onConfirm={() => {
-          if (confirmAction) {
-            void confirmAction();
-          }
-          setConfirmAction(null);
+          void handleConfirmOnce();
         }}
         onClose={() => {
+          if (isConfirming) return;
           setShowConfirmDialog(false);
           setConfirmAction(null);
         }}
       />
+
       <PromptDialog
         isOpen={showPromptDialog}
         title={promptTitle}

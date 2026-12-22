@@ -9,7 +9,15 @@ import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { BRAND_NAME } from "@/lib/brand";
-import { Lock } from "lucide-react";
+import {
+  Lock,
+  LayoutDashboard,
+  Building2,
+  LifeBuoy,
+  CreditCard,
+  ReceiptText,
+  Settings,
+} from "lucide-react";
 
 export default function SuperAdminLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -24,7 +32,11 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
         toast({ type: "error", title: "Sign out failed", description: signOutError.message });
         return;
       }
-      toast({ type: "success", title: "Signed out", description: "You have been signed out of the platform." });
+      toast({
+        type: "success",
+        title: "Signed out",
+        description: "You have been signed out of the platform.",
+      });
       router.push("/login");
     } catch (err: unknown) {
       toast({
@@ -75,11 +87,12 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
   }
 
   const navItems: DashboardNavItem[] = [
-    { label: "Dashboard", href: "/dashboard/superadmin", icon: Lock },
-    { label: "Companies", href: "/dashboard/superadmin/companies", icon: Lock },
-    { label: "Support", href: "/dashboard/superadmin/support", icon: Lock },
-    { label: "Billing", href: "/dashboard/superadmin/billing", icon: Lock },
-    { label: "Transactions", href: "/dashboard/superadmin/transactions", icon: Lock },
+    { label: "Dashboard", href: "/dashboard/superadmin", icon: LayoutDashboard },
+    { label: "Companies", href: "/dashboard/superadmin/companies", icon: Building2 },
+    { label: "Support", href: "/dashboard/superadmin/support", icon: LifeBuoy },
+    { label: "Billing", href: "/dashboard/superadmin/billing", icon: CreditCard },
+    { label: "Transactions", href: "/dashboard/superadmin/transactions", icon: ReceiptText },
+    { label: "Settings", href: "/dashboard/superadmin/settings", icon: Settings },
   ];
 
   return (

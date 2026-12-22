@@ -1,70 +1,102 @@
-// app/api/payhero/status/route.ts
-
 import { NextResponse } from "next/server";
-import { createSupabaseAdmin, markCompanyPaymentSuccessful, reconcileCompanyBilling } from "@/lib/billing/server";
+import {
+  createSupabaseAdmin,
+  markCompanyPaymentSuccessful,
+  reconcileCompanyBilling,
+} from "@/lib/billing/server";
 import { getPayHeroTransactionStatus, normalizePayHeroProviderStatus } from "@/lib/payhero";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
+
+const SAFE_REF_REGEX = /^[A-Za-z0-9._-]{3,128}$/;
 
 export async function GET(req: Request) {
   try {
     const { searchParams } = new URL(req.url);
-    const reference = searchParams.get("reference");
+    const reference = (searchParams.get("reference") || "").trim();
 
-    if (!reference) {
-      return NextResponse.json({ error: "Missing transaction reference." }, { status: 400 });
+    if (!reference || !SAFE_REF_REGEX.test(reference)) {
+      return NextResponse.json({ error: "Invalid transaction reference." }, { status: 400 });
     }
 
-    // Authenticate from the Bearer token. (The previous requireRole(adminClient)
-    // checked a session on the service-role client, which never has one,
-    // so this endpoint always failed.)
     const { ctx } = await requireRequestAuth(req, { roles: ["company_admin", "super_admin"] });
 
     const supabaseAdmin = createSupabaseAdmin();
-    const { data: existingRows } = await supabaseAdmin
+    const { data: existingRows, error: fetchError } = await supabaseAdmin
       .from("transactions")
       .select("id, company_id, amount, status, paid_at, reversed_at")
       .eq("provider", "payhero")
-      .or(`provider_reference.eq.${reference},checkout_request_id.eq.${reference},tracking_id.eq.${reference}`)
+      .or(
+        `provider_reference.eq.${reference},checkout_request_id.eq.${reference},tracking_id.eq.${reference}`
+      )
       .limit(1);
+
+    if (fetchError) throw fetchError;
 
     const existing = existingRows?.[0];
     if (!existing) {
       return NextResponse.json({ error: "Transaction not found." }, { status: 404 });
     }
 
-    // The token's company must own this transaction.
     assertCompanyAccess(ctx, existing.company_id);
+
+    const currentStatus = String(existing.status || "").toLowerCase();
+    if (currentStatus === "paid") {
+      return NextResponse.json({ success: true, status: "paid", idempotent: true });
+    }
 
     const statusData = await getPayHeroTransactionStatus(reference);
     const normalizedStatus = normalizePayHeroProviderStatus(statusData);
+    const paidAt =
+      normalizedStatus === "paid"
+        ? existing.paid_at || new Date().toISOString()
+        : existing.paid_at;
 
-    const paidAt = normalizedStatus === "paid" ? existing.paid_at || new Date().toISOString() : existing.paid_at;
-    const wasAlreadyPaid = String(existing.status || "").toLowerCase() === "paid";
-    const paidPeriod =
-      normalizedStatus === "paid" && paidAt && !wasAlreadyPaid
-        ? await markCompanyPaymentSuccessful(existing.company_id, paidAt, Number(existing.amount || 0))
-        : null;
+    if (normalizedStatus === "paid") {
+      const { data: claimed } = await supabaseAdmin
+        .from("transactions")
+        .update({
+          status: "paid",
+          raw_callback_payload: statusData,
+          updated_at: new Date().toISOString(),
+          paid_at: paidAt,
+        })
+        .eq("id", existing.id)
+        .neq("status", "paid")
+        .select("id");
 
-    await supabaseAdmin
-      .from("transactions")
-      .update({
-        status: normalizedStatus,
-        raw_callback_payload: statusData,
-        updated_at: new Date().toISOString(),
-        paid_at: paidAt,
-        reversed_at: normalizedStatus === "reversed" ? new Date().toISOString() : existing.reversed_at,
-        ...(paidPeriod
-          ? {
+      if (claimed && claimed.length > 0 && paidAt) {
+        const paidPeriod = await markCompanyPaymentSuccessful(
+          existing.company_id,
+          paidAt,
+          Number(existing.amount || 0)
+        );
+        if (paidPeriod) {
+          await supabaseAdmin
+            .from("transactions")
+            .update({
               billing_period_key: paidPeriod.periodKey,
               billing_period_start: paidPeriod.periodStart,
               billing_period_end: paidPeriod.periodEnd,
               current_balance: 0,
-            }
-          : {}),
-      })
-      .eq("id", existing.id);
+            })
+            .eq("id", existing.id);
+        }
+      }
+    } else {
+      await supabaseAdmin
+        .from("transactions")
+        .update({
+          status: normalizedStatus,
+          raw_callback_payload: statusData,
+          updated_at: new Date().toISOString(),
+          reversed_at:
+            normalizedStatus === "reversed"
+              ? new Date().toISOString()
+              : existing.reversed_at,
+        })
+        .eq("id", existing.id)
+        .neq("status", "paid");
 
-    if (normalizedStatus !== "paid") {
       await reconcileCompanyBilling(existing.company_id);
     }
 

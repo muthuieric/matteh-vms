@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useState, useCallback, useRef } from "react";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
@@ -21,6 +21,8 @@ type Company = {
   current_balance?: number;
   amount_paid?: number;
   subscription_ends_at?: string | null;
+  deleted_at?: string | null;
+  deleted_by?: string | null;
   isExpired: boolean;
   account_status?: string;
 };
@@ -35,6 +37,7 @@ type VisitorStats = {
 export function useCompanies() {
   const { toast } = useToast();
   const [companies, setCompanies] = useState<Company[]>([]);
+  const companiesRef = useRef<Company[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
 
@@ -42,12 +45,6 @@ export function useCompanies() {
   const [newCompanyName, setNewCompanyName] = useState("");
   const [planType, setPlanType] = useState<"trial_1" | "trial_2" | "basic" | "none">("trial_1");
   const [isSubmitting, setIsSubmitting] = useState(false);
-
-  const [showAdminModal, setShowAdminModal] = useState(false);
-  const [selectedCompanyId, setSelectedCompanyId] = useState("");
-  const [adminForm, setAdminForm] = useState({ fullName: "", email: "", password: "" });
-  const [isCreatingAdmin, setIsCreatingAdmin] = useState(false);
-  const [showAdminPassword, setShowAdminPassword] = useState(false);
 
   const [showVisitorsModal, setShowVisitorsModal] = useState(false);
   const [visitorStats, setVisitorStats] = useState<VisitorStats>({
@@ -69,16 +66,24 @@ export function useCompanies() {
   const [promptPlaceholder, setPromptPlaceholder] = useState("");
   const [promptAction, setPromptAction] = useState<((value: string) => Promise<void> | void) | null>(null);
 
-  useEffect(() => {
-    fetchCompanies();
-  }, []);
-
-  const fetchCompanies = async () => {
+  const fetchCompanies = useCallback(async () => {
     setLoading(true);
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from("companies")
       .select("*")
+      .is("deleted_at", null)
       .order("created_at", { ascending: false });
+
+    if (error) {
+      console.error("Failed to fetch companies:", error);
+      toast({
+        type: "error",
+        title: "Load failed",
+        description: "Could not load companies. Please refresh and try again.",
+      });
+      setLoading(false);
+      return;
+    }
 
     const formattedCompanies = (data || []).map((c: Company) => {
       const isExpired = c.subscription_ends_at
@@ -103,9 +108,14 @@ export function useCompanies() {
       };
     });
 
+    companiesRef.current = formattedCompanies;
     setCompanies(formattedCompanies);
     setLoading(false);
-  };
+  }, [toast]);
+
+  useEffect(() => {
+    void fetchCompanies();
+  }, [fetchCompanies]);
 
   const handleCreateCompany = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -146,53 +156,23 @@ export function useCompanies() {
 
     if (error) {
       console.error("Database Insert Error:", error);
-      toast({ type: "error", title: "Create failed", description: `Failed to create company: ${error.message}` });
+      toast({
+        type: "error",
+        title: "Create failed",
+        description: `Failed to create company: ${error.message}`,
+      });
     } else {
       setNewCompanyName("");
       setPlanType("trial_1");
       setShowAddModal(false);
-      fetchCompanies();
-      toast({ type: "success", title: "Company created", description: "The new company workspace has been onboarded." });
+      await fetchCompanies();
+      toast({
+        type: "success",
+        title: "Company created",
+        description: "The new company workspace has been onboarded.",
+      });
     }
     setIsSubmitting(false);
-  };
-
-  const openAdminModal = (companyId: string) => {
-    setSelectedCompanyId(companyId);
-    setAdminForm({ fullName: "", email: "", password: "" });
-    setShowAdminPassword(false);
-    setShowAdminModal(true);
-  };
-
-  const handleCreateAdmin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setIsCreatingAdmin(true);
-
-    try {
-      const response = await authedFetch("/api/admins", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ ...adminForm, companyId: selectedCompanyId }),
-      });
-
-      const contentType = response.headers.get("content-type");
-      if (contentType && contentType.indexOf("application/json") !== -1) {
-        const result = await response.json();
-
-        if (result.error) {
-          toast({ type: "error", title: "Create failed", description: result.error });
-        } else {
-          toast({ type: "success", title: "Admin created", description: "Admin account created successfully! They can now log in." });
-          setShowAdminModal(false);
-        }
-      } else {
-        toast({ type: "error", title: "Server Error", description: `Unexpected response (${response.status})` });
-      }
-    } catch (error) {
-      toast({ type: "error", title: "Connection failed", description: error instanceof Error ? error.message : "Network/Connection failed." });
-    } finally {
-      setIsCreatingAdmin(false);
-    }
   };
 
   const viewCompanyVisitors = async (companyId: string, companyName: string) => {
@@ -219,54 +199,86 @@ export function useCompanies() {
     setLoadingVisitors(false);
   };
 
-  const toggleCompanyLock = async (companyId: string, currentLockStatus: boolean) => {
-    const action = currentLockStatus ? "Unlock" : "Lock";
-    setConfirmTitle(`${action} Company`);
-    setConfirmDescription(`Are you sure you want to ${action.toLowerCase()} this company's account?`);
-    setConfirmAction(async () => {
-      const { error } = await supabase
-        .from("companies")
-        .update({ is_locked: !currentLockStatus })
-        .eq("id", companyId);
+  const toggleCompanyLock = (companyId: string, currentLockStatus: boolean) => {
+    const nextLocked = !currentLockStatus;
+    const actionLabel = nextLocked ? "Lock" : "Unlock";
 
-      if (error) {
-        toast({ type: "error", title: "Update failed", description: `Failed to update lock status: ${error.message}` });
-      } else {
-        toast({ type: "success", title: "Lock updated", description: `Company ${action.toLowerCase()}ed.` });
-        fetchCompanies();
-      }
-    });
-    setShowConfirmDialog(true);
-  };
-
-  const toggleHardLock = async (companyId: string, currentHardLock: boolean) => {
-    const action = currentHardLock ? "Remove Hard Lock" : "Hard Lock";
-    setConfirmTitle(`${action} Company`);
+    setConfirmTitle(`${actionLabel} Company`);
     setConfirmDescription(
-      `Are you sure you want to ${action.toLowerCase()} this company's account? This will completely block all access.`
+      `Are you sure you want to ${actionLabel.toLowerCase()} this company's account?`
     );
-    setConfirmAction(async () => {
+    setConfirmAction(() => async () => {
+      const latest = companiesRef.current.find((c) => c.id === companyId);
+      const targetLocked = latest ? !latest.is_locked : nextLocked;
+
       const { error } = await supabase
         .from("companies")
-        .update({ hard_locked: !currentHardLock, is_locked: true })
-        .eq("id", companyId);
+        .update({ is_locked: targetLocked })
+        .eq("id", companyId)
+        .is("deleted_at", null);
 
       if (error) {
-        toast({ type: "error", title: "Update failed", description: `Failed to update hard lock status: ${error.message}` });
-      } else {
-        toast({ type: "success", title: "Lock updated", description: `Hard lock ${currentHardLock ? "removed" : "applied"}.` });
-        fetchCompanies();
+        toast({
+          type: "error",
+          title: "Update failed",
+          description: `Failed to update lock status: ${error.message}`,
+        });
+        return;
       }
+
+      await fetchCompanies();
+      toast({
+        type: "success",
+        title: "Lock updated",
+        description: `Company ${targetLocked ? "locked" : "unlocked"}.`,
+      });
     });
     setShowConfirmDialog(true);
   };
 
-  const approveCompany = async (companyId: string) => {
+  const toggleHardLock = (companyId: string, currentHardLock: boolean) => {
+    const nextHardLock = !currentHardLock;
+    const actionLabel = nextHardLock ? "Hard Lock" : "Remove Hard Lock";
+
+    setConfirmTitle(`${actionLabel} Company`);
+    setConfirmDescription(
+      `Are you sure you want to ${actionLabel.toLowerCase()} this company's account? This will completely block all access.`
+    );
+    setConfirmAction(() => async () => {
+      const latest = companiesRef.current.find((c) => c.id === companyId);
+      const targetHardLock = latest ? !latest.hard_locked : nextHardLock;
+
+      const { error } = await supabase
+        .from("companies")
+        .update({ hard_locked: targetHardLock, is_locked: true })
+        .eq("id", companyId)
+        .is("deleted_at", null);
+
+      if (error) {
+        toast({
+          type: "error",
+          title: "Update failed",
+          description: `Failed to update hard lock status: ${error.message}`,
+        });
+        return;
+      }
+
+      await fetchCompanies();
+      toast({
+        type: "success",
+        title: "Lock updated",
+        description: `Hard lock ${targetHardLock ? "applied" : "removed"}.`,
+      });
+    });
+    setShowConfirmDialog(true);
+  };
+
+  const approveCompany = (companyId: string) => {
     setConfirmTitle("Approve Company");
     setConfirmDescription(
       "Are you sure you want to approve this company and start their 1-month free trial?"
     );
-    setConfirmAction(async () => {
+    setConfirmAction(() => async () => {
       try {
         const response = await authedFetch("/api/companies/approve", {
           method: "POST",
@@ -276,27 +288,44 @@ export function useCompanies() {
 
         const data = await response.json();
 
-        if (data.error) {
-          toast({ type: "error", title: "Approval failed", description: data.error });
-        } else {
-          toast({ type: "success", title: "Company approved", description: "Company approved and notification email sent!" });
-          fetchCompanies();
+        if (!response.ok || data.error) {
+          toast({
+            type: "error",
+            title: "Approval failed",
+            description: data.error || "Approval failed.",
+          });
+          return;
         }
+
+        await fetchCompanies();
+        toast({
+          type: "success",
+          title: "Company approved",
+          description: "Company approved and notification email sent!",
+        });
       } catch (error) {
         console.error("Network Error:", error);
-        toast({ type: "error", title: "Connection failed", description: "Failed to connect to approval service." });
+        toast({
+          type: "error",
+          title: "Connection failed",
+          description: "Failed to connect to approval service.",
+        });
       }
     });
     setShowConfirmDialog(true);
   };
 
-  const deleteCompany = async (companyId: string, companyName: string) => {
-    setPromptTitle("Confirm Deletion");
-    setPromptLabel("Type the company name to confirm deletion:");
+  const deleteCompany = (companyId: string, companyName: string) => {
+    setPromptTitle("Confirm Archive (Soft Delete)");
+    setPromptLabel("Type the company name to archive this company:");
     setPromptPlaceholder(companyName);
-    setPromptAction(async (value: string) => {
+    setPromptAction(() => async (value: string) => {
       if (value !== companyName) {
-        toast({ type: "error", title: "Confirmation failed", description: "The company name did not match. Deletion cancelled." });
+        toast({
+          type: "error",
+          title: "Confirmation failed",
+          description: "The company name did not match. Archive cancelled.",
+        });
         return;
       }
 
@@ -306,27 +335,36 @@ export function useCompanies() {
           headers: { "Content-Type": "application/json" },
         });
 
-        const data = await response.json();
+        const data = await response.json().catch(() => ({}));
 
-        if (data.error) {
-          toast({ type: "error", title: "Delete failed", description: data.error });
-        } else {
-          toast({ type: "success", title: "Company deleted", description: data.message || "Company deleted successfully" });
-          fetchCompanies();
+        if (!response.ok || data.error) {
+          toast({
+            type: "error",
+            title: "Archive failed",
+            description: data.error || "Could not archive company.",
+          });
+          return;
         }
+
+        await fetchCompanies();
+        toast({
+          type: "success",
+          title: "Company archived",
+          description:
+            data.message ||
+            `${companyName} has been soft-deleted and hidden from active lists.`,
+        });
       } catch (error) {
         console.error("Network Error:", error);
-        toast({ type: "error", title: "Connection failed", description: "Failed to connect to delete service." });
+        toast({
+          type: "error",
+          title: "Connection failed",
+          description: "Failed to connect to archive service.",
+        });
       }
     });
     setShowPromptDialog(true);
   };
-
-  const filteredCompanies = companies.filter(
-    (c) =>
-      c.name.toLowerCase().includes(searchTerm.toLowerCase()) ||
-      (c.contact_email && c.contact_email.toLowerCase().includes(searchTerm.toLowerCase()))
-  );
 
   const getAccountStatusColor = (
     status: string,
@@ -361,7 +399,6 @@ export function useCompanies() {
     loading,
     searchTerm,
     setSearchTerm,
-    filteredCompanies,
     showAddModal,
     setShowAddModal,
     newCompanyName,
@@ -369,14 +406,6 @@ export function useCompanies() {
     planType,
     setPlanType,
     isSubmitting,
-    showAdminModal,
-    setShowAdminModal,
-    selectedCompanyId,
-    adminForm,
-    setAdminForm,
-    isCreatingAdmin,
-    showAdminPassword,
-    setShowAdminPassword,
     showVisitorsModal,
     setShowVisitorsModal,
     visitorStats,
@@ -387,23 +416,16 @@ export function useCompanies() {
     showPromptDialog,
     setShowPromptDialog,
     confirmTitle,
-    setConfirmTitle,
     confirmDescription,
-    setConfirmDescription,
     confirmAction,
     setConfirmAction,
     promptTitle,
-    setPromptTitle,
     promptLabel,
-    setPromptLabel,
     promptPlaceholder,
-    setPromptPlaceholder,
     promptAction,
     setPromptAction,
     fetchCompanies,
     handleCreateCompany,
-    openAdminModal,
-    handleCreateAdmin,
     viewCompanyVisitors,
     toggleCompanyLock,
     toggleHardLock,

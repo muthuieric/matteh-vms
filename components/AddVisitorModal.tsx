@@ -20,6 +20,7 @@ type CustomField = {
 export interface AddVisitorModalProps {
   isOpen: boolean;
   onClose: () => void;
+  onCreated?: () => void | Promise<void>;
   companyId: string | null;
   requirePhoto: boolean;
   askPhone: boolean;
@@ -33,6 +34,7 @@ export interface AddVisitorModalProps {
 export default function AddVisitorModal({
   isOpen,
   onClose,
+  onCreated,
   companyId,
   requirePhoto,
   askPhone,
@@ -56,8 +58,8 @@ export default function AddVisitorModal({
   const [customFields, setCustomFields] = useState<CustomField[]>([]);
   const [customAnswers, setCustomAnswers] = useState<Record<string, string>>({});
 
-const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
-const [hosts, setHosts] = useState<{ id: string; name: string; department_id: string }[]>([]);
+  const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
+  const [hosts, setHosts] = useState<{ id: string; name: string; department_id: string }[]>([]);
 
   const [hostSearchQuery, setHostSearchQuery] = useState("");
   const [isHostDropdownOpen, setIsHostDropdownOpen] = useState(false);
@@ -145,14 +147,14 @@ const [hosts, setHosts] = useState<{ id: string; name: string; department_id: st
       const formDataPayload = new FormData();
       formDataPayload.append("file", compressedFile);
 
-      const response = await fetch("/api/ocr", {
+      const response = await authedFetch("/api/ocr", {
         method: "POST",
         body: formDataPayload,
       });
 
       const result = await response.json();
 
-      if (result.success && result.data) {
+      if (response.ok && result.success && result.data) {
         setNewVisitor((prev) => ({
           ...prev,
           name: result.data.name || prev.name,
@@ -161,11 +163,11 @@ const [hosts, setHosts] = useState<{ id: string; name: string; department_id: st
       } else {
         alert("Could not read the ID clearly. Please type it manually.");
       }
-      setIsScanning(false);
     } catch (error) {
       console.error(error);
-      setIsScanning(false);
       alert("Error scanning ID. Please try manually.");
+    } finally {
+      setIsScanning(false);
     }
   };
 
@@ -193,10 +195,10 @@ const [hosts, setHosts] = useState<{ id: string; name: string; department_id: st
     }
 
     setIsSubmitting(true);
-    let uploadedPhotoUrl = null;
+    let uploadedPhotoUrl: string | null = null;
 
     try {
-      let finalPhone = null;
+      let finalPhone: string | null = null;
       if (askPhone && newVisitor.phone) {
         finalPhone = newVisitor.phone.startsWith("+")
           ? newVisitor.phone
@@ -233,16 +235,16 @@ const [hosts, setHosts] = useState<{ id: string; name: string; department_id: st
         formDataPayload.append("file", compressedFile);
         formDataPayload.append("companyId", companyId);
 
-        const uploadRes = await fetch("/api/upload", {
+        const uploadRes = await authedFetch("/api/upload", {
           method: "POST",
           body: formDataPayload,
         });
 
-        const uploadData = await uploadRes.json();
-        if (uploadData.success) {
+        const uploadData = await uploadRes.json().catch(() => ({}));
+        if (uploadRes.ok && uploadData.success && uploadData.url) {
           uploadedPhotoUrl = uploadData.url;
         } else {
-          throw new Error("Failed to securely upload security photo.");
+          throw new Error(uploadData.error || "Failed to securely upload security photo.");
         }
       }
 
@@ -283,6 +285,8 @@ const [hosts, setHosts] = useState<{ id: string; name: string; department_id: st
       setSelfieFile(null);
       setSelfiePreview(null);
       setAgreedToTerms(false);
+
+      await onCreated?.();
       onClose();
     } catch (err) {
       console.error(err);
@@ -516,7 +520,7 @@ const [hosts, setHosts] = useState<{ id: string; name: string; department_id: st
                 <Label className="flex justify-between items-center text-[14px] font-medium text-[#0D2842]">
                   <span>Security Photo</span>
                   <span className="text-[11px] text-[#B4500A] font-semibold uppercase tracking-[0.12em]">
-                    * Required
+                    Required
                   </span>
                 </Label>
 

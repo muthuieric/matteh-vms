@@ -2,11 +2,13 @@
 
 import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableRow, TableHeader } from "@/components/ui/table";
-import { Loader2, UserX, Pencil, KeyRound, Trash2 } from "lucide-react";
+import { Loader2, UserX, Pencil, KeyRound, Trash2, Mail, Phone } from "lucide-react";
 
-type GuardProfile = {
+export type GuardProfile = {
   id: string;
   full_name: string;
+  email?: string | null;
+  phone?: string | null;
   role: string;
   gate_id: string | null;
 };
@@ -53,11 +55,14 @@ export function GuardTableSection({
 
   return (
     <div className="rounded-none sm:rounded-[12px] border-y sm:border border-[#DCE2EA] overflow-x-auto bg-[#FFFFFF]">
-      <Table className="min-w-[560px]">
+      <Table className="min-w-[680px]">
         <TableHeader className="bg-[#F8FAFC]">
           <TableRow className="border-[#DCE2EA]">
             <TableHead className="whitespace-nowrap px-4 sm:px-6 font-semibold text-[#0D2842]">
               Guard Details
+            </TableHead>
+            <TableHead className="whitespace-nowrap px-4 sm:px-6 font-semibold text-[#0D2842]">
+              Contact
             </TableHead>
             <TableHead className="whitespace-nowrap px-4 sm:px-6 font-semibold text-[#0D2842]">
               Assigned Gate
@@ -78,6 +83,17 @@ export function GuardTableSection({
                 <TableCell className="px-4 sm:px-6 py-3.5">
                   <div className="font-bold whitespace-nowrap text-[#0D2842]">
                     {guard.full_name}
+                  </div>
+                </TableCell>
+
+                <TableCell className="px-4 sm:px-6 py-3.5 text-xs text-[#4A5B70] space-y-1">
+                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                    <Mail className="w-3.5 h-3.5 text-[#0A6A90] shrink-0" />
+                    <span>{guard.email || "—"}</span>
+                  </div>
+                  <div className="flex items-center gap-1.5 whitespace-nowrap">
+                    <Phone className="w-3.5 h-3.5 text-[#0A6A90] shrink-0" />
+                    <span>{guard.phone || "—"}</span>
                   </div>
                 </TableCell>
 

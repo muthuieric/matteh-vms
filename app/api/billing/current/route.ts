@@ -1,6 +1,5 @@
 import { NextResponse } from "next/server";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { getCurrentBillingSummary } from "@/lib/billing/server";
 import { isUuid } from "@/lib/validation";
 

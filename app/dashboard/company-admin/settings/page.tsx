@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/client-api";
 import { Input } from "@/components/ui/input";
@@ -8,6 +8,7 @@ import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/PageHeader";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useToast } from "@/components/ui/toast";
+import { PASSWORD_RULES, validatePassword } from "@/lib/password";
 import {
   KeyRound,
   Mail,
@@ -20,6 +21,8 @@ import {
   Eye,
   EyeOff,
   Image as ImageIcon,
+  Check,
+  Circle,
 } from "lucide-react";
 
 export default function SettingsPage() {
@@ -28,8 +31,10 @@ export default function SettingsPage() {
 
   const [userEmail, setUserEmail] = useState(profile?.email || "");
   const [userName, setUserName] = useState(profile?.full_name || "");
-  const [logoUrl, setLogoUrl] = useState(company?.logo_url ?? null);
+  const [logoUrl, setLogoUrl] = useState<string | null>(company?.logo_url ?? null);
   const [uploadingLogo, setUploadingLogo] = useState(false);
+  const [removingLogo, setRemovingLogo] = useState(false);
+
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loadingPass, setLoadingPass] = useState(false);
@@ -37,9 +42,30 @@ export default function SettingsPage() {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
+  useEffect(() => {
+    setUserEmail(profile?.email || user?.email || "");
+    setUserName(profile?.full_name || "");
+  }, [profile?.email, profile?.full_name, user?.email]);
+
+  useEffect(() => {
+    setLogoUrl(company?.logo_url ?? null);
+  }, [company?.logo_url]);
+
+  const passwordCheck = validatePassword(newPassword);
+  const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
+  const isBusyLogo = uploadingLogo || removingLogo;
+
   const handleLogoUpload = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file || !companyId) return;
+    e.target.value = "";
+    if (!file) return;
+
+    if (!companyId) {
+      const text = "Company profile is still loading. Please wait a moment and try again.";
+      setMessage({ type: "error", text });
+      toast({ type: "error", title: "Upload failed", description: text });
+      return;
+    }
 
     setUploadingLogo(true);
     setMessage(null);
@@ -47,10 +73,13 @@ export default function SettingsPage() {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("companyId", companyId);
+      formData.append("company_id", companyId);
 
       const uploadRes = await authedFetch("/api/upload", { method: "POST", body: formData });
-      const uploadJson = await uploadRes.json();
-      if (!uploadRes.ok) throw new Error(uploadJson.error || "Upload failed.");
+      const uploadJson = await uploadRes.json().catch(() => ({}));
+      if (!uploadRes.ok) {
+        throw new Error(uploadJson.error || `Upload failed (HTTP ${uploadRes.status}).`);
+      }
 
       const uploadedUrl = uploadJson.url || uploadJson.data?.url;
       if (!uploadedUrl) throw new Error("Upload did not return a URL.");
@@ -58,14 +87,21 @@ export default function SettingsPage() {
       const brandRes = await authedFetch("/api/companies/branding", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyId, logoUrl: uploadedUrl }),
+        body: JSON.stringify({ companyId, company_id: companyId, logoUrl: uploadedUrl }),
       });
-      const brandJson = await brandRes.json();
-      if (!brandRes.ok) throw new Error(brandJson.error || "Failed to save logo.");
+      const brandJson = await brandRes.json().catch(() => ({}));
+      if (!brandRes.ok) {
+        throw new Error(brandJson.error || `Failed to save logo (HTTP ${brandRes.status}).`);
+      }
 
       setLogoUrl(uploadedUrl);
+      await refresh?.();
       setMessage({ type: "success", text: "Company logo updated successfully." });
-      toast({ type: "success", title: "Logo updated", description: "Company logo updated successfully." });
+      toast({
+        type: "success",
+        title: "Logo updated",
+        description: "Company logo updated successfully.",
+      });
     } catch (err) {
       const text = err instanceof Error ? err.message : "Failed to upload logo.";
       setMessage({ type: "error", text });
@@ -78,17 +114,19 @@ export default function SettingsPage() {
   const handleRemoveLogo = async () => {
     if (!companyId) return;
 
-    setUploadingLogo(true);
+    setRemovingLogo(true);
     setMessage(null);
     try {
       const res = await authedFetch("/api/companies/branding", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyId, logoUrl: null }),
+        body: JSON.stringify({ companyId, company_id: companyId, logoUrl: null }),
       });
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to remove logo.");
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || `Failed to remove logo (HTTP ${res.status}).`);
+
       setLogoUrl(null);
+      await refresh?.();
       setMessage({ type: "success", text: "Company logo removed." });
       toast({ type: "success", title: "Logo removed", description: "Company logo removed." });
     } catch (err) {
@@ -96,30 +134,48 @@ export default function SettingsPage() {
       setMessage({ type: "error", text });
       toast({ type: "error", title: "Remove failed", description: text });
     } finally {
-      setUploadingLogo(false);
+      setRemovingLogo(false);
     }
   };
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setMessage(null);
-    if (newPassword.length < 6) {
-      return setMessage({ type: "error", text: "Password must be at least 6 characters long." });
+
+    const check = validatePassword(newPassword);
+    if (!check.valid) {
+      const text = check.error || "Password does not meet security requirements.";
+      setMessage({ type: "error", text });
+      toast({ type: "error", title: "Weak password", description: text });
+      return;
     }
+
     if (newPassword !== confirmPassword) {
-      return setMessage({ type: "error", text: "New passwords do not match." });
+      const text = "New passwords do not match.";
+      setMessage({ type: "error", text });
+      toast({ type: "error", title: "Mismatch", description: text });
+      return;
     }
 
     setLoadingPass(true);
-    const { error } = await supabase.auth.updateUser({ password: newPassword });
-    if (error) {
-      setMessage({ type: "error", text: error.message });
-    } else {
-      setMessage({ type: "success", text: "Password updated successfully!" });
-      setNewPassword("");
-      setConfirmPassword("");
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        setMessage({ type: "error", text: error.message });
+        toast({ type: "error", title: "Update failed", description: error.message });
+      } else {
+        setMessage({ type: "success", text: "Password updated successfully!" });
+        toast({
+          type: "success",
+          title: "Password updated",
+          description: "Your administrator password has been changed.",
+        });
+        setNewPassword("");
+        setConfirmPassword("");
+      }
+    } finally {
+      setLoadingPass(false);
     }
-    setLoadingPass(false);
   };
 
   const getInitials = (name: string) => {
@@ -232,59 +288,89 @@ export default function SettingsPage() {
 
                   {/* Company Logo Section */}
                   <div className="p-4 rounded-xl bg-[#F8FAFC] border border-[#DCE2EA] flex flex-col gap-3.5">
-                    <div className="overflow-hidden">
+                    <div className="flex items-center justify-between gap-2">
                       <p className="m-0 text-[11px] font-semibold text-[#0A6A90] uppercase tracking-[0.12em]">
                         Company Logo
                       </p>
+                      {logoUrl && (
+                        <span className="text-[11px] font-medium text-[#166534] bg-[#F0FDF4] border border-[#BBF7D0] px-2 py-0.5 rounded-full">
+                          Active
+                        </span>
+                      )}
                     </div>
-                    <div className="flex items-center gap-3">
+
+                    <div className="flex items-center gap-3.5">
                       {logoUrl ? (
                         <img
                           src={logoUrl}
                           alt="Company Logo"
-                          className="w-16 h-16 rounded-lg object-cover border border-[#DCE2EA] bg-[#FFFFFF] shrink-0"
+                          className="w-16 h-16 rounded-xl object-cover border border-[#DCE2EA] bg-[#FFFFFF] shrink-0"
                         />
                       ) : (
-                        <div className="w-16 h-16 rounded-lg bg-[#E8EEF4] flex items-center justify-center border border-[#DCE2EA] text-[#0A6A90] shrink-0">
+                        <div className="w-16 h-16 rounded-xl bg-[#E8EEF4] flex items-center justify-center border border-[#DCE2EA] text-[#0A6A90] shrink-0">
                           <ImageIcon className="w-7 h-7" />
                         </div>
                       )}
-                      <div className="flex-1 min-w-0">
-                        <label className="block cursor-pointer">
-                          <Input
+
+                      <div className="flex-1 min-w-0 space-y-1.5">
+                        <div className="flex flex-wrap items-center gap-2">
+                          <label
+                            htmlFor="company-logo-input"
+                            className={`inline-flex items-center justify-center h-9 px-3.5 rounded-lg text-xs font-semibold border transition-colors shrink-0 ${
+                              isBusyLogo || !companyId
+                                ? "bg-[#E8EEF4] text-[#4A5B70] border-[#DCE2EA] cursor-not-allowed opacity-60"
+                                : "bg-[#0D2842] hover:bg-[#0A7BA7] text-white border-[#0D2842] cursor-pointer"
+                            }`}
+                          >
+                            {uploadingLogo ? (
+                              <>
+                                <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin text-[#F68220]" />
+                                Uploading...
+                              </>
+                            ) : (
+                              <>
+                                <ImageIcon className="w-3.5 h-3.5 mr-1.5 text-[#F68220]" />
+                                {logoUrl ? "Replace File" : "Choose File"}
+                              </>
+                            )}
+                          </label>
+
+                          <input
+                            id="company-logo-input"
                             type="file"
-                            accept="image/*"
-                            disabled={uploadingLogo || !companyId}
+                            accept="image/png,image/jpeg,image/webp,image/gif"
+                            disabled={isBusyLogo || !companyId}
                             onChange={handleLogoUpload}
-                            className="block w-full text-xs text-[#4A5B70] file:mr-3 file:py-2 file:px-3 file:rounded-lg file:border file:border-[#C3CCD8] file:text-xs file:font-semibold file:text-[#0D2842] file:bg-[#FFFFFF] hover:file:bg-[#E8EEF4] disabled:file:cursor-not-allowed disabled:file:opacity-50"
+                            className="sr-only"
                           />
-                        </label>
-                        {uploadingLogo && (
-                          <p className="m-0 text-xs text-[#0A6A90] font-medium mt-1">
-                            Uploading...
-                          </p>
-                        )}
+
+                          {logoUrl && (
+                            <button
+                              type="button"
+                              onClick={handleRemoveLogo}
+                              disabled={isBusyLogo}
+                              className="inline-flex items-center justify-center h-9 px-3 rounded-lg bg-[#FFF4EB] hover:bg-[#F68220]/20 text-[#B4500A] border border-[#F68220]/35 text-xs font-semibold transition-colors cursor-pointer disabled:opacity-50"
+                            >
+                              {removingLogo ? (
+                                <>
+                                  <Loader2 className="w-3.5 h-3.5 mr-1.5 animate-spin" />
+                                  Removing...
+                                </>
+                              ) : (
+                                <>
+                                  <Trash2 className="w-3.5 h-3.5 mr-1.5" />
+                                  Remove
+                                </>
+                              )}
+                            </button>
+                          )}
+                        </div>
+
+                        <p className="m-0 text-[11px] text-[#4A5B70] leading-snug">
+                          PNG, JPG, WebP, or GIF. Square images look best on gate passes.
+                        </p>
                       </div>
                     </div>
-
-                    {logoUrl && (
-                      <button
-                        type="button"
-                        onClick={handleRemoveLogo}
-                        disabled={uploadingLogo}
-                        className="inline-flex items-center justify-center h-9 px-3.5 rounded-lg bg-[#FFF4EB] hover:bg-[#F68220]/20 text-[#B4500A] border border-[#F68220]/35 text-xs font-semibold transition-colors cursor-pointer self-start disabled:opacity-50"
-                      >
-                        {uploadingLogo ? (
-                          <>
-                            <Loader2 className="w-4 h-4 mr-1.5 animate-spin" /> Removing...
-                          </>
-                        ) : (
-                          <>
-                            <Trash2 className="w-4 h-4 mr-1.5" /> Remove Logo
-                          </>
-                        )}
-                      </button>
-                    )}
                   </div>
                 </div>
               </div>
@@ -302,7 +388,8 @@ export default function SettingsPage() {
                   <KeyRound className="h-5 w-5 text-[#0A6A90]" /> Security Settings
                 </h2>
                 <p className="m-0 mt-1 text-xs text-[#4A5B70]">
-                  Use a strong password of at least 6 characters to protect your administrator account.
+                  Use at least 8 characters with uppercase, lowercase, a number, and a special
+                  character.
                 </p>
               </div>
 
@@ -316,10 +403,11 @@ export default function SettingsPage() {
                       <Input
                         type={showNewPassword ? "text" : "password"}
                         required
+                        minLength={8}
                         value={newPassword}
                         onChange={(e) => setNewPassword(e.target.value)}
                         className="h-[48px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white pr-10"
-                        placeholder="Enter at least 6 characters"
+                        placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol"
                       />
                       <button
                         type="button"
@@ -330,6 +418,27 @@ export default function SettingsPage() {
                         {showNewPassword ? <EyeOff className="w-5 h-5" /> : <Eye className="w-5 h-5" />}
                       </button>
                     </div>
+
+                    <ul className="mt-2 space-y-1 text-xs">
+                      {PASSWORD_RULES.map((rule) => {
+                        const passed = rule.test(newPassword);
+                        return (
+                          <li
+                            key={rule.id}
+                            className={`flex items-center gap-1.5 ${
+                              passed ? "text-[#166534] font-medium" : "text-[#4A5B70]"
+                            }`}
+                          >
+                            {passed ? (
+                              <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                            ) : (
+                              <Circle className="w-3 h-3 text-[#94A3B8] shrink-0" />
+                            )}
+                            <span>{rule.label}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
                   </div>
 
                   <div className="space-y-2">
@@ -340,6 +449,7 @@ export default function SettingsPage() {
                       <Input
                         type={showConfirmPassword ? "text" : "password"}
                         required
+                        minLength={8}
                         value={confirmPassword}
                         onChange={(e) => setConfirmPassword(e.target.value)}
                         className="h-[48px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white pr-10"
@@ -363,7 +473,7 @@ export default function SettingsPage() {
                   <div className="pt-3">
                     <button
                       type="submit"
-                      disabled={loadingPass || !newPassword || !confirmPassword}
+                      disabled={loadingPass || !passwordCheck.valid || !passwordsMatch}
                       className="w-full sm:w-auto h-[50px] px-7 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-sm font-semibold border-0 border-b-4 border-b-[#F68220] inline-flex items-center justify-center transition-colors cursor-pointer disabled:bg-[#E8EEF4] disabled:text-[#4A5B70] disabled:border-b-0 disabled:border disabled:border-[#DCE2EA] disabled:cursor-not-allowed"
                     >
                       {loadingPass ? (

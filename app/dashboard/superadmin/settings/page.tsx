@@ -1,223 +1,331 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useEffect, useState } from "react";
 import { supabase } from "@/lib/supabase";
-import { PageHeader } from "@/components/PageHeader";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { KeyRound, Mail, User, Loader2, CheckCircle2, AlertCircle, Eye, EyeOff } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
+import { useToast } from "@/components/ui/toast";
+import { PASSWORD_RULES, validatePassword } from "@/lib/password";
+import {
+  KeyRound,
+  Mail,
+  User,
+  Loader2,
+  CheckCircle2,
+  AlertCircle,
+  ShieldCheck,
+  Eye,
+  EyeOff,
+  Check,
+  Circle,
+} from "lucide-react";
 
-export default function SuperadminSettingsPage() {
-  const [userEmail, setUserEmail] = useState("");
+export default function SuperAdminSettingsPage() {
+  const { toast } = useToast();
+
   const [userName, setUserName] = useState("");
+  const [userEmail, setUserEmail] = useState("");
+  const [loadingProfile, setLoadingProfile] = useState(true);
 
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [loading, setLoading] = useState(false);
+  const [loadingPass, setLoadingPass] = useState(false);
   const [showNewPassword, setShowNewPassword] = useState(false);
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
   useEffect(() => {
-    const fetchProfile = async () => {
-      const { data: authData } = await supabase.auth.getUser();
-      if (authData?.user) {
+    const loadProfile = async () => {
+      try {
+        const { data: authData } = await supabase.auth.getUser();
+        if (!authData?.user) return;
+
         setUserEmail(authData.user.email || "");
 
-        const { data: profile } = await supabase
+        const { data: profileData } = await supabase
           .from("profiles")
-          .select("full_name")
+          .select("full_name, email")
           .eq("id", authData.user.id)
           .single();
 
-        if (profile) setUserName(profile.full_name || "Superadmin");
+        if (profileData) {
+          setUserName(profileData.full_name || "Super Admin");
+          if (profileData.email) setUserEmail(profileData.email);
+        } else {
+          setUserName("Super Admin");
+        }
+      } catch (err) {
+        console.error("Failed to load super admin profile:", err);
+      } finally {
+        setLoadingProfile(false);
       }
     };
-    fetchProfile();
+
+    void loadProfile();
   }, []);
+
+  const passwordCheck = validatePassword(newPassword);
+  const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
 
   const handleUpdatePassword = async (e: React.FormEvent) => {
     e.preventDefault();
     setMessage(null);
 
-    if (newPassword.length < 6) {
-      setMessage({ type: "error", text: "Password must be at least 6 characters long." });
+    const check = validatePassword(newPassword);
+    if (!check.valid) {
+      const text = check.error || "Password does not meet security requirements.";
+      setMessage({ type: "error", text });
+      toast({ type: "error", title: "Weak password", description: text });
       return;
     }
 
     if (newPassword !== confirmPassword) {
-      setMessage({ type: "error", text: "Passwords do not match." });
+      const text = "New passwords do not match.";
+      setMessage({ type: "error", text });
+      toast({ type: "error", title: "Mismatch", description: text });
       return;
     }
 
-    setLoading(true);
-
-    const { error } = await supabase.auth.updateUser({
-      password: newPassword,
-    });
-
-    if (error) {
-      setMessage({ type: "error", text: error.message });
-    } else {
-      setMessage({ type: "success", text: "Password updated successfully!" });
-      setNewPassword("");
-      setConfirmPassword("");
+    setLoadingPass(true);
+    try {
+      const { error } = await supabase.auth.updateUser({ password: newPassword });
+      if (error) {
+        setMessage({ type: "error", text: error.message });
+        toast({ type: "error", title: "Update failed", description: error.message });
+      } else {
+        setMessage({ type: "success", text: "Password updated successfully!" });
+        toast({
+          type: "success",
+          title: "Password updated",
+          description: "Your super admin password has been changed.",
+        });
+        setNewPassword("");
+        setConfirmPassword("");
+      }
+    } finally {
+      setLoadingPass(false);
     }
+  };
 
-    setLoading(false);
+  const getInitials = (name: string) => {
+    if (!name) return "SA";
+    return name
+      .split(" ")
+      .map((n) => n[0])
+      .join("")
+      .substring(0, 2)
+      .toUpperCase();
   };
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] pb-12">
+    <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] pb-16 overflow-x-hidden">
       <PageHeader
-        sectionLabel="SUPER ADMIN ACCOUNT"
-        title="Account Settings"
-        description="Manage your Super Admin profile details and security credentials."
+        sectionLabel="PLATFORM SETTINGS"
+        title="Super Admin Settings"
+        description="View your platform administrator profile and update your sign-in password."
       />
 
-      <div className="mx-auto max-w-5xl px-4 md:px-6 lg:px-10 mt-6 md:mt-8 space-y-6 md:space-y-8">
-        {/* Global Message Banner */}
+      <main className="max-w-4xl mx-auto px-6 sm:px-8 py-8 space-y-6 md:space-y-8">
         {message && (
           <div
             className={`p-4 rounded-[12px] text-sm font-medium border flex items-start gap-3 ${
               message.type === "success"
-                ? "bg-[#E6F4F9] text-[#0D2842] border-[#0A7BA7]/35"
-                : "bg-[#FFF4EB] text-[#B4500A] border-[#F68220]/40"
+                ? "bg-[#E8EEF4] text-[#0D2842] border-[#0A6A90]/30"
+                : "bg-[#FFF4EB] text-[#B4500A] border-[#F68220]/35"
             }`}
           >
             {message.type === "success" ? (
               <CheckCircle2 className="w-5 h-5 shrink-0 text-[#0A6A90] mt-0.5" />
             ) : (
-              <AlertCircle className="w-5 h-5 shrink-0 text-[#F68220] mt-0.5" />
+              <AlertCircle className="w-5 h-5 shrink-0 text-[#B4500A] mt-0.5" />
             )}
             <div>
               <p className="m-0 font-bold text-[#0D2842]">
                 {message.type === "success" ? "Success" : "Action Failed"}
               </p>
-              <p className="m-0 mt-0.5">{message.text}</p>
+              <p className="m-0 mt-0.5 text-xs text-[#4A5B70]">{message.text}</p>
             </div>
           </div>
         )}
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6">
-          {/* Profile Overview Card */}
-          <div className="md:col-span-1 rounded-[12px] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] bg-[#FFFFFF] p-6 h-fit space-y-4">
-            <div>
-              <p className="m-0 text-[11px] font-semibold tracking-[0.12em] text-[#0A6A90] uppercase">
-                IDENTITY
-              </p>
-              <h2 className="m-0 mt-1 text-lg font-bold text-[#0D2842]">Profile Details</h2>
-            </div>
-
-            <div className="space-y-3">
-              <div className="flex items-center gap-3 text-sm text-[#0D2842] bg-[#F8FAFC] p-3.5 rounded-lg border border-[#DCE2EA]">
-                <User className="h-4 w-4 text-[#0A6A90] shrink-0" />
-                <span className="font-semibold truncate">{userName || "Loading..."}</span>
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-6 lg:gap-8 items-start">
+          {/* Profile Summary Column */}
+          <div className="md:col-span-5">
+            <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden">
+              <div className="h-24 bg-[#0D2842] w-full relative border-b-4 border-b-[#F68220]">
+                <div
+                  className="pointer-events-none absolute right-0 bottom-0 w-0 h-0 border-solid border-transparent border-[#0A7BA7]/40"
+                  style={{ borderWidth: "0 0 64px 64px" }}
+                  aria-hidden="true"
+                />
               </div>
-              <div className="flex items-center gap-3 text-sm text-[#0D2842] bg-[#F8FAFC] p-3.5 rounded-lg border border-[#DCE2EA]">
-                <Mail className="h-4 w-4 text-[#0A6A90] shrink-0" />
-                <span className="font-semibold truncate">{userEmail || "Loading..."}</span>
+
+              <div className="px-6 pb-6 pt-0 relative">
+                <div className="h-20 w-20 rounded-xl bg-[#0D2842] border-4 border-[#FFFFFF] shadow-md flex items-center justify-center -mt-10 relative z-10 mx-auto md:mx-0 text-[#F68220] font-bold text-lg tracking-wider">
+                  {loadingProfile ? "…" : getInitials(userName)}
+                </div>
+
+                <div className="mt-4 text-center md:text-left">
+                  <h2 className="m-0 text-xl font-bold text-[#0D2842]">
+                    {loadingProfile ? "Loading..." : userName || "Super Admin"}
+                  </h2>
+                  <p className="m-0 text-xs font-semibold text-[#0A6A90] flex items-center justify-center md:justify-start gap-1.5 mt-1.5">
+                    <ShieldCheck className="w-4 h-4 text-[#0A6A90]" /> Platform Super Admin
+                  </p>
+                </div>
+
+                <div className="mt-6 space-y-3.5">
+                  <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#DCE2EA] flex items-center gap-3.5">
+                    <div className="h-10 w-10 rounded-lg bg-[#E8EEF4] border border-[#DCE2EA] flex items-center justify-center shrink-0">
+                      <User className="h-5 w-5 text-[#0A6A90]" />
+                    </div>
+                    <div className="overflow-hidden">
+                      <p className="m-0 text-[11px] font-semibold text-[#0A6A90] uppercase tracking-[0.12em]">
+                        Full Name
+                      </p>
+                      <p className="m-0 mt-0.5 text-sm font-semibold text-[#0D2842] truncate">
+                        {loadingProfile ? "—" : userName || "—"}
+                      </p>
+                    </div>
+                  </div>
+
+                  <div className="p-3.5 rounded-xl bg-[#F8FAFC] border border-[#DCE2EA] flex items-center gap-3.5">
+                    <div className="h-10 w-10 rounded-lg bg-[#E8EEF4] border border-[#DCE2EA] flex items-center justify-center shrink-0">
+                      <Mail className="h-5 w-5 text-[#0A6A90]" />
+                    </div>
+                    <div className="overflow-hidden">
+                      <p className="m-0 text-[11px] font-semibold text-[#0A6A90] uppercase tracking-[0.12em]">
+                        Email Address
+                      </p>
+                      <p className="m-0 mt-0.5 text-sm font-semibold text-[#0D2842] truncate">
+                        {loadingProfile ? "—" : userEmail || "—"}
+                      </p>
+                    </div>
+                  </div>
+                </div>
               </div>
             </div>
           </div>
 
-          {/* Change Password Card */}
-          <div className="md:col-span-2 rounded-[12px] border border-[#DCE2EA] bg-[#FFFFFF] overflow-hidden h-fit">
-            <div className="px-6 py-5 border-b border-[#DCE2EA]">
-              <p className="m-0 text-[11px] font-semibold tracking-[0.12em] text-[#0A6A90] uppercase">
-                CREDENTIALS
-              </p>
-              <h2 className="m-0 mt-1 flex items-center text-xl font-bold text-[#0D2842]">
-                <KeyRound className="mr-2 h-5 w-5 text-[#F68220]" /> Security
-              </h2>
-              <p className="m-0 mt-1 text-sm text-[#4A5B70]">
-                Update your account password to keep platform access secure.
-              </p>
-            </div>
+          {/* Password Update Column */}
+          <div className="md:col-span-7">
+            <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden">
+              <div className="p-6 border-b border-[#DCE2EA]">
+                <p className="m-0 text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
+                  ACCESS PROTECTION
+                </p>
+                <h2 className="m-0 mt-1 text-xl font-bold text-[#0D2842] flex items-center gap-2">
+                  <KeyRound className="h-5 w-5 text-[#0A6A90]" /> Change Password
+                </h2>
+                <p className="m-0 mt-1 text-xs text-[#4A5B70]">
+                  Use at least 8 characters with uppercase, lowercase, a number, and a special
+                  character.
+                </p>
+              </div>
 
-            <div className="p-6">
-              <form onSubmit={handleUpdatePassword} className="space-y-5 max-w-md">
-                <div className="space-y-1.5">
-                  <Label htmlFor="newPassword" className="text-[14px] font-medium text-[#0D2842]">
-                    New Password <span className="text-[#B4500A]">*</span>
-                  </Label>
-                  <div className="relative">
-                    <Input
-                      id="newPassword"
-                      type={showNewPassword ? "text" : "password"}
-                      required
-                      value={newPassword}
-                      onChange={(e) => setNewPassword(e.target.value)}
-                      className="h-[48px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white pr-10"
-                      placeholder="Enter at least 6 characters"
-                    />
+              <div className="p-6 sm:p-7 max-w-md">
+                <form onSubmit={handleUpdatePassword} className="space-y-5">
+                  <div className="space-y-2">
+                    <Label className="text-[14px] font-medium text-[#0D2842]">
+                      New Password <span className="text-[#B4500A]">*</span>
+                    </Label>
+                    <div className="relative">
+                      <Input
+                        type={showNewPassword ? "text" : "password"}
+                        required
+                        minLength={8}
+                        value={newPassword}
+                        onChange={(e) => setNewPassword(e.target.value)}
+                        className="h-[48px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white pr-10"
+                        placeholder="Min 8 chars, A-Z, a-z, 0-9, symbol"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowNewPassword(!showNewPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4A5B70] hover:text-[#0D2842] transition-colors cursor-pointer"
+                        aria-label={showNewPassword ? "Hide password" : "Show password"}
+                      >
+                        {showNewPassword ? (
+                          <EyeOff className="w-5 h-5" />
+                        ) : (
+                          <Eye className="w-5 h-5" />
+                        )}
+                      </button>
+                    </div>
+
+                    <ul className="mt-2 space-y-1 text-xs">
+                      {PASSWORD_RULES.map((rule) => {
+                        const passed = rule.test(newPassword);
+                        return (
+                          <li
+                            key={rule.id}
+                            className={`flex items-center gap-1.5 ${
+                              passed ? "text-[#166534] font-medium" : "text-[#4A5B70]"
+                            }`}
+                          >
+                            {passed ? (
+                              <Check className="w-3.5 h-3.5 text-[#16A34A] shrink-0" />
+                            ) : (
+                              <Circle className="w-3 h-3 text-[#94A3B8] shrink-0" />
+                            )}
+                            <span>{rule.label}</span>
+                          </li>
+                        );
+                      })}
+                    </ul>
+                  </div>
+
+                  <div className="space-y-2">
+                    <Label className="text-[14px] font-medium text-[#0D2842]">
+                      Confirm New Password <span className="text-[#B4500A]">*</span>
+                    </Label>
+                    <div className="relative">
+                      <Input
+                        type={showConfirmPassword ? "text" : "password"}
+                        required
+                        minLength={8}
+                        value={confirmPassword}
+                        onChange={(e) => setConfirmPassword(e.target.value)}
+                        className="h-[48px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white pr-10"
+                        placeholder="Type password again"
+                      />
+                      <button
+                        type="button"
+                        onClick={() => setShowConfirmPassword(!showConfirmPassword)}
+                        className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4A5B70] hover:text-[#0D2842] transition-colors cursor-pointer"
+                        aria-label={showConfirmPassword ? "Hide password" : "Show password"}
+                      >
+                        {showConfirmPassword ? (
+                          <EyeOff className="w-5 h-5" />
+                        ) : (
+                          <Eye className="w-5 h-5" />
+                        )}
+                      </button>
+                    </div>
+                  </div>
+
+                  <div className="pt-3">
                     <button
-                      type="button"
-                      onClick={() => setShowNewPassword(!showNewPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4A5B70] hover:text-[#0D2842] transition-colors cursor-pointer"
-                      aria-label={showNewPassword ? "Hide password" : "Show password"}
+                      type="submit"
+                      disabled={loadingPass || !passwordCheck.valid || !passwordsMatch}
+                      className="w-full sm:w-auto h-[50px] px-7 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-sm font-semibold border-0 border-b-4 border-b-[#F68220] inline-flex items-center justify-center transition-colors cursor-pointer disabled:bg-[#E8EEF4] disabled:text-[#4A5B70] disabled:border-b-0 disabled:border disabled:border-[#DCE2EA] disabled:cursor-not-allowed"
                     >
-                      {showNewPassword ? (
-                        <EyeOff className="w-5 h-5" />
+                      {loadingPass ? (
+                        <>
+                          <Loader2 className="w-4 h-4 mr-2 animate-spin text-[#F68220]" /> Updating...
+                        </>
                       ) : (
-                        <Eye className="w-5 h-5" />
+                        "Update Password"
                       )}
                     </button>
                   </div>
-                </div>
-
-                <div className="space-y-1.5">
-                  <Label
-                    htmlFor="confirmPassword"
-                    className="text-[14px] font-medium text-[#0D2842]"
-                  >
-                    Confirm New Password <span className="text-[#B4500A]">*</span>
-                  </Label>
-                  <div className="relative">
-                    <Input
-                      id="confirmPassword"
-                      type={showConfirmPassword ? "text" : "password"}
-                      required
-                      value={confirmPassword}
-                      onChange={(e) => setConfirmPassword(e.target.value)}
-                      className="h-[48px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white pr-10"
-                      placeholder="Type password again"
-                    />
-                    <button
-                      type="button"
-                      onClick={() => setShowConfirmPassword(!showConfirmPassword)}
-                      className="absolute right-3 top-1/2 -translate-y-1/2 text-[#4A5B70] hover:text-[#0D2842] transition-colors cursor-pointer"
-                      aria-label={showConfirmPassword ? "Hide password" : "Show password"}
-                    >
-                      {showConfirmPassword ? (
-                        <EyeOff className="w-5 h-5" />
-                      ) : (
-                        <Eye className="w-5 h-5" />
-                      )}
-                    </button>
-                  </div>
-                </div>
-
-                <div className="pt-2">
-                  <button
-                    type="submit"
-                    disabled={loading || !newPassword || !confirmPassword}
-                    className="w-full md:w-auto px-8 h-[50px] rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-[15px] font-semibold border-b-4 border-b-[#F68220] inline-flex items-center justify-center transition-colors cursor-pointer disabled:bg-[#E8EEF4] disabled:text-[#4A5B70] disabled:border-b-0 disabled:border disabled:border-[#DCE2EA] disabled:cursor-not-allowed"
-                  >
-                    {loading ? (
-                      <>
-                        <Loader2 className="w-5 h-5 mr-2 animate-spin text-[#F68220]" /> Updating...
-                      </>
-                    ) : (
-                      "Update Password"
-                    )}
-                  </button>
-                </div>
-              </form>
+                </form>
+              </div>
             </div>
           </div>
         </div>
-      </div>
+      </main>
     </div>
   );
 }

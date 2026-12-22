@@ -3,7 +3,6 @@
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import AddVisitorModal from "@/components/AddVisitorModal";
-import { ConfirmDialog } from "@/components/ui/dialogs";
 import { ShieldCheck } from "lucide-react";
 import { useGuardDashboard } from "./_hooks/useGuardDashboard";
 import { HeaderActions } from "./_components/HeaderActions";
@@ -49,7 +48,6 @@ export default function GuardDashboard() {
     handleCheckOut,
     handlePrintQr,
     handleCopyLink,
-    handleDeleteVisitor,
     refreshVisitors,
     idleLock,
     handleUnlock,
@@ -69,10 +67,6 @@ export default function GuardDashboard() {
     custom_data?: Record<string, string>;
   } | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
-  const [showConfirmDialog, setShowConfirmDialog] = useState(false);
-  const [confirmAction, setConfirmAction] = useState<(() => void) | null>(null);
-  const [confirmTitle, setConfirmTitle] = useState("");
-  const [confirmDescription, setConfirmDescription] = useState("");
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -154,14 +148,6 @@ export default function GuardDashboard() {
       isLocked={isLocked}
     />
   );
-
-  const confirmDeleteVisitor = (id: string) => {
-    const { title, description, action } = handleDeleteVisitor(id);
-    setConfirmTitle(title);
-    setConfirmDescription(description);
-    setConfirmAction(action);
-    setShowConfirmDialog(true);
-  };
 
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] overflow-x-hidden">
@@ -280,7 +266,6 @@ export default function GuardDashboard() {
                   onSendOTP={handleSendOTP}
                   onConfirmOTP={handleConfirmOTP}
                   onCheckOut={handleCheckOut}
-                  onDelete={confirmDeleteVisitor}
                   onEnlargePhoto={setEnlargedPhoto}
                   verifyingId={verifyingId}
                   sendingOtpId={sendingOtpId}
@@ -295,6 +280,7 @@ export default function GuardDashboard() {
           <AddVisitorModal
             isOpen={showAddModal}
             onClose={() => setShowAddModal(false)}
+            onCreated={refreshVisitors}
             companyId={company?.id || ""}
             requirePhoto={requirePhoto}
             askPhone={askPhone}
@@ -327,24 +313,6 @@ export default function GuardDashboard() {
             isOpen={showShortcuts}
             shortcuts={shortcuts}
             onClose={() => setShowShortcuts(false)}
-          />
-
-          <ConfirmDialog
-            isOpen={showConfirmDialog}
-            title={confirmTitle}
-            description={confirmDescription}
-            confirmLabel="Delete"
-            cancelLabel="Cancel"
-            onConfirm={() => {
-              if (confirmAction) {
-                void confirmAction();
-              }
-              setConfirmAction(null);
-            }}
-            onClose={() => {
-              setShowConfirmDialog(false);
-              setConfirmAction(null);
-            }}
           />
         </>
       )}

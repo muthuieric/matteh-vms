@@ -8,7 +8,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { useToast } from "@/components/ui/toast";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/client-api";
-import { Loader2, MessageSquare, Clock, CheckCircle2, Search, Building2, RefreshCw } from "lucide-react";
+import { Loader2, MessageSquare, Search, Building2, RefreshCw } from "lucide-react";
 
 type Ticket = {
   id: string;
@@ -70,7 +70,7 @@ export default function SuperadminSupportPage() {
     void loadTickets();
   }, [loadTickets]);
 
-  const updateStatus = async (id: string, status: string) => {
+  const updateStatus = async (id: string, status: Ticket["status"]) => {
     setUpdatingId(id);
 
     const {
@@ -93,13 +93,26 @@ export default function SuperadminSupportPage() {
         router.replace("/login");
         return;
       }
-      const json = await res.json();
-      if (!res.ok) throw new Error(json.error || "Failed to update ticket.");
-      setTickets((prev) =>
-        prev.map((t) => (t.id === id ? { ...t, status: status as Ticket["status"] } : t))
-      );
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) {
+        const msg =
+          json && typeof json === "object" && "error" in json && typeof json.error === "string"
+            ? json.error
+            : "Failed to update ticket.";
+        throw new Error(`${msg} (HTTP ${res.status})`);
+      }
+      setTickets((prev) => prev.map((t) => (t.id === id ? { ...t, status } : t)));
+      toast({
+        type: "success",
+        title: "Ticket updated",
+        description: `Status changed to ${status.replace("_", " ")}.`,
+      });
     } catch (err) {
-      toast({ type: "error", title: "Update failed", description: err instanceof Error ? err.message : "Failed to update ticket." });
+      toast({
+        type: "error",
+        title: "Update failed",
+        description: err instanceof Error ? err.message : "Failed to update ticket.",
+      });
     } finally {
       setUpdatingId(null);
     }
@@ -115,22 +128,27 @@ export default function SuperadminSupportPage() {
     return matchesSearch && matchesStatus;
   });
 
-  const statusBadge = (status: string) => {
-    if (status === "pending")
+  const statusBadge = (status: Ticket["status"]) => {
+    if (status === "pending") {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#FFF4EB] px-2.5 py-1 text-xs font-semibold text-[#B4500A] border border-[#F68220]/35">
-          <Clock className="w-3.5 h-3.5 text-[#F68220]" /> Pending Review
+        <span className="inline-flex items-center gap-2 rounded-full bg-[#FFF7ED] px-2.5 py-1 text-xs font-semibold text-[#9A3412] border border-[#FED7AA]">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#F68220] shrink-0" />
+          Pending
         </span>
       );
-    if (status === "in_progress")
+    }
+    if (status === "in_progress") {
       return (
-        <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E6F4F9] px-2.5 py-1 text-xs font-semibold text-[#0A6A90] border border-[#0A7BA7]/30">
-          <Loader2 className="w-3.5 h-3.5 animate-spin text-[#0A6A90]" /> In Progress
+        <span className="inline-flex items-center gap-2 rounded-full bg-[#EFF6FF] px-2.5 py-1 text-xs font-semibold text-[#0A6A90] border border-[#BFDBFE]">
+          <span className="h-1.5 w-1.5 rounded-full bg-[#0A6A90] shrink-0" />
+          In Progress
         </span>
       );
+    }
     return (
-      <span className="inline-flex items-center gap-1.5 rounded-full bg-[#E8EEF4] px-2.5 py-1 text-xs font-semibold text-[#0D2842] border border-[#C3CCD8]">
-        <CheckCircle2 className="w-3.5 h-3.5 text-[#0A6A90]" /> Resolved
+      <span className="inline-flex items-center gap-2 rounded-full bg-[#F0FDF4] px-2.5 py-1 text-xs font-semibold text-[#166534] border border-[#BBF7D0]">
+        <span className="h-1.5 w-1.5 rounded-full bg-[#16A34A] shrink-0" />
+        Resolved
       </span>
     );
   };
@@ -187,7 +205,7 @@ export default function SuperadminSupportPage() {
                 onChange={(e) => setStatusFilter(e.target.value)}
               >
                 <option value="all">All Statuses</option>
-                <option value="pending">Pending Review</option>
+                <option value="pending">Pending</option>
                 <option value="in_progress">In Progress</option>
                 <option value="resolved">Resolved</option>
               </select>
@@ -273,7 +291,7 @@ export default function SuperadminSupportPage() {
                               <button
                                 type="button"
                                 disabled={updatingId === ticket.id}
-                                onClick={() => updateStatus(ticket.id, "in_progress")}
+                                onClick={() => void updateStatus(ticket.id, "in_progress")}
                                 className="inline-flex h-8 items-center rounded-lg bg-[#FFFFFF] hover:bg-[#E8EEF4] border border-[#C3CCD8] px-3 text-xs font-semibold text-[#0D2842] transition-colors cursor-pointer disabled:opacity-50"
                               >
                                 Start
@@ -283,7 +301,7 @@ export default function SuperadminSupportPage() {
                               <button
                                 type="button"
                                 disabled={updatingId === ticket.id}
-                                onClick={() => updateStatus(ticket.id, "resolved")}
+                                onClick={() => void updateStatus(ticket.id, "resolved")}
                                 className="inline-flex h-8 items-center rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] px-3 text-xs font-semibold text-white border-0 border-b-4 border-b-[#F68220] transition-colors cursor-pointer disabled:opacity-50 shrink-0"
                               >
                                 Resolve
