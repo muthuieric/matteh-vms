@@ -36,6 +36,11 @@ export function useGuardDashboard() {
 
   const [visitors, setVisitors] = useState<Visitor[]>([]);
   const [loading, setLoading] = useState(true);
+  const [idleLock, setIdleLock] = useState(false);
+
+  const IDLE_LOCK_MS = 10 * 60 * 1000; // 10 minutes of inactivity
+  const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const activityRef = useRef<() => void>(() => {});
 
   const [guardGateId, setGuardGateId] = useState<string | null>(null);
   const [guardGateName, setGuardGateName] = useState<string>("All Gates");
@@ -62,6 +67,38 @@ export function useGuardDashboard() {
   useEffect(() => {
     isLockedRef.current = isLocked;
   }, [isLocked]);
+
+  // Idle auto-lock for shared guard tablets: lock after inactivity and require re-auth.
+  const resetIdleTimer = useCallback(() => {
+    if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    if (idleLock) return; // already locked; wait for explicit unlock
+    idleTimerRef.current = setTimeout(() => {
+      setIdleLock(true);
+    }, IDLE_LOCK_MS);
+  }, [idleLock]);
+
+  useEffect(() => {
+    const handleActivity = () => {
+      if (idleLock) return;
+      resetIdleTimer();
+    };
+    window.addEventListener("mousedown", handleActivity, true);
+    window.addEventListener("mousemove", handleActivity, true);
+    window.addEventListener("keypress", handleActivity, true);
+    window.addEventListener("touchstart", handleActivity, true);
+    window.addEventListener("scroll", handleActivity, true);
+
+    resetIdleTimer();
+
+    return () => {
+      window.removeEventListener("mousedown", handleActivity, true);
+      window.removeEventListener("mousemove", handleActivity, true);
+      window.removeEventListener("keypress", handleActivity, true);
+      window.removeEventListener("touchstart", handleActivity, true);
+      window.removeEventListener("scroll", handleActivity, true);
+      if (idleTimerRef.current) clearTimeout(idleTimerRef.current);
+    };
+  }, [idleLock, resetIdleTimer]);
 
   const refreshVisitors = useCallback(async () => {
     if (!companyId) return;
@@ -217,6 +254,12 @@ export function useGuardDashboard() {
   const handleLogout = async () => {
     await supabase.auth.signOut();
     router.push("/login");
+  };
+
+  // Re-auth gate: sign out and force login on the shared tablet.
+  const handleUnlock = async () => {
+    setIdleLock(false);
+    await handleLogout();
   };
 
   const handleSendOTP = useCallback(
@@ -487,6 +530,8 @@ export function useGuardDashboard() {
     pendingCount,
     shortcuts,
     refreshVisitors,
+    idleLock,
+    handleUnlock,
     handleLogout,
     handleSendOTP,
     handleConfirmOTP,

@@ -24,7 +24,9 @@ export function validateServerEnv(): { missing: string[]; warnings: string[] } {
     if (!process.env[key]) missing.push(key);
   }
 
-  const productionCritical: string[] = [];
+  const productionCritical: string[] = [
+    "FIELD_ENCRYPTION_KEY",
+  ];
 
   for (const key of productionCritical) {
     if (!process.env[key]) missing.push(key);

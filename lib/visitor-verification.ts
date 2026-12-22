@@ -42,16 +42,19 @@ export async function sendOtp(
   return { code, expiresAt };
 }
 
+const OTP_MAX_ATTEMPTS = 5;
+const OTP_LOCKOUT_MINUTES = 15;
+
 export async function verifyOtp(
   supabase: SupabaseClient,
   phone: string,
   code: string
 ): Promise<boolean> {
+  // Fetch the most recent unverified OTP for this phone (+purpose).
   const { data } = await supabase
     .from("otp_codes")
-    .select("id, verified, expires_at")
+    .select("id, code, verified, expires_at, attempts, locked_until")
     .eq("phone", phone)
-    .eq("code", code)
     .eq("purpose", "visitor_checkin")
     .eq("verified", false)
     .order("created_at", { ascending: false })
@@ -59,11 +62,40 @@ export async function verifyOtp(
     .maybeSingle();
 
   if (!data) return false;
-  if (new Date(data.expires_at) < new Date()) return false;
 
+  // Lockout: reject while locked_until is in the future.
+  if (data.locked_until && new Date(data.locked_until) > new Date()) {
+    return false;
+  }
+
+  const now = new Date();
+
+  // Expired code: still counts as a failed attempt.
+  if (new Date(data.expires_at) < now) {
+    await supabase
+      .from("otp_codes")
+      .update({ attempts: (data.attempts ?? 0) + 1 })
+      .eq("id", data.id);
+    return false;
+  }
+
+  // Wrong code: increment attempts, lock out at threshold.
+  if (data.code !== code) {
+    const newAttempts = (data.attempts ?? 0) + 1;
+    const update: Record<string, unknown> = { attempts: newAttempts };
+    if (newAttempts >= OTP_MAX_ATTEMPTS) {
+      update.locked_until = new Date(
+        Date.now() + OTP_LOCKOUT_MINUTES * 60 * 1000
+      ).toISOString();
+    }
+    await supabase.from("otp_codes").update(update).eq("id", data.id);
+    return false;
+  }
+
+  // Success: mark verified, reset attempts, clear lockout.
   await supabase
     .from("otp_codes")
-    .update({ verified: true })
+    .update({ verified: true, attempts: 0, locked_until: null })
     .eq("id", data.id);
   return true;
 }

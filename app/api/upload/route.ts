@@ -1,10 +1,15 @@
 import { NextResponse } from "next/server";
-import { S3Client, PutObjectCommand } from "@aws-sdk/client-s3";
+import {
+  S3Client,
+  PutObjectCommand,
+  GetObjectCommand,
+} from "@aws-sdk/client-s3";
+import { getSignedUrl } from "@aws-sdk/s3-request-presigner";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
 import { isUuid } from "@/lib/validation";
 
-// Initialize Cloudflare R2
+// Initialize Cloudflare R2 (private bucket, no public access)
 const s3Client = new S3Client({
   region: "auto",
   endpoint: `https://${process.env.R2_ACCOUNT_ID}.r2.cloudflarestorage.com`,
@@ -14,9 +19,21 @@ const s3Client = new S3Client({
   },
 });
 
-// SECURITY: Define exact allowed types and a strict size limit (5MB)
+// SECURITY: Exact allowed MIME types + strict size limit (5MB)
 const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
 const MAX_FILE_SIZE = 5 * 1024 * 1024;
+// Short-lived signed URL lifetime (seconds)
+const SIGNED_URL_TTL_SECONDS = 900; // 15 minutes
+
+// Magic-byte signatures for allowed image types (defense in depth against MIME spoofing)
+const MAGIC_BYTES: Record<string, Buffer[]> = {
+  "image/jpeg": [Buffer.from([0xff, 0xd8, 0xff])],
+  "image/png": [Buffer.from([0x89, 0x50, 0x4e, 0x47])],
+  "image/webp": [
+    Buffer.from([0x52, 0x49, 0x46, 0x46]), // RIFF
+    Buffer.from([0x57, 0x45, 0x42, 0x50]), // WEBP at offset 8
+  ],
+};
 
 function safeExtension(mime: string): string {
   const map: Record<string, string> = {
@@ -25,6 +42,20 @@ function safeExtension(mime: string): string {
     "image/webp": "webp",
   };
   return map[mime] || "bin";
+}
+
+function hasValidMagicBytes(buffer: Buffer, mime: string): boolean {
+  const signatures = MAGIC_BYTES[mime];
+  if (!signatures) return false;
+  // Some signatures (WEBP) appear at a fixed offset rather than the start.
+  if (mime === "image/webp") {
+    return (
+      buffer.length >= 12 &&
+      buffer.subarray(0, 4).equals(signatures[0]) &&
+      buffer.subarray(8, 12).equals(signatures[1])
+    );
+  }
+  return signatures.some((sig) => buffer.subarray(0, sig.length).equals(sig));
 }
 
 export async function POST(request: Request) {
@@ -66,6 +97,11 @@ export async function POST(request: Request) {
     const bytes = await file.arrayBuffer();
     const buffer = Buffer.from(bytes);
 
+    // Magic-byte validation: reject files whose content does not match the declared MIME.
+    if (!hasValidMagicBytes(buffer, file.type)) {
+      return NextResponse.json({ error: "File content does not match declared type." }, { status: 415 });
+    }
+
     // Sanitize filename: no user-controlled path segments.
     const fileExtension = safeExtension(file.type);
     const safeFileName = `visitor-photos/${companyId}/${Date.now()}-${crypto.randomUUID()}.${fileExtension}`;
@@ -79,7 +115,14 @@ export async function POST(request: Request) {
       })
     );
 
-    const publicUrl = `${process.env.R2_PUBLIC_URL}/${safeFileName}`;
+    // Generate a short-lived signed URL for private (non-public) bucket access.
+    const getObjectCommand = new GetObjectCommand({
+      Bucket: process.env.R2_BUCKET_NAME,
+      Key: safeFileName,
+    });
+    const signedUrl = await getSignedUrl(s3Client as never, getObjectCommand, {
+      expiresIn: SIGNED_URL_TTL_SECONDS,
+    });
 
     await supabaseAdmin
       .from("audit_logs")
@@ -92,7 +135,12 @@ export async function POST(request: Request) {
         metadata: { content_type: file.type, size: file.size },
       });
 
-    return NextResponse.json({ success: true, url: publicUrl });
+    return NextResponse.json({
+      success: true,
+      url: signedUrl,
+      key: safeFileName,
+      expiresIn: SIGNED_URL_TTL_SECONDS,
+    });
   } catch (error) {
     return apiErrorResponse(error, "Failed to process upload");
   }

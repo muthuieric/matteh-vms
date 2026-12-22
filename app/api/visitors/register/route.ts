@@ -75,9 +75,10 @@ export async function POST(request: Request) {
       .insert({
         company_id: companyId,
         name,
-        phone: normalizedPhone,
-        id_number: idNumber,
-        vehicle_reg: vehicleReg,
+        // NOTE: plaintext phone/id_number/vehicle_reg are intentionally NOT persisted.
+        // Only encrypted + hash + last4 copies are stored (DPA data minimization).
+        // Plaintext columns are retained in the schema only for backward-compatible
+        // reads of pre-encryption records via decryptOrLegacy() in readers.
         host_name: hostName,
         host_id: hostId || null,
         purpose,
