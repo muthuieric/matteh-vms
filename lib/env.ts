@@ -33,6 +33,7 @@ export function validateServerEnv(): { missing: string[]; warnings: string[] } {
   }
 
   const important = [
+    "FIELD_HASH_SALT",
     "ONFON_ACCESS_KEY",
     "ONFON_CLIENT_ID",
     "ONFON_API_KEY",
@@ -41,10 +42,22 @@ export function validateServerEnv(): { missing: string[]; warnings: string[] } {
     "RESEND_FROM_EMAIL",
     "OTP_HASH_SECRET",
     "OTP_COOKIE_SECRET",
+    "VISITOR_PASS_SECRET",
     "CRON_SECRET",
+    "NEXT_PUBLIC_APP_URL",
+    "R2_ACCOUNT_ID",
+    "R2_ACCESS_KEY_ID",
+    "R2_SECRET_ACCESS_KEY",
+    "R2_BUCKET_NAME",
+    "UPSTASH_REDIS_REST_URL",
+    "UPSTASH_REDIS_REST_TOKEN",
   ];
   for (const key of important) {
     if (!process.env[key]) warnings.push(key);
+  }
+  for (const key of ["OTP_HASH_SECRET", "OTP_COOKIE_SECRET", "VISITOR_PASS_SECRET"]) {
+    const value = process.env[key];
+    if (value && Buffer.byteLength(value) < 32) warnings.push(`${key} (shorter than 32 bytes)`);
   }
 
   if (missing.length > 0) {
@@ -57,9 +70,9 @@ export function validateServerEnv(): { missing: string[]; warnings: string[] } {
 
   if (warnings.length > 0) {
     console.warn(
-      `[DPA/SECURITY WARNING] Missing recommended environment variables: ${warnings.join(
+      `[SECURITY WARNING] Missing or weak environment variables: ${warnings.join(
         ", "
-      )}. Related features (encryption, SMS, email, cron) will be unavailable.`
+      )}. The features that need them will refuse to work. See docs/environment.md.`
     );
   }
 

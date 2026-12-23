@@ -1,12 +1,25 @@
 import type { NextConfig } from "next";
 
+const isDev = process.env.NODE_ENV === "development";
+
+// The browser talks to this site and to its own Supabase project, nothing else.
+const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/, "");
+const supabaseSocket = supabaseUrl.replace(/^http/, "ws");
+const LEGACY_LOGO_BUCKET = "pub-cdeae69d6505439abecf6e0edbd7cf72.r2.dev";
+
 const cspDirectives = [
   "default-src 'self'",
-  "script-src 'self' 'unsafe-inline' 'unsafe-eval' https://www.googletagmanager.com https://www.google-analytics.com",
+  // 'unsafe-inline' stays: Next.js puts inline bootstrap scripts in statically
+  // rendered pages, and a nonce would force every page to render per request.
+  // 'unsafe-eval' is only needed by the development server.
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  // React style attributes and the phone input need inline styles.
   "style-src 'self' 'unsafe-inline'",
-  "img-src 'self' data: https: blob:",
+  // Visitor photos are opened with short-lived links to the private bucket.
+  `img-src 'self' data: blob: https://*.r2.cloudflarestorage.com https://${LEGACY_LOGO_BUCKET}`,
   "font-src 'self'",
-  "connect-src 'self' https://*.supabase.co https://*.supabase.app https://api.onfonmedia.co.ke https://r2.cloudflarestorage.com https://www.googletagmanager.com https://www.google-analytics.com wss:",
+  `connect-src 'self' ${supabaseUrl} ${supabaseSocket}`.trim(),
+  "object-src 'none'",
   "frame-ancestors 'none'",
   "base-uri 'self'",
   "form-action 'self'",
@@ -37,17 +50,13 @@ const securityHeaders = [
     key: "Permissions-Policy",
     value: "camera=(), microphone=(), geolocation=(self)",
   },
-  {
-    key: "X-XSS-Protection",
-    value: "1; mode=block",
-  },
 ];
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
   images: {
     remotePatterns: [
-      { protocol: "https", hostname: "pub-cdeae69d6505439abecf6e0edbd7cf72.r2.dev" },
+      { protocol: "https", hostname: LEGACY_LOGO_BUCKET },
     ],
   },
   async redirects() {
