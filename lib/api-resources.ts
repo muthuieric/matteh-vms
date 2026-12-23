@@ -1,4 +1,5 @@
 import { SupabaseClient } from "@supabase/supabase-js";
+import { isUuid } from "@/lib/validation";
 import { ApiAuthError, AuthContext, assertCompanyAccess } from "@/lib/api-auth";
 
 export async function assertResourceCompanyAccess(
@@ -30,9 +31,34 @@ export async function assertResourceCompanyAccess(
     .eq("id", resourceId)
     .maybeSingle();
 
-  if (error || !data) {
+  if (error) throw error;
+  if (!data) {
     throw new ApiAuthError(`${resourceType} not found`, 404);
   }
   assertCompanyAccess(ctx, data.company_id);
   return data.company_id;
+}
+
+/**
+ * Checks an optional reference to another record. A record that is missing and
+ * a record of another company are both reported as 404.
+ */
+export async function assertBelongsToCompany(
+  supabase: SupabaseClient,
+  table: "visitors" | "gates" | "hosts" | "departments",
+  id: unknown,
+  companyId: string,
+  label: string
+): Promise<void> {
+  if (id === null || id === undefined || id === "") return;
+  if (!isUuid(id)) throw new ApiAuthError(`${label} not found.`, 404);
+
+  const { data, error } = await supabase
+    .from(table)
+    .select("id")
+    .eq("id", id)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new ApiAuthError(`${label} not found.`, 404);
 }

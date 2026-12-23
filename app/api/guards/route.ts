@@ -5,7 +5,7 @@ import {
   normalizeRole,
   apiErrorResponse,
 } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { assertBelongsToCompany } from "@/lib/api-resources";
 import { isUuid } from "@/lib/validation";
 import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/policy";
 
@@ -34,6 +34,8 @@ export async function POST(request: Request) {
     if (!isStrongPassword(password)) {
       return NextResponse.json({ error: PASSWORD_REQUIREMENTS_MESSAGE }, { status: 400 });
     }
+
+    await assertBelongsToCompany(supabaseAdmin, "gates", gateId, companyId, "Gate");
 
     const { data: authData, error: authError } = await supabaseAdmin.auth.admin.createUser({
       email,
@@ -91,11 +93,11 @@ export async function DELETE(request: Request) {
 
     const { data: guardProfile } = await supabaseAdmin
       .from("profiles")
-      .select("company_id")
+      .select("company_id, role")
       .eq("id", guardId)
       .maybeSingle();
 
-    if (!guardProfile) {
+    if (!guardProfile || normalizeRole(guardProfile.role) !== "guard") {
       return NextResponse.json({ error: "Guard not found" }, { status: 404 });
     }
 
@@ -137,15 +139,17 @@ export async function PUT(request: Request) {
 
     const { data: guardProfile } = await supabaseAdmin
       .from("profiles")
-      .select("company_id")
+      .select("company_id, role")
       .eq("id", id)
       .maybeSingle();
 
-    if (!guardProfile) {
+    if (!guardProfile || normalizeRole(guardProfile.role) !== "guard") {
       return NextResponse.json({ error: "Guard not found" }, { status: 404 });
     }
 
     assertCompanyAccess(ctx, guardProfile.company_id);
+
+    await assertBelongsToCompany(supabaseAdmin, "gates", gateId, guardProfile.company_id, "Gate");
 
     const { error } = await supabaseAdmin
       .from("profiles")

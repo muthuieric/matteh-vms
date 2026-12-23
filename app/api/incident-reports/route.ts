@@ -4,8 +4,9 @@ import {
   assertCompanyAccess,
   apiErrorResponse,
 } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { assertBelongsToCompany } from "@/lib/api-resources";
 import { logAudit } from "@/lib/audit-log";
+import { decryptField } from "@/lib/crypto-fields";
 import { isUuid } from "@/lib/validation";
 
 const ALLOWED_TYPES = [
@@ -22,7 +23,15 @@ const ALLOWED_URGENCY = ["low", "normal", "high", "critical"];
 const ALLOWED_STATUS = ["pending_review", "reviewed", "dismissed", "linked_to_restriction"];
 
 const VISITOR_COLUMNS =
-  "visitors(name, phone, phone_encrypted, id_number, id_number_encrypted, vehicle_reg, vehicle_reg_encrypted, purpose)";
+  "visitors(name, phone_encrypted, id_number_encrypted, vehicle_reg_encrypted, purpose)";
+
+type ReportVisitorRow = {
+  name: string | null;
+  phone_encrypted: string | null;
+  id_number_encrypted: string | null;
+  vehicle_reg_encrypted: string | null;
+  purpose: string | null;
+};
 
 export async function GET(request: Request) {
   try {
@@ -85,27 +94,22 @@ export async function GET(request: Request) {
     if (error) throw error;
 
     const hydrated = (data || []).map((report) => {
-      const visitors = report.visitors as
-        | { name: string | null; phone: string | null; id_number: string | null; vehicle_reg: string | null; purpose: string | null }
-        | { name: string | null; phone: string | null; id_number: string | null; vehicle_reg: string | null; purpose: string | null }[]
-        | null;
-      const hydrateSingle = (v: { name: string | null; phone: string | null; id_number: string | null; vehicle_reg: string | null; purpose: string | null }) => ({
-        name: v.name || "Visitor",
-        phone: v.phone || null,
-        id_number: v.id_number || null,
-        vehicle_reg: v.vehicle_reg || null,
-        purpose: v.purpose || null,
-      });
-
-      const hydratedVisitors = visitors
-        ? Array.isArray(visitors)
-          ? visitors.map(hydrateSingle)
-          : hydrateSingle(visitors)
-        : null;
-
+      // The embedded visitor is one row; the generated type allows an array.
+      const row = (Array.isArray(report.visitors) ? report.visitors[0] : report.visitors) as
+        | ReportVisitorRow
+        | null
+        | undefined;
       return {
         ...report,
-        visitors: hydratedVisitors,
+        visitors: row
+          ? {
+              name: row.name || "Visitor",
+              phone: decryptField(row.phone_encrypted || "") || null,
+              id_number: decryptField(row.id_number_encrypted || "") || null,
+              vehicle_reg: decryptField(row.vehicle_reg_encrypted || "") || null,
+              purpose: row.purpose || null,
+            }
+          : null,
       };
     });
 
@@ -145,12 +149,19 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Please describe what happened." }, { status: 400 });
     }
 
+    // Linked records must exist in this company. Another company's record gets
+    // the same 404 as a missing one, so the route does not reveal that it exists.
+    const visitorId = body.visitor_id || null;
+    const gateId = body.gate_id || null;
+    await assertBelongsToCompany(supabaseAdmin, "visitors", visitorId, companyId, "Visitor");
+    await assertBelongsToCompany(supabaseAdmin, "gates", gateId, companyId, "Gate");
+
     const { data, error } = await supabaseAdmin
       .from("incident_reports")
       .insert({
         company_id: companyId,
-        visitor_id: body.visitor_id || null,
-        gate_id: body.gate_id || null,
+        visitor_id: visitorId,
+        gate_id: gateId,
         reported_by: ctx.userId,
         incident_type: incidentType,
         urgency,
@@ -173,8 +184,8 @@ export async function POST(request: Request) {
       metadata: {
         incidentType,
         urgency,
-        visitorId: body.visitor_id || null,
-        gateId: body.gate_id || null,
+        visitorId,
+        gateId,
       },
     });
 

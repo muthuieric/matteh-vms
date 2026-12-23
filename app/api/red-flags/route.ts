@@ -13,6 +13,8 @@ import { isUuid, normalizeKenyanPhone, clampText } from "@/lib/validation";
 const LIST_COLUMNS =
   "id, company_id, name, reason, action, is_active, review_at, expires_at, created_at, id_number, phone, vehicle_reg, id_number_encrypted, phone_encrypted, vehicle_reg_encrypted";
 
+const RED_FLAG_ACTIONS = ["deny_entry", "require_approval", "flag_only"];
+
 type RedFlagRow = {
   id: string;
   company_id: string;
@@ -68,11 +70,16 @@ export async function POST(request: Request) {
     if (!name) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
+    const action = body?.action ?? "deny_entry";
+    if (!RED_FLAG_ACTIONS.includes(action)) {
+      return NextResponse.json({ error: "Invalid action" }, { status: 400 });
+    }
     if (requestedCompanyId && !isUuid(requestedCompanyId)) {
       return NextResponse.json({ error: "Invalid company_id" }, { status: 400 });
     }
 
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["company_admin", "super_admin"],
       requireCompany: true,
     });
     if (requestedCompanyId) assertCompanyAccess(ctx, requestedCompanyId);
@@ -94,7 +101,7 @@ export async function POST(request: Request) {
           phone: phone || null,
           vehicle_reg: vehicleReg || null,
           reason: reason || null,
-          action: typeof body?.action === "string" ? body.action : "deny_entry",
+          action,
           review_at: typeof body?.review_at === "string" ? body.review_at : null,
           expires_at: typeof body?.expires_at === "string" ? body.expires_at : null,
           is_active: true,
@@ -132,6 +139,7 @@ export async function GET(request: Request) {
     const requestedCompanyId = searchParams.get("company_id") || "";
 
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["company_admin", "super_admin"],
       requireCompany: true,
     });
     if (requestedCompanyId) {
@@ -175,6 +183,7 @@ export async function DELETE(request: Request) {
     }
 
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["company_admin", "super_admin"],
       requireCompany: true,
     });
     const companyId = await assertResourceCompanyAccess(supabaseAdmin, ctx, "red_flags", id);
