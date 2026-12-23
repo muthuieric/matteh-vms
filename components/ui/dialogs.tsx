@@ -1,79 +1,80 @@
 "use client";
 
-import { useState } from "react";
-import { Input } from "@/components/ui/input";
-import { Label } from "@/components/ui/label";
+import { useState, type FormEvent } from "react";
+import { ActionButton } from "@/components/ui/action-button";
+import { Field, controlClass } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
+
+/** Runs a dialog's action once: further clicks wait, and the dialog closes when it ends. */
+function useDialogAction(onClose: () => void) {
+  const [busy, setBusy] = useState(false);
+  const run = async (action: () => void | Promise<unknown>) => {
+    if (busy) return;
+    setBusy(true);
+    try {
+      await action();
+    } finally {
+      setBusy(false);
+      onClose();
+    }
+  };
+  return { busy, run };
+}
 
 interface ConfirmDialogProps {
   isOpen: boolean;
   title: string;
   description?: string;
   confirmLabel?: string;
+  busyLabel?: string;
   cancelLabel?: string;
-  onConfirm: () => void;
+  /** For actions that remove something or cut off access. */
+  destructive?: boolean;
+  /** Return the promise to keep the dialog open, with a spinner, until it settles. */
+  onConfirm: () => void | Promise<unknown>;
   onClose: () => void;
 }
 
-export function ConfirmDialog({
-  isOpen,
+export function ConfirmDialog({ isOpen, ...props }: ConfirmDialogProps) {
+  return isOpen ? <OpenConfirmDialog {...props} /> : null;
+}
+
+function OpenConfirmDialog({
   title,
   description,
   confirmLabel = "Confirm",
+  busyLabel = "Working...",
   cancelLabel = "Cancel",
+  destructive = false,
   onConfirm,
   onClose,
-}: ConfirmDialogProps) {
-  if (!isOpen) return null;
-
+}: Omit<ConfirmDialogProps, "isOpen">) {
+  const { busy, run } = useDialogAction(onClose);
   return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center p-4 pointer-events-auto"
-      onClick={onClose}
-    >
-      <div
-        className="fixed inset-0 bg-[#0D2842]/70 backdrop-blur-sm"
-        aria-hidden="true"
-      />
-      <div
-        className="relative z-10 w-full max-w-md rounded-[12px] border border-[#DCE2EA] bg-[#FFFFFF] text-[#26384D] shadow-2xl pointer-events-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="bg-[#0D2842] text-white px-6 py-5 border-b-4 border-b-[#F68220] relative flex items-center justify-between">
-          <div>
-            <p className="m-0 text-[10px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
-              CONFIRM ACTION
-            </p>
-            <h2 className="m-0 mt-1 text-xl font-bold text-white">{title}</h2>
-          </div>
-        </div>
-
-        {description && (
-          <div className="px-6 py-4 text-[#4A5B70] text-sm leading-relaxed">
-            {description}
-          </div>
-        )}
-
-        <div className="px-6 py-4 flex justify-end gap-3">
-          <button
-            type="button"
-            onClick={onClose}
-            className="inline-flex items-center justify-center h-10 px-5 rounded-lg border border-[#C3CCD8] bg-[#FFFFFF] text-[#0D2842] text-sm font-semibold hover:bg-[#F8FAFC] transition-colors cursor-pointer"
-          >
+    <Modal
+      role="alertdialog"
+      eyebrow="Please confirm"
+      title={title}
+      onClose={onClose}
+      busy={busy}
+      footer={
+        <>
+          <ActionButton tone="secondary" onClick={onClose} disabled={busy} autoFocus>
             {cancelLabel}
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onConfirm();
-              onClose();
-            }}
-            className="inline-flex items-center justify-center h-10 px-5 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-sm font-semibold border-0 border-b-4 border-b-[#F68220] transition-colors cursor-pointer"
+          </ActionButton>
+          <ActionButton
+            tone={destructive ? "danger" : "primary"}
+            onClick={() => void run(onConfirm)}
+            busy={busy}
+            busyLabel={busyLabel}
           >
             {confirmLabel}
-          </button>
-        </div>
-      </div>
-    </div>
+          </ActionButton>
+        </>
+      }
+    >
+      {description && <p className="m-0 text-sm leading-relaxed text-[#26384D]">{description}</p>}
+    </Modal>
   );
 }
 
@@ -83,81 +84,73 @@ interface PromptDialogProps {
   label: string;
   placeholder?: string;
   value?: string;
-  onConfirm: (value: string) => void;
+  confirmLabel?: string;
+  /** When set, confirming is possible only after exactly this has been typed. */
+  mustMatch?: string;
+  destructive?: boolean;
+  onConfirm: (value: string) => void | Promise<unknown>;
   onClose: () => void;
 }
 
-export function PromptDialog({
-  isOpen,
+export function PromptDialog({ isOpen, ...props }: PromptDialogProps) {
+  return isOpen ? <OpenPromptDialog {...props} /> : null;
+}
+
+function OpenPromptDialog({
   title,
   label,
   placeholder,
   value = "",
+  confirmLabel = "Confirm",
+  mustMatch,
+  destructive = false,
   onConfirm,
   onClose,
-}: PromptDialogProps) {
+}: Omit<PromptDialogProps, "isOpen">) {
   const [inputValue, setInputValue] = useState(value);
+  const { busy, run } = useDialogAction(onClose);
+  const ready = mustMatch === undefined ? inputValue.trim() !== "" : inputValue === mustMatch;
 
-  if (!isOpen) return null;
+  const submit = (event: FormEvent) => {
+    event.preventDefault();
+    if (ready) void run(() => onConfirm(inputValue));
+  };
 
   return (
-    <div
-      className="fixed inset-0 z-[80] flex items-center justify-center p-4 pointer-events-auto"
-      onClick={onClose}
-    >
-      <div
-        className="fixed inset-0 bg-[#0D2842]/70 backdrop-blur-sm"
-        aria-hidden="true"
-      />
-      <div
-        className="relative z-10 w-full max-w-md rounded-[12px] border border-[#DCE2EA] bg-[#FFFFFF] text-[#26384D] shadow-2xl pointer-events-auto"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="bg-[#0D2842] text-white px-6 py-5 border-b-4 border-b-[#F68220] relative flex items-center justify-between">
-          <div>
-            <p className="m-0 text-[10px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
-              ENTER VALUE
-            </p>
-            <h2 className="m-0 mt-1 text-xl font-bold text-white">{title}</h2>
-          </div>
-        </div>
-
-        <div className="px-6 py-4 space-y-4">
-          <div className="space-y-1.5">
-            <Label htmlFor="prompt-input" className="text-[14px] font-medium text-[#0D2842]">
-              {label}
-            </Label>
-            <Input
-              id="prompt-input"
+    <Modal title={title} onClose={onClose} busy={busy} closeOnBackdrop={false}>
+      <form onSubmit={submit} className="space-y-5">
+        <Field
+          id="prompt-input"
+          label={label}
+          hint={mustMatch === undefined ? undefined : `Type it exactly: ${mustMatch}`}
+        >
+          {(control) => (
+            <input
+              {...control}
               autoFocus
+              autoComplete="off"
               placeholder={placeholder}
               value={inputValue}
-              onChange={(e) => setInputValue(e.target.value)}
-              className="h-[46px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
+              onChange={(event) => setInputValue(event.target.value)}
+              className={controlClass}
             />
-          </div>
-
-          <div className="flex justify-end gap-3">
-            <button
-              type="button"
-              onClick={onClose}
-              className="inline-flex items-center justify-center h-10 px-5 rounded-lg border border-[#C3CCD8] bg-[#FFFFFF] text-[#0D2842] text-sm font-semibold hover:bg-[#F8FAFC] transition-colors cursor-pointer"
-            >
-              Cancel
-            </button>
-            <button
-              type="button"
-              onClick={() => {
-                onConfirm(inputValue);
-                onClose();
-              }}
-              className="inline-flex items-center justify-center h-10 px-5 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-sm font-semibold border-0 border-b-4 border-b-[#F68220] transition-colors cursor-pointer"
-            >
-              Confirm
-            </button>
-          </div>
+          )}
+        </Field>
+        <div className="flex flex-col-reverse gap-3 sm:flex-row sm:justify-end">
+          <ActionButton tone="secondary" onClick={onClose} disabled={busy}>
+            Cancel
+          </ActionButton>
+          <ActionButton
+            type="submit"
+            tone={destructive ? "danger" : "primary"}
+            disabled={!ready}
+            busy={busy}
+            busyLabel="Working..."
+          >
+            {confirmLabel}
+          </ActionButton>
         </div>
-      </div>
-    </div>
+      </form>
+    </Modal>
   );
 }

@@ -1,4 +1,4 @@
-export const BRAND_NAME = "matteh-vms";
+export const BRAND_NAME = "Matteh VMS";
 export const BRAND_TAGLINE = "Security & Visitor Management";
 export const BRAND_DOMAIN = "https://matteh-vms.co.ke";
 export const BRAND_SUPPORT_WHATSAPP = "254706123513";

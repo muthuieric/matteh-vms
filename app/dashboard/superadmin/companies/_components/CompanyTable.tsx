@@ -1,499 +1,164 @@
-"use client";
-
+import { Archive, Ban, BarChart3, CheckCircle2, Lock, Unlock } from "lucide-react";
 import { CompanyLogo } from "@/components/CompanyLogo";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import {
-  Lock,
-  Unlock,
-  Ban,
-  Eye,
-  Trash2,
-  CheckCircle,
-  MapPin,
-  Mail,
-  Phone,
-  User,
-  DoorOpen,
-  CalendarDays,
-  Building2,
-  Search,
-} from "lucide-react";
+import { ActionButton } from "@/components/ui/action-button";
+import { StatusBadge, type BadgeTone } from "@/components/ui/list-tools";
+import type { Company } from "../_hooks/useCompanies";
 
-type Company = {
-  id: string;
-  name: string;
-  logo_url?: string | null;
-  address?: string;
-  contact_name?: string;
-  contact_email?: string;
-  contact_phone?: string;
-  created_at: string;
-  subscription_status: string;
-  plan_tier?: string;
-  is_locked: boolean;
-  hard_locked: boolean;
-  current_balance?: number;
-  amount_paid?: number;
-  subscription_ends_at?: string | null;
-  isExpired: boolean;
-  account_status?: string;
-};
+export type CompanyAction = "approve" | "lock" | "unlock" | "hardLock" | "removeHardLock" | "archive";
 
-interface CompanyTableProps {
-  companies: Company[];
-  loading: boolean;
-  searchTerm: string;
-  onSearchChange: (value: string) => void;
-  onApprove: (id: string) => void;
-  onViewVisitors: (id: string, name: string) => void;
-  onToggleLock: (id: string, currentLockStatus: boolean) => void;
-  onToggleHardLock: (id: string, currentHardLock: boolean) => void;
-  onDelete: (id: string, name: string) => void;
-  getAccountStatusColor: (
-    status: string,
-    isExpired: boolean,
-    hardLocked: boolean,
-    isLocked: boolean
-  ) => string;
-  getAccountStatusLabel: (
-    status: string,
-    isExpired: boolean,
-    hardLocked: boolean,
-    isLocked: boolean
-  ) => string;
+export type CompanyState = "pending" | "hard_locked" | "locked" | "expired" | "active";
+
+export function companyState(company: Company): CompanyState {
+  if (company.subscription_status === "pending_approval") return "pending";
+  if (company.hard_locked) return "hard_locked";
+  if (company.is_locked) return "locked";
+  const expired =
+    Boolean(company.subscription_ends_at) &&
+    new Date(company.subscription_ends_at as string) < new Date();
+  return expired ? "expired" : "active";
 }
 
-export function CompanyTable({
-  companies,
-  loading,
-  searchTerm,
-  onSearchChange,
-  onApprove,
-  onViewVisitors,
-  onToggleLock,
-  onToggleHardLock,
-  onDelete,
-  getAccountStatusColor,
-  getAccountStatusLabel,
-}: CompanyTableProps) {
-  if (loading) {
-    return (
-      <div className="flex flex-col items-center justify-center py-14 text-[#4A5B70] px-4">
-        <DoorOpen className="w-8 h-8 animate-spin mx-auto mb-3 text-[#0A6A90]" />
-        <p className="m-0 text-sm font-medium">Loading companies...</p>
-      </div>
-    );
+const PLAN: Record<string, string> = { trial: "Free trial", paid: "Paid", basic: "Paid" };
+
+function badge(company: Company): { tone: BadgeTone; label: string } {
+  switch (companyState(company)) {
+    case "pending":
+      return { tone: "waiting", label: "Waiting for approval" };
+    case "hard_locked":
+      return { tone: "bad", label: "Hard locked" };
+    case "locked":
+      return { tone: "bad", label: "Locked" };
+    case "expired":
+      return { tone: "waiting", label: "Expired" };
+    case "active": {
+      // Without an end date nothing has been paid for yet, as on the Billing page.
+      const plan = company.subscription_ends_at ? PLAN[company.subscription_status ?? ""] : null;
+      return plan ? { tone: "good", label: plan } : { tone: "waiting", label: "Unpaid" };
+    }
   }
-
-  return (
-    <div>
-      <div className="px-6 pt-5">
-        <div className="relative w-full md:max-w-sm">
-          <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-[#4A5B70]" />
-          <input
-            placeholder="Search by company or email..."
-            className="pl-10 h-[44px] rounded-lg border border-[#C3CCD8] bg-[#F8FAFC] text-[#0D2842] focus:bg-white w-full"
-            value={searchTerm}
-            onChange={(e) => onSearchChange(e.target.value)}
-          />
-        </div>
-      </div>
-
-      {companies.length === 0 ? (
-        <div className="text-center py-16 text-[#4A5B70] px-4">
-          <div className="bg-[#F8FAFC] border border-[#DCE2EA] w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-            <Building2 className="w-8 h-8 text-[#0A6A90]" />
-          </div>
-          <p className="m-0 font-bold text-[#0D2842] text-lg">No companies found</p>
-          <p className="m-0 text-sm mt-1 max-w-sm mx-auto">
-            No companies match your current search or filter.
-          </p>
-        </div>
-      ) : (
-        <>
-          {/* Desktop Table View */}
-          <div className="hidden md:block overflow-x-auto mt-6">
-            <Table>
-              <TableHeader className="bg-[#F8FAFC] border-b border-[#DCE2EA]">
-                <TableRow>
-                  <TableHead className="pl-6 py-3.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                    Company Info
-                  </TableHead>
-                  <TableHead className="py-3.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                    Contact Details
-                  </TableHead>
-                  <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                    Status
-                  </TableHead>
-                  <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                    Date Added
-                  </TableHead>
-                  <TableHead className="pr-6 text-right text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                    Actions
-                  </TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody className="divide-y divide-[#DCE2EA]">
-                {companies.map((company) => (
-                  <CompanyRow
-                    key={company.id}
-                    company={company}
-                    onApprove={onApprove}
-                    onViewVisitors={onViewVisitors}
-                    onToggleLock={onToggleLock}
-                    onToggleHardLock={onToggleHardLock}
-                    onDelete={onDelete}
-                    getAccountStatusColor={getAccountStatusColor}
-                    getAccountStatusLabel={getAccountStatusLabel}
-                  />
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-
-          {/* Mobile Stacked Cards */}
-          <div className="md:hidden divide-y divide-[#DCE2EA] mt-6">
-            {companies.map((company) => (
-              <CompanyMobileCard
-                key={company.id}
-                company={company}
-                onApprove={onApprove}
-                onViewVisitors={onViewVisitors}
-                onToggleLock={onToggleLock}
-                onToggleHardLock={onToggleHardLock}
-                onDelete={onDelete}
-                getAccountStatusColor={getAccountStatusColor}
-                getAccountStatusLabel={getAccountStatusLabel}
-              />
-            ))}
-          </div>
-        </>
-      )}
-    </div>
-  );
 }
 
-function CompanyRow({
-  company,
-  onApprove,
+const day = (value: string) =>
+  new Date(value).toLocaleDateString("en-GB", { day: "numeric", month: "short", year: "numeric" });
+
+export function CompanyList({
+  companies,
+  busyId,
+  onAction,
   onViewVisitors,
-  onToggleLock,
-  onToggleHardLock,
-  onDelete,
-  getAccountStatusColor,
-  getAccountStatusLabel,
 }: {
-  company: Company;
-  onApprove: (id: string) => void;
-  onViewVisitors: (id: string, name: string) => void;
-  onToggleLock: (id: string, currentLockStatus: boolean) => void;
-  onToggleHardLock: (id: string, currentHardLock: boolean) => void;
-  onDelete: (id: string, name: string) => void;
-  getAccountStatusColor: (
-    status: string,
-    isExpired: boolean,
-    hardLocked: boolean,
-    isLocked: boolean
-  ) => string;
-  getAccountStatusLabel: (
-    status: string,
-    isExpired: boolean,
-    hardLocked: boolean,
-    isLocked: boolean
-  ) => string;
+  companies: Company[];
+  /** The company a request is running for; every row waits for it. */
+  busyId: string | null;
+  onAction: (company: Company, action: CompanyAction) => void;
+  onViewVisitors: (company: Company) => void;
 }) {
   return (
-    <TableRow className="hover:bg-[#F8FAFC] transition-colors align-top">
-      <TableCell className="pl-6 py-4 whitespace-nowrap">
-        <div className="flex items-center gap-3">
-          <CompanyLogo src={company.logo_url} name={company.name} size={36} />
-          <div>
-            <div className="font-bold text-[#0D2842] flex items-center gap-2">
-              <span className="truncate max-w-[200px]">{company.name}</span>
-              {company.is_locked && (
-                <span title="Account Locked">
-                  <Lock className="inline h-3.5 w-3.5 text-[#B4500A] shrink-0" />
-                </span>
-              )}
-            </div>
-            <div className="text-xs text-[#4A5B70] truncate max-w-[200px] flex items-center gap-1 mt-0.5">
-              <MapPin className="w-3 h-3 text-[#0A6A90]" />{" "}
-              {company.address || "No address provided"}
-            </div>
-          </div>
-        </div>
-      </TableCell>
-
-      <TableCell className="py-4 whitespace-nowrap">
-        <div className="space-y-1">
-          <div className="text-xs font-semibold text-[#0D2842] flex items-center gap-1.5">
-            <User className="w-3.5 h-3.5 text-[#0A6A90]" />
-            {company.contact_name || "N/A"}
-          </div>
-          <div className="text-xs text-[#4A5B70] flex items-center gap-1.5">
-            <Mail className="w-3.5 h-3.5 text-[#0A6A90]" />
-            {company.contact_email || "N/A"}
-          </div>
-          <div className="text-xs text-[#4A5B70] flex items-center gap-1.5">
-            <Phone className="w-3.5 h-3.5 text-[#0A6A90]" />
-            {company.contact_phone || "N/A"}
-          </div>
-        </div>
-      </TableCell>
-
-      <TableCell className="py-4 whitespace-nowrap">
-        <span
-          className={`inline-flex items-center rounded-full px-2.5 py-1 text-xs font-semibold border ${getAccountStatusColor(
-            company.subscription_status,
-            company.isExpired,
-            company.hard_locked,
-            company.is_locked
-          )}`}
-        >
-          {getAccountStatusLabel(
-            company.subscription_status,
-            company.isExpired,
-            company.hard_locked,
-            company.is_locked
-          )}
-        </span>
-      </TableCell>
-
-      <TableCell className="py-4 text-sm text-[#26384D] whitespace-nowrap">
-        {new Date(company.created_at).toLocaleDateString("en-GB", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        })}
-      </TableCell>
-
-      <TableCell className="pr-6 py-4 text-right whitespace-nowrap">
-        <div className="flex flex-wrap justify-end items-center gap-2 max-w-[440px] ml-auto">
-          {company.subscription_status === "pending_approval" ? (
-            <button
-              type="button"
-              onClick={() => onApprove(company.id)}
-              className="inline-flex h-8 items-center rounded-lg bg-[#0A6A90] hover:bg-[#0A7BA7] px-3 text-xs font-semibold text-white transition-colors cursor-pointer"
-            >
-              <CheckCircle className="h-3.5 w-3.5 mr-1 text-[#F68220]" /> Approve &amp; Start Trial
-            </button>
-          ) : (
-            <>
-              <button
-                type="button"
-                onClick={() => onViewVisitors(company.id, company.name)}
-                className="inline-flex h-8 items-center rounded-lg bg-[#FFFFFF] hover:bg-[#E8EEF4] border border-[#C3CCD8] px-2.5 text-xs font-semibold text-[#0D2842] transition-colors cursor-pointer"
-              >
-                <Eye className="h-3.5 w-3.5 mr-1 text-[#0A6A90]" /> View Data
-              </button>
-              <button
-                type="button"
-                onClick={() => onToggleLock(company.id, company.is_locked)}
-                className={
-                  company.is_locked
-                    ? "inline-flex h-8 items-center rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] px-2.5 text-xs font-semibold text-white transition-colors cursor-pointer"
-                    : "inline-flex h-8 items-center rounded-lg bg-[#FFF4EB] hover:bg-[#F68220]/15 border border-[#F68220]/35 px-2.5 text-xs font-semibold text-[#B4500A] transition-colors cursor-pointer"
-                }
-              >
-                {company.is_locked ? (
-                  <>
-                    <Unlock className="h-3.5 w-3.5 mr-1 text-[#F68220]" /> Unlock
-                  </>
-                ) : (
-                  <>
-                    <Lock className="h-3.5 w-3.5 mr-1" /> Lock
-                  </>
-                )}
-              </button>
-              {company.is_locked && !company.hard_locked && (
-                <button
-                  type="button"
-                  onClick={() => onToggleHardLock(company.id, company.hard_locked)}
-                  className="inline-flex h-8 items-center rounded-lg bg-[#B4500A] hover:bg-[#994206] px-2.5 text-xs font-semibold text-white transition-colors cursor-pointer"
-                >
-                  <Ban className="h-3.5 w-3.5 mr-1" /> Hard Lock
-                </button>
-              )}
-              {company.hard_locked && (
-                <button
-                  type="button"
-                  onClick={() => onToggleHardLock(company.id, company.hard_locked)}
-                  className="inline-flex h-8 items-center rounded-lg bg-[#FFF4EB] hover:bg-[#E8EEF4] border border-[#B4500A]/35 px-2.5 text-xs font-semibold text-[#B4500A] transition-colors cursor-pointer"
-                >
-                  <Ban className="h-3.5 w-3.5 mr-1" /> Remove Hard Lock
-                </button>
-              )}
-              <button
-                type="button"
-                onClick={() => onDelete(company.id, company.name)}
-                className="inline-flex h-8 items-center rounded-lg bg-[#FFFFFF] hover:bg-[#FFF4EB] border border-[#DCE2EA] hover:border-[#B4500A]/40 px-2.5 text-xs font-semibold text-[#4A5B70] hover:text-[#B4500A] transition-colors cursor-pointer"
-              >
-                <Trash2 className="h-3.5 w-3.5 mr-1" /> Delete
-              </button>
-            </>
-          )}
-        </div>
-      </TableCell>
-    </TableRow>
-  );
-}
-
-function CompanyMobileCard({
-  company,
-  onApprove,
-  onViewVisitors,
-  onToggleLock,
-  onToggleHardLock,
-  onDelete,
-  getAccountStatusColor,
-  getAccountStatusLabel,
-}: {
-  company: Company;
-  onApprove: (id: string) => void;
-  onViewVisitors: (id: string, name: string) => void;
-  onToggleLock: (id: string, currentLockStatus: boolean) => void;
-  onToggleHardLock: (id: string, currentHardLock: boolean) => void;
-  onDelete: (id: string, name: string) => void;
-  getAccountStatusColor: (
-    status: string,
-    isExpired: boolean,
-    hardLocked: boolean,
-    isLocked: boolean
-  ) => string;
-  getAccountStatusLabel: (
-    status: string,
-    isExpired: boolean,
-    hardLocked: boolean,
-    isLocked: boolean
-  ) => string;
-}) {
-  return (
-    <div className="p-4 space-y-4 hover:bg-[#F8FAFC] transition-colors">
-      <div className="flex justify-between items-start gap-2">
-        <div className="font-semibold text-[#0D2842] flex items-start gap-2.5 leading-tight">
-          <CompanyLogo src={company.logo_url} name={company.name} size={24} className="mt-0.5" />
-          <div>
-            <span className="line-clamp-2 font-bold">{company.name}</span>
-            <span className="text-[11px] font-normal text-[#4A5B70] block mt-0.5 flex items-center gap-1">
-              <MapPin className="w-3 h-3 text-[#0A6A90]" />{" "}
-              {company.address || "No address"}
-            </span>
-          </div>
-          {company.is_locked && (
-            <span title="Account Locked">
-              <Lock className="inline h-3.5 w-3.5 text-[#B4500A] shrink-0 mt-0.5" />
-            </span>
-          )}
-        </div>
-        <div>
-          <span
-            className={`inline-flex items-center rounded-full px-2.5 py-0.5 text-[10px] font-semibold uppercase tracking-wider border ${getAccountStatusColor(
-              company.subscription_status,
-              company.isExpired,
-              company.hard_locked,
-              company.is_locked
-            )}`}
+    <ul className="m-0 list-none divide-y divide-[#DCE2EA] p-0">
+      {companies.map((company) => {
+        const { tone, label } = badge(company);
+        const contact = [company.contact_name, company.contact_email, company.contact_phone].filter(
+          Boolean
+        );
+        const act = (action: CompanyAction) => () => onAction(company, action);
+        const disabled = busyId !== null;
+        return (
+          <li
+            key={company.id}
+            aria-busy={busyId === company.id || undefined}
+            className="flex flex-col gap-3 px-4 py-4 sm:px-6 xl:flex-row xl:items-center xl:justify-between"
           >
-            {getAccountStatusLabel(
-              company.subscription_status,
-              company.isExpired,
-              company.hard_locked,
-              company.is_locked
-            )}
-          </span>
-        </div>
-      </div>
+            <div className="flex min-w-0 items-start gap-3">
+              <CompanyLogo src={company.logo_url} name={company.name} size={40} />
+              <div className="min-w-0 text-sm text-[#4A5B70]">
+                <div className="flex flex-wrap items-center gap-2">
+                  <h3 className="m-0 min-w-0 break-words text-base font-bold text-[#0D2842]">
+                    {company.name}
+                  </h3>
+                  <StatusBadge tone={tone}>{label}</StatusBadge>
+                </div>
+                <p className="m-0 mt-1 break-words">
+                  {contact.length > 0 ? contact.join(" · ") : "No contact details"}
+                </p>
+                <p className="m-0 mt-0.5 break-words">
+                  {company.address ? `${company.address} · ` : ""}Added {day(company.created_at)}
+                  {company.subscription_ends_at
+                    ? ` · Active until ${day(company.subscription_ends_at)}`
+                    : ""}
+                </p>
+              </div>
+            </div>
 
-      <div className="bg-[#F8FAFC] p-3 rounded-lg border border-[#DCE2EA] space-y-1.5">
-        <div className="text-xs font-semibold text-[#0D2842] flex items-center gap-1.5">
-          <User className="w-3.5 h-3.5 text-[#0A6A90]" />
-          {company.contact_name || "N/A"}
-        </div>
-        <div className="text-xs text-[#4A5B70] flex items-center gap-1.5">
-          <Mail className="w-3.5 h-3.5 text-[#0A6A90]" />
-          {company.contact_email || "N/A"}
-        </div>
-        <div className="text-xs text-[#4A5B70] flex items-center gap-1.5">
-          <Phone className="w-3.5 h-3.5 text-[#0A6A90]" />
-          {company.contact_phone || "N/A"}
-        </div>
-      </div>
-
-      <div className="flex items-center text-xs text-[#4A5B70] gap-1.5">
-        <CalendarDays className="w-3.5 h-3.5 shrink-0 text-[#0A6A90]" />
-        Applied:{" "}
-        {new Date(company.created_at).toLocaleDateString("en-GB", {
-          day: "numeric",
-          month: "short",
-          year: "numeric",
-        })}
-      </div>
-
-      <div className="flex flex-wrap gap-2 pt-3 border-t border-[#DCE2EA]">
-        {company.subscription_status === "pending_approval" ? (
-          <button
-            type="button"
-            onClick={() => onApprove(company.id)}
-            className="w-full h-9 rounded-lg bg-[#0A6A90] hover:bg-[#0A7BA7] text-white text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer"
-          >
-            <CheckCircle className="h-4 w-4 mr-1.5 text-[#F68220]" /> Approve &amp; Start Trial
-          </button>
-        ) : (
-          <>
-            <button
-              type="button"
-              onClick={() => onViewVisitors(company.id, company.name)}
-              className="w-full h-9 rounded-lg bg-[#FFFFFF] hover:bg-[#E8EEF4] border border-[#C3CCD8] text-[#0D2842] text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer"
+            <div
+              role="group"
+              aria-label={`Actions for ${company.name}`}
+              className="flex flex-wrap gap-2 xl:shrink-0 xl:justify-end"
             >
-              <Eye className="h-3.5 w-3.5 mr-1 text-[#0A6A90]" /> View Data
-            </button>
-            <button
-              type="button"
-              onClick={() => onToggleLock(company.id, company.is_locked)}
-              className={
-                company.is_locked
-                  ? "w-full h-9 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer"
-                  : "w-full h-9 rounded-lg bg-[#FFF4EB] hover:bg-[#F68220]/15 border border-[#F68220]/35 text-[#B4500A] text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer"
-              }
-            >
-              {company.is_locked ? (
-                <>
-                  <Unlock className="h-3.5 w-3.5 mr-1.5 text-[#F68220]" /> Unlock Account
-                </>
+              {company.subscription_status === "pending_approval" ? (
+                <ActionButton size="sm" disabled={disabled} onClick={act("approve")}>
+                  <CheckCircle2 aria-hidden="true" /> Approve and start trial
+                </ActionButton>
               ) : (
                 <>
-                  <Lock className="h-3.5 w-3.5 mr-1.5" /> Lock Account
+                  <ActionButton
+                    tone="secondary"
+                    size="sm"
+                    onClick={() => onViewVisitors(company)}
+                  >
+                    <BarChart3 aria-hidden="true" /> Visitors
+                  </ActionButton>
+                  {company.is_locked ? (
+                    <ActionButton
+                      tone="secondary"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={act("unlock")}
+                    >
+                      <Unlock aria-hidden="true" /> Unlock
+                    </ActionButton>
+                  ) : (
+                    <ActionButton
+                      tone="dangerOutline"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={act("lock")}
+                    >
+                      <Lock aria-hidden="true" /> Lock
+                    </ActionButton>
+                  )}
+                  {company.hard_locked ? (
+                    <ActionButton
+                      tone="secondary"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={act("removeHardLock")}
+                    >
+                      <Ban aria-hidden="true" /> Remove hard lock
+                    </ActionButton>
+                  ) : company.is_locked ? (
+                    <ActionButton
+                      tone="dangerOutline"
+                      size="sm"
+                      disabled={disabled}
+                      onClick={act("hardLock")}
+                    >
+                      <Ban aria-hidden="true" /> Hard lock
+                    </ActionButton>
+                  ) : null}
+                  <ActionButton
+                    tone="dangerOutline"
+                    size="sm"
+                    disabled={disabled}
+                    onClick={act("archive")}
+                  >
+                    <Archive aria-hidden="true" /> Archive
+                  </ActionButton>
                 </>
               )}
-            </button>
-            {company.is_locked && !company.hard_locked && (
-              <button
-                type="button"
-                onClick={() => onToggleHardLock(company.id, company.hard_locked)}
-                className="w-full h-9 rounded-lg bg-[#B4500A] hover:bg-[#994206] text-white text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <Ban className="h-3.5 w-3.5 mr-1.5" /> Hard Lock
-              </button>
-            )}
-            {company.hard_locked && (
-              <button
-                type="button"
-                onClick={() => onToggleHardLock(company.id, company.hard_locked)}
-                className="w-full h-9 rounded-lg bg-[#FFF4EB] hover:bg-[#E8EEF4] border border-[#B4500A]/35 text-[#B4500A] text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer"
-              >
-                <Ban className="h-3.5 w-3.5 mr-1.5" /> Remove Hard Lock
-              </button>
-            )}
-            <button
-              type="button"
-              onClick={() => onDelete(company.id, company.name)}
-              className="w-full h-9 rounded-lg bg-[#FFFFFF] hover:bg-[#FFF4EB] border border-[#DCE2EA] text-[#4A5B70] hover:text-[#B4500A] text-xs font-semibold inline-flex items-center justify-center transition-colors cursor-pointer"
-            >
-              <Trash2 className="h-3.5 w-3.5 mr-1.5" /> Delete Company
-            </button>
-          </>
-        )}
-      </div>
-    </div>
+            </div>
+          </li>
+        );
+      })}
+    </ul>
   );
 }

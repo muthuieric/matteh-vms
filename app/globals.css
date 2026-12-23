@@ -166,6 +166,38 @@ dialog::backdrop {
   white-space: nowrap !important;
 }
 
+/* One visible keyboard focus everywhere; light on navy surfaces. */
+:where(a, button, input, select, textarea, summary, [tabindex="0"]):focus-visible {
+  outline: 2px solid #0A6A90;
+  outline-offset: 2px;
+}
+[data-surface="dark"] :where(a, button, input, select, textarea, [tabindex="0"]):focus-visible {
+  outline-color: #FFFFFF;
+}
+
+/* Phones and gate tablets: text of 16px stops iOS from zooming into a field,
+   and shared buttons are never smaller than a fingertip. */
+@media (max-width: 1024px), (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="file"]),
+  select,
+  textarea {
+    font-size: 16px !important;
+  }
+  [data-slot="button"] {
+    min-height: 2.5rem;
+    min-width: 2.5rem;
+  }
+}
+
+/* The country button of react-phone-input-2 has a flag but no text size of its own. */
+.react-tel-input .flag-dropdown,
+.react-tel-input .selected-flag {
+  min-width: 44px;
+}
+.react-tel-input .form-control {
+  padding-left: 54px !important;
+}
+
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after {
     animation-duration: 0.01ms !important;

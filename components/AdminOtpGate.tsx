@@ -1,11 +1,12 @@
 "use client";
 
-import { useCallback, useEffect, useState, type FormEvent, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { useRouter } from "next/navigation";
 import { LoaderCircle, LockKeyhole, Mail } from "lucide-react";
-import { Button } from "@/components/ui/button";
+import { ActionButton } from "@/components/ui/action-button";
 import { authedFetch } from "@/lib/client-api";
 import { BRAND_NAME } from "@/lib/brand";
+import { userMessage } from "@/lib/user-message";
 
 type OtpStatus = {
   required: boolean;
@@ -34,6 +35,8 @@ export function AdminOtpGate({
   const [code, setCode] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [cooldown, setCooldown] = useState(0);
+  const [sent, setSent] = useState(false);
+  const codeRef = useRef<HTMLInputElement>(null);
 
   const loadStatus = useCallback(async () => {
     try {
@@ -47,7 +50,7 @@ export function AdminOtpGate({
       setStatus(result);
       setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not check verification status.");
+      setError(userMessage(err, "Could not check verification status."));
     } finally {
       setLoading(false);
     }
@@ -72,8 +75,11 @@ export function AdminOtpGate({
       const result = (await response.json().catch(() => null)) as ApiResult | null;
       if (!response.ok) throw new Error(result?.error || "Could not send verification code.");
       setCooldown(result?.cooldownSeconds ?? 60);
+      setSent(true);
+      setCode("");
+      codeRef.current?.focus();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not send verification code.");
+      setError(userMessage(err, "Could not send verification code."));
     } finally {
       setSending(false);
     }
@@ -94,7 +100,7 @@ export function AdminOtpGate({
       setStatus((current) => (current ? { ...current, verified: true } : current));
       router.refresh();
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Could not verify the code.");
+      setError(userMessage(err, "Could not verify the code."));
     } finally {
       setVerifying(false);
     }
@@ -103,7 +109,7 @@ export function AdminOtpGate({
   if (status?.verified) return children;
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#F5F7FA] p-6">
+    <main className="flex min-h-screen items-center justify-center bg-[#F5F7FA] p-4 sm:p-6">
       <section
         aria-labelledby="admin-otp-title"
         className="w-full max-w-md rounded-2xl border border-[#DCE2EA] border-t-4 border-t-[#F68220] bg-white p-7 shadow-sm"
@@ -122,13 +128,15 @@ export function AdminOtpGate({
           Verify your email
         </h1>
         <p className="mb-6 text-sm leading-relaxed text-[#4A5B70]">
-          {status?.email
-            ? `Enter the 6-digit code sent to ${status.email} to continue.`
-            : "Verify your administrator email to continue to the dashboard."}
+          {!status?.email
+            ? "Administrators confirm their email before the dashboard opens."
+            : sent
+              ? `We sent a 6-digit code to ${status.email}. Check spam if it does not arrive in a minute.`
+              : `We will email a 6-digit code to ${status.email}.`}
         </p>
 
         {error && (
-          <p role="alert" className="mb-4 rounded-lg bg-red-50 px-3 py-2 text-sm text-red-700">
+          <p role="alert" className="mb-4 rounded-lg border border-[#F68220]/50 bg-[#FFF4EB] px-3 py-2 text-sm font-medium text-[#B4500A]">
             {error}
           </p>
         )}
@@ -138,28 +146,30 @@ export function AdminOtpGate({
             Checking verification status...
           </p>
         ) : !status ? (
-          <Button type="button" onClick={() => void loadStatus()} className="w-full">
+          <ActionButton onClick={() => void loadStatus()} className="w-full">
             Try again
-          </Button>
+          </ActionButton>
         ) : !status.configured ? (
-          <p role="alert" className="rounded-lg bg-amber-50 px-3 py-2 text-sm text-amber-800">
-            Admin email verification is not configured. Contact your system administrator.
+          <p role="alert" className="rounded-lg border border-[#F68220]/50 bg-[#FFF4EB] px-3 py-2 text-sm font-medium text-[#B4500A]">
+            Email verification is not set up on this server, so the dashboard cannot open. Contact support.
           </p>
         ) : (
           <div className="space-y-4">
-            <Button
-              type="button"
+            <ActionButton
+              tone={sent ? "secondary" : "primary"}
               onClick={() => void sendCode()}
-              disabled={sending || cooldown > 0}
-              className="w-full bg-[#0D2842] text-white hover:bg-[#0A7BA7]"
+              disabled={cooldown > 0}
+              busy={sending}
+              busyLabel="Sending code..."
+              className="w-full"
             >
-              {sending ? (
-                <LoaderCircle className="animate-spin" aria-hidden="true" />
-              ) : (
-                <Mail aria-hidden="true" />
-              )}
-              {cooldown > 0 ? `Send another code in ${cooldown}s` : "Send verification code"}
-            </Button>
+              <Mail aria-hidden="true" />
+              {cooldown > 0
+                ? `Send another code in ${cooldown}s`
+                : sent
+                  ? "Send another code"
+                  : "Email me a code"}
+            </ActionButton>
 
             <form onSubmit={verifyCode} className="space-y-3">
               <label htmlFor="admin-otp-code" className="block text-sm font-medium text-[#0D2842]">
@@ -167,6 +177,7 @@ export function AdminOtpGate({
               </label>
               <input
                 id="admin-otp-code"
+                ref={codeRef}
                 name="code"
                 type="text"
                 inputMode="numeric"
@@ -178,23 +189,25 @@ export function AdminOtpGate({
                 required
                 className="h-12 w-full rounded-lg border border-[#DCE2EA] px-4 text-center text-lg tracking-[0.35em] text-[#0D2842] outline-none focus:border-[#0A6A90] focus:ring-2 focus:ring-[#0A6A90]/20"
               />
-              <Button
+              <ActionButton
                 type="submit"
-                disabled={verifying || code.length !== 6}
-                className="w-full bg-[#F68220] font-bold text-[#0D2842] hover:bg-[#ff9338]"
+                tone={sent ? "primary" : "secondary"}
+                disabled={code.length !== 6}
+                busy={verifying}
+                busyLabel="Checking code..."
+                className="w-full"
               >
-                {verifying && <LoaderCircle className="animate-spin" aria-hidden="true" />}
                 Verify and continue
-              </Button>
+              </ActionButton>
             </form>
           </div>
         )}
 
         <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-t border-[#DCE2EA] pt-4">
-          <span className="text-xs text-[#64748B]">{BRAND_NAME} admin sign-in</span>
-          <Button type="button" variant="ghost" onClick={onSignOut}>
+          <span className="text-xs text-[#4A5B70]">{BRAND_NAME} admin sign-in</span>
+          <ActionButton tone="secondary" size="sm" onClick={onSignOut}>
             Sign out
-          </Button>
+          </ActionButton>
         </div>
       </section>
     </main>

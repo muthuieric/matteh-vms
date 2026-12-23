@@ -39,7 +39,7 @@ export function AuthBrandAside({
         <div
           className={`${
             compact ? "w-44 h-11 px-3.5 text-xs" : "w-48 h-14 px-4 text-sm"
-          } rounded-lg border border-white/25 bg-white/10 flex items-center justify-center font-semibold tracking-wider text-white uppercase`}
+          } rounded-lg border border-white/25 bg-white/10 flex items-center justify-center font-semibold tracking-wider text-white`}
         >
           {BRAND_NAME}
         </div>
@@ -61,7 +61,7 @@ export function AuthBrandAside({
         >
           {BRAND_NAME}
         </p>
-        <h1
+        <p
           className={`m-0 ${
             compact
               ? "text-[28px] xl:text-[34px]"
@@ -69,7 +69,7 @@ export function AuthBrandAside({
           } leading-[1.15] font-bold tracking-[-0.02em] text-white`}
         >
           Every visitor, verified at the gate.
-        </h1>
+        </p>
         <p
           className={`m-0 ${
             compact ? "text-[13px]" : "text-[14px] sm:text-[15px]"

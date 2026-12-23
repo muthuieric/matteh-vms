@@ -1,82 +1,98 @@
 "use client";
 
-import { Suspense } from "react";
+import { Suspense, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { Loader2 } from "lucide-react";
-import { useGateCheckIn } from "./_hooks/useGateCheckIn";
-import { GateLoadingState } from "./_components/GateLoadingState";
-import { GateAccessDenied } from "./_components/GateAccessDenied";
-import { GateSubmitted } from "./_components/GateSubmitted";
-import { GateCheckInForm } from "./_components/GateCheckInForm";
+import { CheckCircle2 } from "lucide-react";
+import { PublicPage } from "@/components/PublicPage";
+import { PublicPageError, PublicPageLoading } from "@/components/PublicPageState";
+import { VisitCode } from "@/components/VisitCode";
+import { VisitorForm, type VisitorDetails } from "@/components/VisitorForm";
+import { useCompanyConfig } from "@/hooks/useCompanyConfig";
 
-function CheckInFormContent() {
-  const params = useParams();
-  const searchParams = useSearchParams();
+type GatePass = { token: string; code: string };
 
-  const companyId = params.companyId as string;
-  const urlGateId = searchParams.get("gateId");
+function GateCheckIn() {
+  const { companyId } = useParams<{ companyId: string }>();
+  const gateId = useSearchParams().get("gateId");
+  const { client, config, error, loading, reload } = useCompanyConfig(companyId);
+  const [pass, setPass] = useState<GatePass | null>(null);
 
-  const {
-    config,
-    accessDenied,
-    pass,
-    error,
-    customAnswers,
-    setCustomAnswers,
-    isSubmitting,
-    newVisitor,
-    setNewVisitor,
-    handleImageCapture,
-    handleSubmit,
-  } = useGateCheckIn({ companyId, urlGateId });
-
-  if (accessDenied) {
-    return <GateAccessDenied />;
+  if (pass) {
+    return (
+      <PublicPage
+        icon={<CheckCircle2 aria-hidden="true" />}
+        eyebrow="Waiting for the guard"
+        title="You are registered"
+        description="Show this QR code to the guard to be let in. Keep the visit code: you need it to check out."
+      >
+        <VisitCode pass={pass} />
+      </PublicPage>
+    );
   }
 
   if (!config) {
-    return <GateLoadingState />;
+    if (!error) return <PublicPageLoading />;
+    return (
+      <PublicPageError
+        message={error}
+        advice="Try again, or ask the guard at the gate to register you."
+        onRetry={() => void reload()}
+        retrying={loading}
+      />
+    );
   }
 
-  if (pass) {
-    return <GateSubmitted pass={pass} />;
-  }
+  const readId = async (file: File) => {
+    const result = await client.postImage<{ data: { name?: string; id_number?: string } }>(
+      "/api/ocr",
+      file,
+      "The card could not be read. Type the details below."
+    );
+    return result.data;
+  };
+
+  const register = async (details: VisitorDetails, photo: File | null) => {
+    const stored = photo
+      ? await client.postImage<{ photoKey: string }>(
+          "/api/upload",
+          photo,
+          "The photo could not be saved. Try again."
+        )
+      : null;
+
+    // The server applies the building rules and the restriction list, and
+    // refuses the visit if either cannot be checked.
+    const result = await client.post<{ visitor: { pass: GatePass } }>(
+      "/api/visitors/register",
+      { ...details, photoKey: stored?.photoKey ?? null, gateId: gateId || null },
+      "You were not registered. Try again, or speak to the guard."
+    );
+    setPass(result.visitor.pass);
+  };
 
   return (
-    <GateCheckInForm
-      rules={config.rules}
-      departments={config.departments}
-      hosts={config.hosts}
-      error={error}
-      newVisitor={newVisitor}
-      setNewVisitor={setNewVisitor}
-      customAnswers={customAnswers}
-      setCustomAnswers={setCustomAnswers}
-      isSubmitting={isSubmitting}
-      handleImageCapture={handleImageCapture}
-      handleSubmit={handleSubmit}
-    />
+    <PublicPage
+      eyebrow="Welcome to"
+      title={config.rules.name}
+      description="Fill in this form to register your visit."
+    >
+      <VisitorForm
+        rules={config.rules}
+        departments={config.departments}
+        hosts={config.hosts}
+        filledBy="visitor"
+        onReadId={readId}
+        onSubmit={register}
+        submitLabel="Register my visit"
+      />
+    </PublicPage>
   );
 }
 
-export default function PublicGateCheckInWrapper() {
+export default function PublicGateCheckInPage() {
   return (
-    <div className="min-h-screen bg-[#0D2842] p-4 py-8 flex items-center justify-center relative overflow-hidden">
-      <div
-        className="pointer-events-none absolute right-0 bottom-0 w-0 h-0 border-solid border-transparent border-[#0A7BA7]/25"
-        style={{ borderWidth: "0 0 240px 240px" }}
-        aria-hidden="true"
-      />
-
-      <Suspense
-        fallback={
-          <div className="flex flex-col items-center z-10">
-            <Loader2 className="w-10 h-10 animate-spin text-[#F68220] mb-4" />
-          </div>
-        }
-      >
-        <CheckInFormContent />
-      </Suspense>
-    </div>
+    <Suspense fallback={<PublicPageLoading />}>
+      <GateCheckIn />
+    </Suspense>
   );
 }

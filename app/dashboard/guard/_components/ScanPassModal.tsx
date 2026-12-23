@@ -2,8 +2,13 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import Image from "next/image";
-import { CheckCircle2, UserCircle, X, XCircle } from "lucide-react";
+import { CheckCircle2, UserCircle, XCircle } from "lucide-react";
+import { ActionButton } from "@/components/ui/action-button";
+import { controlClass } from "@/components/ui/field";
+import { Modal } from "@/components/ui/modal";
+import { LoadingState } from "@/components/ui/states";
 import { authedFetch } from "@/lib/client-api";
+import { userMessage } from "@/lib/user-message";
 import { readPassToken } from "@/lib/visitors/pass-link";
 import type { GateVisitor } from "@/lib/visitors/types";
 
@@ -66,7 +71,7 @@ function PassCamera({ onToken }: { onToken: (token: string) => void }) {
     start().catch(() => {
       stream?.getTracks().forEach((track) => track.stop());
       if (active) {
-        setProblem("The camera is not available. Allow it in the browser, or use a scanner below.");
+        setProblem("The camera is not available. Allow it in the browser settings, or use a handheld scanner below.");
       }
     });
     return () => {
@@ -129,14 +134,9 @@ function ScanResult({ result, onNext }: { result: Result; onNext: () => void }) 
           <p className="m-0 text-sm font-medium text-[#26384D]">{result.message}</p>
         </>
       )}
-      <button
-        type="button"
-        autoFocus
-        onClick={onNext}
-        className="h-11 w-full cursor-pointer rounded-lg border-b-4 border-b-[#F68220] bg-[#0D2842] text-sm font-semibold text-white hover:bg-[#0A7BA7]"
-      >
+      <ActionButton size="lg" autoFocus onClick={onNext} className="w-full">
         Scan next pass
-      </button>
+      </ActionButton>
     </div>
   );
 }
@@ -169,7 +169,7 @@ export function ScanPassModal({
       } catch (error) {
         setResult({
           ok: false,
-          message: error instanceof Error ? error.message : "The pass could not be checked.",
+          message: userMessage(error, "The pass could not be checked. Scan it again."),
         });
       } finally {
         setChecking(false);
@@ -187,54 +187,34 @@ export function ScanPassModal({
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center bg-[#0D2842]/75 p-4 backdrop-blur-xs">
-      <div
-        role="dialog"
-        aria-modal="true"
-        aria-label="Scan visitor pass"
-        className="max-h-[95vh] w-full max-w-sm overflow-y-auto rounded-[12px] border border-[#DCE2EA] bg-[#FFFFFF] shadow-2xl"
-      >
-        <div className="flex items-center justify-between border-b border-[#DCE2EA] px-6 py-4">
-          <h2 className="m-0 text-lg font-bold text-[#0D2842]">Scan visitor pass</h2>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Close"
-            className="cursor-pointer rounded-lg bg-[#F5F7FA] p-1.5 text-[#4A5B70] hover:bg-[#E8EEF4] hover:text-[#0D2842]"
-          >
-            <X size={18} />
-          </button>
+    <Modal title="Scan visitor pass" onClose={onClose} size="sm" closeOnBackdrop={false}>
+      {result ? (
+        <ScanResult result={result} onNext={() => setResult(null)} />
+      ) : checking ? (
+        <LoadingState label="Checking the pass..." />
+      ) : (
+        <div className="space-y-4">
+          <PassCamera onToken={checkIn} />
+          <form onSubmit={submitTyped}>
+            <label
+              htmlFor="pass-scanner"
+              className="mb-1.5 block text-sm font-medium text-[#0D2842]"
+            >
+              Handheld scanner: tap here, then scan
+            </label>
+            <input
+              id="pass-scanner"
+              value={typed}
+              onChange={(event) => setTyped(event.target.value)}
+              autoComplete="off"
+              autoFocus
+              // A scanner types by itself; without this a tablet covers the camera with its keyboard.
+              inputMode="none"
+              className={controlClass}
+            />
+          </form>
         </div>
-        <div className="space-y-4 p-6">
-          {result ? (
-            <ScanResult result={result} onNext={() => setResult(null)} />
-          ) : checking ? (
-            <p role="status" className="m-0 py-16 text-center text-sm font-medium text-[#4A5B70]">
-              Checking pass...
-            </p>
-          ) : (
-            <>
-              <PassCamera onToken={checkIn} />
-              <form onSubmit={submitTyped}>
-                <label
-                  htmlFor="pass-scanner"
-                  className="mb-1.5 block text-xs font-medium text-[#4A5B70]"
-                >
-                  Handheld scanner: click here, then scan
-                </label>
-                <input
-                  id="pass-scanner"
-                  value={typed}
-                  onChange={(event) => setTyped(event.target.value)}
-                  autoComplete="off"
-                  autoFocus
-                  className="h-10 w-full rounded-lg border border-[#C3CCD8] bg-[#F8FAFC] px-3 text-sm text-[#0D2842] focus:border-[#0A6A90] focus:outline-none"
-                />
-              </form>
-            </>
-          )}
-        </div>
-      </div>
-    </div>
+      )}
+    </Modal>
   );
 }

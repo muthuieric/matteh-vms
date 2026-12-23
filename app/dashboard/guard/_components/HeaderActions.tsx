@@ -1,68 +1,48 @@
 "use client";
 
-import { Button } from "@/components/ui/button";
-import { LogOut, QrCode, ScanLine, UserPlus, Keyboard } from "lucide-react";
+import { Keyboard, QrCode, ScanLine, UserPlus } from "lucide-react";
+import { ActionButton } from "@/components/ui/action-button";
 
 interface HeaderActionsProps {
-  onLogout: () => void;
   onShowQr: () => void;
   onScanPass: () => void;
   onAddVisitor: () => void;
   onShowShortcuts: () => void;
-  isLocked: boolean;
 }
 
+/** The two actions of a busy gate come first and fill the width of a phone. */
 export function HeaderActions({
-  onLogout,
   onShowQr,
   onScanPass,
   onAddVisitor,
   onShowShortcuts,
-  isLocked,
 }: HeaderActionsProps) {
   return (
-    <div className="flex flex-wrap items-center gap-3">
-      <Button
-        variant="outline"
-        onClick={onLogout}
-        className="h-10 px-4 rounded-lg border-white/25 bg-white/5 text-white hover:bg-white/15 hover:text-white"
-      >
-        <LogOut className="w-4 h-4 mr-2" /> Sign out
-      </Button>
-      <Button
-        variant="outline"
+    <div className="grid w-full grid-cols-2 gap-2.5 sm:flex sm:w-auto sm:flex-wrap">
+      <ActionButton tone="accent" size="lg" onClick={onAddVisitor}>
+        <UserPlus aria-hidden="true" /> New visitor
+      </ActionButton>
+      <ActionButton tone="secondary" size="lg" onClick={onScanPass}>
+        <ScanLine aria-hidden="true" /> Scan pass
+      </ActionButton>
+      <ActionButton
+        tone="onDark"
+        size="lg"
         onClick={onShowQr}
-        className="h-10 px-4 rounded-lg border-white/25 bg-[#FFFFFF] text-[#0D2842] font-semibold hover:bg-[#E8EEF4]"
+        className="col-span-2 sm:col-span-1"
       >
-        <QrCode className="w-4 h-4 mr-2 text-[#0A6A90]" /> Show QR
-      </Button>
-      {!isLocked && (
-        <Button
-          variant="outline"
-          onClick={onScanPass}
-          className="h-10 px-4 rounded-lg border-white/25 bg-[#FFFFFF] text-[#0D2842] font-semibold hover:bg-[#E8EEF4]"
-        >
-          <ScanLine className="w-4 h-4 mr-2 text-[#0A6A90]" /> Scan pass
-        </Button>
-      )}
-      {!isLocked && (
-        <button
-          type="button"
-          onClick={onAddVisitor}
-          className="inline-flex items-center justify-center h-10 px-5 rounded-lg bg-[#0D2842] text-white text-sm font-semibold border-0 border-b-4 border-b-[#F68220] hover:bg-[#0A7BA7] transition-colors cursor-pointer"
-        >
-          <UserPlus className="w-4 h-4 mr-2 text-[#F68220]" /> New visitor
-        </button>
-      )}
-      <button
-        type="button"
+        <QrCode aria-hidden="true" /> Show gate QR
+      </ActionButton>
+      <ActionButton
+        tone="onDark"
+        size="lg"
         onClick={onShowShortcuts}
-        className="inline-flex items-center justify-center h-10 w-10 rounded-lg border border-white/20 bg-white/5 text-[#C9D3DF] hover:text-white hover:bg-white/10 transition-colors cursor-pointer"
-        title="Keyboard shortcuts (?)"
         aria-label="Keyboard shortcuts"
+        title="Keyboard shortcuts (?)"
+        className="hidden px-4 lg:inline-flex"
       >
-        <Keyboard className="w-4 h-4" />
-      </button>
+        <Keyboard aria-hidden="true" />
+      </ActionButton>
     </div>
   );
 }

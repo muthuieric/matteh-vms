@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useCallback } from "react";
+import React, { useState, useCallback } from "react";
 import { X, CheckCircle, AlertCircle, Info } from "lucide-react";
 import { cn } from "@/lib/utils";
 
@@ -34,7 +34,7 @@ export function ToastProvider({ children }: { children: React.ReactNode }) {
     const newToast: Toast = { ...options, id };
     setToasts((prev) => [...prev, newToast]);
     
-    const duration = options.duration ?? 5000;
+    const duration = options.duration ?? (options.type === "error" ? 9000 : 5000);
     if (duration > 0) {
       setTimeout(() => {
         setToasts((prev) => prev.filter((t) => t.id !== id));
@@ -64,8 +64,6 @@ export function useToast() {
 }
 
 function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id: string) => void }) {
-  if (toasts.length === 0) return null;
-
   const icons = {
     success: CheckCircle,
     error: AlertCircle,
@@ -74,17 +72,17 @@ function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id
   };
 
   const colors = {
-    success: "bg-green-50 text-green-800 border-green-200",
-    error: "bg-red-50 text-red-800 border-red-200",
-    warning: "bg-amber-50 text-amber-800 border-amber-200",
-    info: "bg-blue-50 text-blue-800 border-blue-200",
+    success: "border-l-[#0A6A90]",
+    error: "border-l-[#B4500A] bg-[#FFF4EB]",
+    warning: "border-l-[#F68220] bg-[#FFF4EB]",
+    info: "border-l-[#0D2842]",
   };
 
   const iconColors = {
-    success: "text-green-500",
-    error: "text-red-500",
-    warning: "text-amber-500",
-    info: "text-blue-500",
+    success: "text-[#0A6A90]",
+    error: "text-[#B4500A]",
+    warning: "text-[#B4500A]",
+    info: "text-[#0D2842]",
   };
 
   return (
@@ -92,31 +90,32 @@ function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id
       role="region"
       aria-label="Notifications"
       aria-live="polite"
-      className="fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 w-[calc(100%-2rem)] max-w-sm sm:max-w-md pointer-events-none"
+      className="print:hidden fixed bottom-4 right-4 z-[9999] flex flex-col gap-2 w-[calc(100%-2rem)] max-w-sm sm:max-w-md pointer-events-none"
     >
       {toasts.map((toast) => {
         const Icon = icons[toast.type];
         return (
           <div
             key={toast.id}
+            role={toast.type === "error" ? "alert" : undefined}
             className={cn(
-              "relative pointer-events-auto flex items-start gap-3 p-4 rounded-xl border bg-white shadow-lg",
+              "relative pointer-events-auto flex items-start gap-3 py-2 pl-4 pr-1 rounded-xl border border-[#C3CCD8] border-l-4 bg-white text-[#0D2842] shadow-lg",
               colors[toast.type]
             )}
           >
-            <div className={cn("flex-shrink-0 mt-0.5", iconColors[toast.type])}>
-              <Icon className="w-5 h-5" />
+            <div className={cn("flex-shrink-0 mt-2.5", iconColors[toast.type])}>
+              <Icon className="w-5 h-5" aria-hidden="true" />
             </div>
-            <div className="flex-1 min-w-0">
-              <p className="font-semibold text-sm">{toast.title}</p>
+            <div className="flex-1 min-w-0 py-2.5">
+              <p className="m-0 font-semibold text-sm">{toast.title}</p>
               {toast.description && (
-                <p className="text-sm opacity-90 mt-0.5">{toast.description}</p>
+                <p className="m-0 text-sm text-[#26384D] mt-0.5 break-words">{toast.description}</p>
               )}
               {toast.action && (
                 <button
                   type="button"
                   onClick={toast.action.onClick}
-                  className="mt-2 text-xs font-medium underline hover:no-underline"
+                  className="mt-1 min-h-10 text-sm font-semibold text-[#0A6A90] underline hover:no-underline cursor-pointer"
                 >
                   {toast.action.label}
                 </button>
@@ -125,10 +124,10 @@ function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id
             <button
               type="button"
               onClick={() => onDismiss(toast.id)}
-              className="flex-shrink-0 opacity-60 hover:opacity-100 transition-opacity p-1 rounded"
+              className="inline-flex h-10 w-10 flex-shrink-0 items-center justify-center rounded-lg text-[#4A5B70] hover:bg-[#E8EEF4] hover:text-[#0D2842] cursor-pointer"
               aria-label="Dismiss notification"
             >
-              <X className="w-4 h-4" />
+              <X className="w-4 h-4" aria-hidden="true" />
             </button>
           </div>
         );
@@ -137,5 +136,3 @@ function ToastContainer({ toasts, onDismiss }: { toasts: Toast[]; onDismiss: (id
   );
 }
 
-// Export React for the context
-import React from "react";

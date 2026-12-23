@@ -1,217 +1,282 @@
 "use client";
 
 import { useState } from "react";
-import { Shield, Plus } from "lucide-react";
-import { ConfirmDialog } from "@/components/ui/dialogs";
-import { useGuards } from "./_hooks/useGuards";
-import { GateSection } from "./_components/GateSection";
-import { GuardTableSection } from "./_components/GuardTableSection";
-import { AddGuardModal } from "./_components/AddGuardModal";
-import { EditGuardModal } from "./_components/EditGuardModal";
-import { ChangePasswordModal } from "./_components/ChangePasswordModal";
+import { DoorOpen, KeyRound, Pencil, Plus, Trash2, UserPlus } from "lucide-react";
+import { PageHeader } from "@/components/PageHeader";
+import { ActionButton } from "@/components/ui/action-button";
+import { ConfirmDialog, PromptDialog } from "@/components/ui/dialogs";
+import { controlClass, Field } from "@/components/ui/field";
+import { Panel, StatusBadge } from "@/components/ui/list-tools";
+import { EmptyState, LoadError, SkeletonRows } from "@/components/ui/states";
+import { GuardModal, GuardPasswordModal } from "./_components/GuardForms";
+import { useGuards, type Gate, type GuardProfile } from "./_hooks/useGuards";
 
-export default function ManageGuards() {
+export default function GuardsAndGatesPage() {
   const {
-    companyId,
-    guards,
-    gates,
-    loading,
-    confirmState,
-    setConfirmState,
-    handleCreateGate,
-    handleUpdateGate,
-    handleDeleteGate,
-    handleCreateGuard,
-    handleUpdateGuard,
-    handleDeleteGuard,
-    handleChangePassword,
-    getGateName,
+    data,
+    loadError,
+    retrying,
+    reload,
+    busy,
+    createGate,
+    renameGate,
+    deleteGate,
+    createGuard,
+    updateGuard,
+    changeGuardPassword,
+    deleteGuard,
   } = useGuards();
 
-  // Modal state
-  const [showModal, setShowModal] = useState(false);
-  const [showEditGuardModal, setShowEditGuardModal] = useState(false);
-  const [showPasswordModal, setShowPasswordModal] = useState(false);
+  const [newGate, setNewGate] = useState("");
+  const [newGateError, setNewGateError] = useState<string | null>(null);
+  const [renaming, setRenaming] = useState<Gate | null>(null);
+  const [deletingGate, setDeletingGate] = useState<Gate | null>(null);
 
-  // Edit guard form state
-  const [editingGuardData, setEditingGuardData] = useState({
-    id: "",
-    name: "",
-    phone: "",
-    gateId: "",
-  });
+  const [guardForm, setGuardForm] = useState<{ guard: GuardProfile | null } | null>(null);
+  const [passwordGuard, setPasswordGuard] = useState<GuardProfile | null>(null);
+  const [deletingGuard, setDeletingGuard] = useState<GuardProfile | null>(null);
 
-  // Change password form state
-  const [passwordGuard, setPasswordGuardData] = useState({ id: "", name: "" });
-
-  // Gate form state (derived from hook)
-  const [newGateName, setNewGateName] = useState("");
-  const [editingGateId, setEditingGateId] = useState<string | null>(null);
-  const [editingGateName, setEditingGateName] = useState("");
-
-  const openEditGuardModal = (guard: {
-    id: string;
-    full_name: string;
-    phone?: string | null;
-    gate_id: string | null;
-  }) => {
-    setEditingGuardData({
-      id: guard.id,
-      name: guard.full_name,
-      phone: guard.phone || "",
-      gateId: guard.gate_id || "",
-    });
-    setShowEditGuardModal(true);
+  const addGate = async (event: React.FormEvent) => {
+    event.preventDefault();
+    const name = newGate.trim();
+    if (!name) {
+      setNewGateError("Enter a name for the gate.");
+      return;
+    }
+    if (await createGate(name)) setNewGate("");
   };
 
-  const openPasswordModal = (guard: { id: string; full_name: string }) => {
-    setPasswordGuardData({ id: guard.id, name: guard.full_name });
-    setShowPasswordModal(true);
-  };
-
-  if (!companyId && !loading) {
-    return (
-      <div className="min-h-screen bg-[#0D2842] p-6 md:p-10 flex items-center justify-center">
-        <div className="bg-[#102A47] text-white p-8 rounded-[12px] border border-[#0A7BA7]/40 flex flex-col items-center max-w-md text-center shadow-2xl">
-          <div className="w-12 h-12 rounded-lg bg-[#FFF4EB] text-[#B4500A] flex items-center justify-center mb-3">
-            <Shield className="w-6 h-6 text-[#F68220]" />
-          </div>
-          <p className="text-[11px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
-            Session Notice
-          </p>
-          <h2 className="font-bold text-lg text-white mt-1">Profile Error</h2>
-          <p className="text-sm text-[#C9D3DF] mt-1.5">
-            Could not verify your building manager profile. Please try logging out and back in.
-          </p>
-        </div>
-      </div>
-    );
-  }
+  const guardsAt = (gateId: string) =>
+    data?.guards.filter((guard) => guard.gate_id === gateId).length ?? 0;
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] pb-16 overflow-x-hidden">
-      <header className="relative bg-[#0D2842] text-white border-b border-white/10 overflow-hidden">
-        <div
-          className="pointer-events-none absolute right-0 bottom-0 w-0 h-0 border-solid border-transparent border-[#0A7BA7]/40"
-          style={{ borderWidth: "0 0 120px 120px" }}
-          aria-hidden="true"
+    <>
+      <PageHeader
+        sectionLabel="Security team"
+        title="Guards and gates"
+        description="Create sign-ins for your guards and name the gates they work at."
+        actions={
+          <ActionButton
+            tone="accent"
+            disabled={!data}
+            onClick={() => setGuardForm({ guard: null })}
+          >
+            <Plus aria-hidden="true" /> Add a guard
+          </ActionButton>
+        }
+      />
+
+      {loadError && (
+        <LoadError
+          title="Guards and gates not loaded"
+          message={loadError}
+          onRetry={() => void reload()}
+          retrying={retrying}
         />
+      )}
 
-        <div className="relative z-10 max-w-6xl mx-auto px-6 sm:px-8 py-8">
-          <div className="flex flex-col sm:flex-row sm:justify-between sm:items-center gap-5">
-            <div className="flex flex-col gap-2.5">
-              <div className="flex items-center gap-3">
-                <span className="px-2.5 py-1 rounded border border-white/25 bg-white/10 text-[11px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
-                  MATTEH VMS
-                </span>
-                <span className="w-8 h-[3px] bg-[#F68220]" />
-                <span className="text-xs tracking-[0.14em] text-[#B8C4D2] uppercase">
-                  Access &amp; Gate Roster
-                </span>
-              </div>
-              <h1 className="m-0 text-2xl sm:text-3xl font-bold tracking-[-0.01em] text-white">
-                Security Team
-              </h1>
-              <p className="m-0 text-sm text-[#C9D3DF]">
-                Manage building entry gates and security guard login accounts.
-              </p>
-            </div>
+      {!data && !loadError && <SkeletonRows label="Loading guards and gates" />}
 
-            <div className="flex flex-wrap items-center gap-3 self-start sm:self-auto">
-              <div className="hidden md:flex items-center gap-2 rounded-lg bg-[#102A47] border border-[#0A7BA7]/35 px-3.5 py-2.5 text-xs font-semibold text-[#C9D3DF]">
-                <Shield className="w-4 h-4 text-[#F68220]" />
-                <span>
-                  <strong className="text-white">{guards.length}</strong> Guards &middot;{" "}
-                  <strong className="text-white">{gates.length}</strong> Gates
-                </span>
-              </div>
+      {data && (
+        <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-3">
+          <Panel title="Guards" className="lg:order-2 lg:col-span-2">
+            {data.guards.length === 0 ? (
+              <EmptyState
+                icon={UserPlus}
+                title="No guards yet"
+                description="Add your first guard so that someone can check visitors in."
+                action={
+                  <ActionButton onClick={() => setGuardForm({ guard: null })}>
+                    Add a guard
+                  </ActionButton>
+                }
+              />
+            ) : (
+              <ul className="m-0 list-none divide-y divide-[#DCE2EA] p-0">
+                {data.guards.map((guard) => {
+                  const gate = data.gates.find((item) => item.id === guard.gate_id);
+                  return (
+                    <li
+                      key={guard.id}
+                      className="flex flex-col gap-3 px-4 py-4 sm:px-6 md:flex-row md:items-center md:justify-between"
+                    >
+                      <div className="min-w-0">
+                        <p className="m-0 flex flex-wrap items-center gap-x-2.5 gap-y-1">
+                          <span className="min-w-0 break-words font-bold text-[#0D2842]">
+                            {guard.full_name}
+                          </span>
+                          <StatusBadge tone={gate ? "good" : "neutral"}>
+                            {gate?.name ?? "No fixed gate"}
+                          </StatusBadge>
+                        </p>
+                        <p className="m-0 mt-1 break-words text-sm text-[#4A5B70]">
+                          {[guard.email, guard.phone].filter(Boolean).join(" · ") ||
+                            "No contact details"}
+                        </p>
+                      </div>
+                      <div className="flex shrink-0 gap-2">
+                        <ActionButton
+                          tone="secondary"
+                          onClick={() => setGuardForm({ guard })}
+                          aria-label={`Edit ${guard.full_name}`}
+                          className="flex-1 px-3.5"
+                        >
+                          <Pencil aria-hidden="true" /> Edit
+                        </ActionButton>
+                        <ActionButton
+                          tone="secondary"
+                          onClick={() => setPasswordGuard(guard)}
+                          aria-label={`Set a new password for ${guard.full_name}`}
+                          className="flex-1 px-3.5"
+                        >
+                          <KeyRound aria-hidden="true" /> Password
+                        </ActionButton>
+                        <ActionButton
+                          tone="dangerOutline"
+                          onClick={() => setDeletingGuard(guard)}
+                          aria-label={`Delete ${guard.full_name}`}
+                          title="Delete"
+                          className="w-11 px-0"
+                        >
+                          <Trash2 aria-hidden="true" />
+                        </ActionButton>
+                      </div>
+                    </li>
+                  );
+                })}
+              </ul>
+            )}
+          </Panel>
 
-              <button
-                type="button"
-                onClick={() => setShowModal(true)}
-                className="inline-flex items-center justify-center h-11 px-5 rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-sm font-semibold border border-white/20 border-b-4 border-b-[#F68220] transition-colors cursor-pointer"
+          <Panel title="Gates" className="lg:order-1">
+            <form
+              onSubmit={addGate}
+              noValidate
+              className="flex items-start gap-2.5 border-b border-[#DCE2EA] p-4 sm:px-6"
+            >
+              <Field id="new-gate" label="New gate" error={newGateError} className="flex-1">
+                {(control) => (
+                  <input
+                    {...control}
+                    autoComplete="off"
+                    placeholder="Main gate"
+                    value={newGate}
+                    onChange={(event) => {
+                      setNewGate(event.target.value);
+                      setNewGateError(null);
+                    }}
+                    className={controlClass}
+                  />
+                )}
+              </Field>
+              <ActionButton
+                type="submit"
+                size="lg"
+                className="mt-[26px]"
+                busy={busy === "create-gate"}
+                busyLabel="Adding..."
               >
-                <Plus className="mr-2 h-4 w-4 text-[#F68220]" /> Add New Guard
-              </button>
-            </div>
-          </div>
+                Add
+              </ActionButton>
+            </form>
+            {data.gates.length === 0 ? (
+              <EmptyState icon={DoorOpen} title="No gates yet" />
+            ) : (
+              <ul className="m-0 list-none divide-y divide-[#DCE2EA] p-0">
+                {data.gates.map((gate) => (
+                  <li key={gate.id} className="flex items-center gap-2 px-4 py-2.5 sm:px-6">
+                    <p className="m-0 min-w-0 flex-1 break-words text-sm font-semibold text-[#0D2842]">
+                      {gate.name}
+                    </p>
+                    <ActionButton
+                      tone="secondary"
+                      onClick={() => setRenaming(gate)}
+                      aria-label={`Rename ${gate.name}`}
+                      title="Rename"
+                      className="w-11 px-0"
+                    >
+                      <Pencil aria-hidden="true" />
+                    </ActionButton>
+                    <ActionButton
+                      tone="dangerOutline"
+                      onClick={() => setDeletingGate(gate)}
+                      aria-label={`Delete ${gate.name}`}
+                      title="Delete"
+                      className="w-11 px-0"
+                    >
+                      <Trash2 aria-hidden="true" />
+                    </ActionButton>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Panel>
         </div>
-      </header>
+      )}
 
-      <main className="max-w-6xl mx-auto px-6 sm:px-8 py-8 space-y-6 md:space-y-8">
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-6 items-start">
-          <GateSection
-            gates={gates}
-            isCreatingGate={false}
-            isUpdatingGate={false}
-            newGateName={newGateName}
-            editingGateId={editingGateId}
-            editingGateName={editingGateName}
-            onCreateGate={handleCreateGate}
-            onUpdateGate={handleUpdateGate}
-            onDeleteGate={handleDeleteGate}
-            onSetNewGateName={setNewGateName}
-            onSetEditingGate={setEditingGateId}
-            onSetEditingGateName={setEditingGateName}
-          />
+      {guardForm && data && (
+        <GuardModal
+          guard={guardForm.guard}
+          gates={data.gates}
+          busy={busy !== null}
+          onClose={() => setGuardForm(null)}
+          onCreate={async (guard) => {
+            if (await createGuard(guard)) setGuardForm(null);
+          }}
+          onUpdate={async (changes) => {
+            if (guardForm.guard && (await updateGuard(guardForm.guard.id, changes))) {
+              setGuardForm(null);
+            }
+          }}
+        />
+      )}
 
-          <div className="md:col-span-2">
-            <GuardTableSection
-              guards={guards}
-              loading={loading}
-              onEditGuard={openEditGuardModal}
-              onPasswordGuard={openPasswordModal}
-              onDeleteGuard={handleDeleteGuard}
-              getGateName={getGateName}
-            />
-          </div>
-        </div>
-      </main>
+      {passwordGuard && (
+        <GuardPasswordModal
+          guard={passwordGuard}
+          busy={busy !== null}
+          onClose={() => setPasswordGuard(null)}
+          onSave={async (password) => {
+            if (await changeGuardPassword(passwordGuard, password)) setPasswordGuard(null);
+          }}
+        />
+      )}
 
-      <AddGuardModal
-        isOpen={showModal}
-        gates={gates}
-        onClose={() => setShowModal(false)}
-        onSubmit={handleCreateGuard}
-        isSubmitting={false}
-        companyId={companyId}
-      />
-
-      <EditGuardModal
-        key={`${editingGuardData.id}-${showEditGuardModal}`}
-        isOpen={showEditGuardModal}
-        guardId={editingGuardData.id}
-        guardName={editingGuardData.name}
-        guardPhone={editingGuardData.phone}
-        gateId={editingGuardData.gateId}
-        gates={gates}
-        onClose={() => setShowEditGuardModal(false)}
-        onSubmit={handleUpdateGuard}
-        isEditing={false}
-      />
-
-      <ChangePasswordModal
-        isOpen={showPasswordModal}
-        guardId={passwordGuard.id}
-        guardName={passwordGuard.name}
-        onClose={() => setShowPasswordModal(false)}
-        onSubmit={handleChangePassword}
-        isChangingPassword={false}
+      <PromptDialog
+        isOpen={renaming !== null}
+        title="Rename gate"
+        label="Gate name"
+        value={renaming?.name}
+        confirmLabel="Save name"
+        onConfirm={(name) => (renaming ? renameGate(renaming, name.trim()) : undefined)}
+        onClose={() => setRenaming(null)}
       />
 
       <ConfirmDialog
-        isOpen={Boolean(confirmState)}
-        title={confirmState?.title || "Confirm"}
-        description={confirmState?.description || ""}
-        confirmLabel={confirmState?.confirmLabel || "Confirm"}
-        cancelLabel="Cancel"
-        onConfirm={() => {
-          const action = confirmState?.onConfirm;
-          setConfirmState(null);
-          if (action) void action();
-        }}
-        onClose={() => setConfirmState(null)}
+        isOpen={deletingGate !== null}
+        title={`Delete ${deletingGate?.name ?? ""}?`}
+        description={
+          deletingGate && guardsAt(deletingGate.id) > 0
+            ? `${guardsAt(deletingGate.id) === 1 ? "1 guard" : `${guardsAt(deletingGate.id)} guards`} will have no fixed gate until you choose another. Posters printed for this gate stop recording it.`
+            : "This cannot be undone."
+        }
+        confirmLabel="Delete gate"
+        busyLabel="Deleting..."
+        destructive
+        onConfirm={() => (deletingGate ? deleteGate(deletingGate) : undefined)}
+        onClose={() => setDeletingGate(null)}
       />
-    </div>
+
+      <ConfirmDialog
+        isOpen={deletingGuard !== null}
+        title={`Delete ${deletingGuard?.full_name ?? ""}'s account?`}
+        description="They can no longer sign in. This cannot be undone."
+        confirmLabel="Delete account"
+        busyLabel="Deleting..."
+        destructive
+        onConfirm={() => (deletingGuard ? deleteGuard(deletingGuard) : undefined)}
+        onClose={() => setDeletingGuard(null)}
+      />
+    </>
   );
 }

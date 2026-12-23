@@ -17,7 +17,10 @@ export function PageHeader({
   actions,
 }: PageHeaderProps) {
   return (
-    <header className="relative overflow-hidden rounded-[16px] bg-[#0D2842] text-white border border-white/15 border-b-4 border-b-[#F68220] p-6 sm:p-8">
+    <div
+      data-surface="dark"
+      className="relative overflow-hidden rounded-[16px] bg-[#0D2842] text-white border border-white/15 border-b-4 border-b-[#F68220] p-5 sm:p-7"
+    >
       <div
         className="pointer-events-none absolute right-0 bottom-0 w-0 h-0 border-solid border-transparent border-[#0A7BA7]/40"
         style={{ borderWidth: "0 0 180px 180px" }}
@@ -32,7 +35,7 @@ export function PageHeader({
             </span>
             {sectionLabel && (
               <>
-                <span className="text-white/30" aria-hidden="true">
+                <span className="text-white/40" aria-hidden="true">
                   /
                 </span>
                 <span className="text-[11px] font-semibold uppercase tracking-[0.14em] text-[#F68220]">
@@ -42,7 +45,7 @@ export function PageHeader({
             )}
           </div>
 
-          <h1 className="m-0 text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-white leading-tight">
+          <h1 className="m-0 break-words text-2xl sm:text-3xl font-bold tracking-[-0.02em] text-white leading-tight">
             {title}
           </h1>
 
@@ -54,11 +57,11 @@ export function PageHeader({
         </div>
 
         {actions && (
-          <div className="flex flex-wrap items-center gap-3 shrink-0">
+          <div className="flex flex-wrap items-center gap-3 lg:shrink-0 lg:justify-end">
             {actions}
           </div>
         )}
       </div>
-    </header>
+    </div>
   );
 }

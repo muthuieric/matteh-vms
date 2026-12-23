@@ -32,7 +32,7 @@ export function PasswordInput({
         {...props}
         disabled={disabled}
         type={visible ? "text" : "password"}
-        className={cn("pr-10", leadingIcon && "pl-10", className)}
+        className={cn("pr-12", leadingIcon && "pl-10", className, "pr-12")}
       />
       <button
         type="button"
@@ -41,14 +41,15 @@ export function PasswordInput({
         aria-pressed={visible}
         aria-label={visible ? "Hide password" : "Show password"}
         className={cn(
-          "absolute right-2.5 top-1/2 -translate-y-1/2 rounded p-1 text-[#4A5B70] hover:text-[#0D2842] cursor-pointer disabled:cursor-not-allowed",
-          toggleButtonClassName
+          "absolute top-1/2 inline-flex h-10 w-10 -translate-y-1/2 items-center justify-center rounded-lg text-[#4A5B70] hover:text-[#0D2842] cursor-pointer disabled:cursor-not-allowed",
+          toggleButtonClassName,
+          "right-1"
         )}
       >
         {visible ? (
-          <EyeOff className={cn("h-4 w-4", toggleIconClassName)} />
+          <EyeOff className={cn("h-4 w-4", toggleIconClassName)} aria-hidden="true" />
         ) : (
-          <Eye className={cn("h-4 w-4", toggleIconClassName)} />
+          <Eye className={cn("h-4 w-4", toggleIconClassName)} aria-hidden="true" />
         )}
       </button>
     </div>

@@ -1,39 +1,65 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Loader2, Lock, ArrowRight, ShieldCheck, AlertCircle } from "lucide-react";
-import { Button } from "@/components/ui/button";
 import { PasswordInput } from "@/components/PasswordInput";
-import { Label } from "@/components/ui/label";
-import { changePassword, signOut } from "@/lib/client-auth";
-import {
-  isStrongPassword,
-  MIN_PASSWORD_LENGTH,
-  PASSWORD_REQUIREMENTS_MESSAGE,
-} from "@/lib/policy";
-import { useToast } from "@/components/ui/toast";
+import { PasswordRuleChecklist } from "@/components/PasswordRuleChecklist";
 import { PublicHeader } from "@/components/PublicHeader";
+import { ActionButton, actionButtonClass } from "@/components/ui/action-button";
+import { controlClass, Field, focusFirstInvalid } from "@/components/ui/field";
+import { LoadingState, Notice } from "@/components/ui/states";
+import { useToast } from "@/components/ui/toast";
+import { changePassword, signOut } from "@/lib/client-auth";
+import { isStrongPassword, MIN_PASSWORD_LENGTH } from "@/lib/policy";
+import { supabase } from "@/lib/supabase";
+import { userMessage } from "@/lib/user-message";
 
 export default function ResetPasswordPage() {
   const router = useRouter();
   const { toast } = useToast();
+  const formRef = useRef<HTMLFormElement>(null);
+  /** The emailed link signs the person in; without that no password can be changed. */
+  const [access, setAccess] = useState<"checking" | "ready" | "none">("checking");
   const [loading, setLoading] = useState(false);
   const [password, setPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
-  const [errorMsg, setErrorMsg] = useState<string | null>(null);
+  const [fieldErrors, setFieldErrors] = useState<{ password?: string; confirm?: string }>({});
+  const [error, setError] = useState<string | null>(null);
 
-  const handleSubmit = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setErrorMsg(null);
+  useEffect(() => {
+    let active = true;
+    supabase.auth
+      .getSession()
+      .then(({ data }) => {
+        if (active) setAccess(data.session ? "ready" : "none");
+      })
+      .catch(() => {
+        if (active) setAccess("none");
+      });
+    const { data } = supabase.auth.onAuthStateChange((_event, session) => {
+      if (active && session) setAccess("ready");
+    });
+    return () => {
+      active = false;
+      data.subscription.unsubscribe();
+    };
+  }, []);
 
-    if (!isStrongPassword(password)) {
-      setErrorMsg(PASSWORD_REQUIREMENTS_MESSAGE);
-      return;
-    }
+  const handleSubmit = async (event: React.FormEvent) => {
+    event.preventDefault();
+    if (loading) return;
+    setError(null);
 
-    if (password !== confirmPassword) {
-      setErrorMsg("Passwords do not match.");
+    const problems = {
+      password: isStrongPassword(password)
+        ? undefined
+        : "This password does not meet every rule below.",
+      confirm: confirmPassword === password ? undefined : "The two passwords are not the same.",
+    };
+    setFieldErrors(problems);
+    if (problems.password || problems.confirm) {
+      focusFirstInvalid(formRef.current);
       return;
     }
 
@@ -43,116 +69,95 @@ export default function ResetPasswordPage() {
       await signOut();
       toast({
         type: "success",
-        title: "Password updated",
-        description: "Your password has been updated. Please sign in.",
+        title: "Password changed",
+        description: "Sign in with your new password.",
       });
       router.push("/login");
     } catch (err) {
-      const msg = err instanceof Error ? err.message : "A network error occurred. Please try again.";
-      setErrorMsg(msg);
-      toast({ type: "error", title: "Update failed", description: msg });
-    } finally {
+      setError(userMessage(err, "Your password was not changed. Try again in a moment."));
       setLoading(false);
     }
   };
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#F5F7FA] text-[#26384D]">
+    <div className="flex min-h-dvh flex-col bg-[#F5F7FA] text-[#26384D]">
       <PublicHeader />
-      <main className="flex flex-1 items-center justify-center p-4 sm:p-6">
-        <div className="w-full max-w-md rounded-[12px] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] bg-[#FFFFFF] p-6 sm:p-8">
-          <div className="space-y-1.5 text-center pb-6 border-b border-[#DCE2EA]">
-            <div className="mx-auto mb-2.5 flex h-11 w-11 items-center justify-center rounded-xl bg-[#0D2842] text-[#F68220]">
-              <ShieldCheck className="h-5 w-5" />
-            </div>
-            <p className="m-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#0A6A90]">
-              SECURITY CREDENTIALS
-            </p>
-            <h1 className="m-0 text-2xl font-bold tracking-tight text-[#0D2842]">
-              Set New Password
-            </h1>
-            <p className="m-0 text-sm text-[#4A5B70]">
-              Choose a strong password for your account.
-            </p>
-          </div>
+      <main className="flex flex-1 items-start justify-center p-4 sm:items-center sm:p-6">
+        <div className="w-full max-w-md rounded-[12px] border border-t-4 border-[#DCE2EA] border-t-[#0A6A90] bg-white p-5 sm:p-7">
+          <h1 className="m-0 text-2xl font-bold text-[#0D2842]">Choose a new password</h1>
 
-          <form onSubmit={handleSubmit} className="space-y-4 pt-6">
-            {errorMsg && (
-              <div
-                role="alert"
-                className="flex items-start gap-2.5 rounded-lg border border-[#F68220]/40 bg-[#FFF4EB] p-3.5 text-sm font-medium text-[#B4500A]"
-              >
-                <AlertCircle className="mt-0.5 h-4 w-4 shrink-0 text-[#F68220]" />
-                <span>{errorMsg}</span>
+          {access === "checking" ? (
+            <LoadingState label="Checking your link..." />
+          ) : access === "none" ? (
+            <div className="mt-4 flex flex-col gap-4">
+              <Notice tone="error" title="This link no longer works">
+                Password links can be used once and expire after a while. Ask for a new one.
+              </Notice>
+              <Link href="/forgot-password" className={actionButtonClass("primary")}>
+                Send a new link
+              </Link>
+              <Link href="/login" className={actionButtonClass("secondary")}>
+                Back to sign in
+              </Link>
+            </div>
+          ) : (
+            <form ref={formRef} onSubmit={handleSubmit} className="mt-5 space-y-4" noValidate>
+              {error && <Notice tone="error">{error}</Notice>}
+              <div>
+                <Field id="new-password" label="New password" required error={fieldErrors.password}>
+                  {(control) => (
+                    <PasswordInput
+                      {...control}
+                      name="password"
+                      required
+                      autoFocus
+                      minLength={MIN_PASSWORD_LENGTH}
+                      autoComplete="new-password"
+                      value={password}
+                      onChange={(event) => {
+                        setPassword(event.target.value);
+                        setFieldErrors({});
+                      }}
+                      disabled={loading}
+                      className={controlClass}
+                    />
+                  )}
+                </Field>
+                <PasswordRuleChecklist password={password} />
               </div>
-            )}
-
-            <div className="space-y-1.5">
-              <Label htmlFor="new-password" className="font-semibold text-[#0D2842]">
-                New Password <span className="text-[#B4500A]">*</span>
-              </Label>
-              <p id="reset-password-rules" className="m-0 text-xs text-[#4A5B70] leading-relaxed">
-                {PASSWORD_REQUIREMENTS_MESSAGE}
-              </p>
-              <PasswordInput
-                id="new-password"
-                name="password"
-                required
-                minLength={MIN_PASSWORD_LENGTH}
-                autoComplete="new-password"
-                aria-describedby="reset-password-rules"
-                placeholder="Enter new password"
-                className="h-11 rounded-lg border-[#C3CCD8] bg-[#F8FAFC] text-base text-[#0D2842] placeholder:text-[#4A5B70]/70 focus:bg-white md:text-sm"
-                leadingIcon={<Lock className="h-4 w-4" />}
-                toggleButtonClassName="right-2.5 text-[#4A5B70] hover:text-[#0D2842]"
-                value={password}
-                onChange={(e) => {
-                  setPassword(e.target.value);
-                  if (errorMsg) setErrorMsg(null);
-                }}
-                disabled={loading}
-              />
-            </div>
-
-            <div className="space-y-1.5">
-              <Label htmlFor="confirm-password" className="font-semibold text-[#0D2842]">
-                Confirm New Password <span className="text-[#B4500A]">*</span>
-              </Label>
-              <PasswordInput
+              <Field
                 id="confirm-password"
-                name="confirmPassword"
+                label="Type it again"
                 required
-                minLength={MIN_PASSWORD_LENGTH}
-                autoComplete="new-password"
-                placeholder="Retype new password"
-                className="h-11 rounded-lg border-[#C3CCD8] bg-[#F8FAFC] text-base text-[#0D2842] placeholder:text-[#4A5B70]/70 focus:bg-white md:text-sm"
-                leadingIcon={<Lock className="h-4 w-4" />}
-                toggleButtonClassName="right-2.5 text-[#4A5B70] hover:text-[#0D2842]"
-                value={confirmPassword}
-                onChange={(e) => {
-                  setConfirmPassword(e.target.value);
-                  if (errorMsg) setErrorMsg(null);
-                }}
-                disabled={loading}
-              />
-            </div>
-
-            <Button
-              type="submit"
-              className="h-11 w-full rounded-lg bg-[#0D2842] text-sm font-semibold text-white border-0 border-b-4 border-b-[#F68220] hover:bg-[#0A7BA7] transition-colors cursor-pointer"
-              disabled={loading}
-            >
-              {loading ? (
-                <>
-                  <Loader2 className="mr-2 h-4 w-4 animate-spin text-[#F68220]" /> Updating...
-                </>
-              ) : (
-                <>
-                  Update Password <ArrowRight className="ml-2 h-4 w-4 text-[#F68220]" />
-                </>
-              )}
-            </Button>
-          </form>
+                error={fieldErrors.confirm}
+              >
+                {(control) => (
+                  <PasswordInput
+                    {...control}
+                    name="confirmPassword"
+                    required
+                    autoComplete="new-password"
+                    value={confirmPassword}
+                    onChange={(event) => {
+                      setConfirmPassword(event.target.value);
+                      setFieldErrors((current) => ({ ...current, confirm: undefined }));
+                    }}
+                    disabled={loading}
+                    className={controlClass}
+                  />
+                )}
+              </Field>
+              <ActionButton
+                type="submit"
+                size="lg"
+                busy={loading}
+                busyLabel="Saving..."
+                className="w-full"
+              >
+                Save password
+              </ActionButton>
+            </form>
+          )}
         </div>
       </main>
     </div>

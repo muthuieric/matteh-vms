@@ -6,11 +6,11 @@ import QRCode from "qrcode";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/client-api";
 import { signOut } from "@/lib/client-auth";
+import { copyTextToClipboard } from "@/lib/clipboard";
+import { userMessage } from "@/lib/user-message";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useToast } from "@/components/ui/toast";
 import { RESEND_COOLDOWN_SECONDS, type GateVisitor } from "@/lib/visitors/types";
-
-type Shortcut = { key: string; description: string };
 
 // Photo links last 15 minutes, so the list is reloaded before they expire.
 const REFRESH_MS = 10 * 60 * 1000;
@@ -19,10 +19,12 @@ const IDLE_LOCK_MS = 10 * 60 * 1000; // 10 minutes of inactivity
 export function useGuardDashboard() {
   const router = useRouter();
   const { toast } = useToast();
-  const { companyId, company, isLocked, loading: profileLoading } = useCompanyProfile();
+  const { companyId, company, isLocked } = useCompanyProfile();
 
   const [visitors, setVisitors] = useState<GateVisitor[]>([]);
   const [loading, setLoading] = useState(true);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [refreshing, setRefreshing] = useState(false);
   const [idleLock, setIdleLock] = useState(false);
 
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -89,6 +91,7 @@ export function useGuardDashboard() {
       setLoading(false);
       return;
     }
+    setRefreshing(true);
     try {
       const response = await authedFetch("/api/guard/visitors");
       const result = await response.json().catch(() => ({}));
@@ -102,21 +105,19 @@ export function useGuardDashboard() {
       knownIdsRef.current = new Set(loaded.map((visitor) => visitor.id));
       setVisitors(loaded);
       setGate(result.gate);
+      setLoadError(null);
       for (const visitor of arrived) {
         toast({
           type: "info",
-          title: "New visitor arrived",
-          description: `${visitor.name} is waiting for verification`,
+          title: "New visitor at the gate",
+          description: `${visitor.name} is waiting to be let in.`,
           duration: 4000,
         });
       }
     } catch (err) {
-      toast({
-        type: "error",
-        title: "Visitors not updated",
-        description: err instanceof Error ? err.message : "Check your connection and try again.",
-      });
+      setLoadError(userMessage(err, "Check your connection and try again."));
     } finally {
+      setRefreshing(false);
       setLoading(false);
     }
   }, [companyId, isLocked, toast]);
@@ -162,7 +163,7 @@ export function useGuardDashboard() {
       toast({
         type: "error",
         title: "Sign out failed",
-        description: err instanceof Error ? err.message : "Could not sign out.",
+        description: userMessage(err, "Check your connection and try again."),
       });
     }
   };
@@ -172,15 +173,27 @@ export function useGuardDashboard() {
     await handleLogout();
   };
 
+  const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
+  const busyRef = useRef(new Set<string>());
+  const markBusy = useCallback((id: string, busy: boolean) => {
+    if (busy) busyRef.current.add(id);
+    else busyRef.current.delete(id);
+    setBusyIds(new Set(busyRef.current));
+  }, []);
+
   /** Runs one action on a visitor, reports the result and reloads the list. */
   const runVisitorAction = useCallback(
     async (
-      path: string,
+      visitorId: string,
+      action: "" | "/check-in" | "/check-out",
       init: { method: "POST" | "DELETE"; body?: Record<string, unknown> },
       messages: { success: string; failure: string }
     ): Promise<boolean> => {
+      // A second tap must not send the request again.
+      if (busyRef.current.has(visitorId)) return false;
+      markBusy(visitorId, true);
       try {
-        const response = await authedFetch(`/api/visitors/${path}`, {
+        const response = await authedFetch(`/api/visitors/${visitorId}${action}`, {
           method: init.method,
           headers: { "Content-Type": "application/json" },
           body: init.body ? JSON.stringify(init.body) : undefined,
@@ -194,12 +207,14 @@ export function useGuardDashboard() {
         toast({
           type: "error",
           title: messages.failure,
-          description: err instanceof Error ? err.message : "Please try again.",
+          description: userMessage(err, "Please try again."),
         });
         return false;
+      } finally {
+        markBusy(visitorId, false);
       }
     },
-    [refreshVisitors, toast]
+    [markBusy, refreshVisitors, toast]
   );
 
   const startVerification = useCallback((id: string | null) => {
@@ -232,7 +247,7 @@ export function useGuardDashboard() {
         toast({
           type: "error",
           title: "Code not sent",
-          description: err instanceof Error ? err.message : "Please try again.",
+          description: userMessage(err, "Please try again."),
         });
       } finally {
         setSendingOtpId(null);
@@ -265,7 +280,8 @@ export function useGuardDashboard() {
   const handleConfirmOTP = useCallback(
     async (visitor: GateVisitor) => {
       const done = await runVisitorAction(
-        `${visitor.id}/check-in`,
+        visitor.id,
+        "/check-in",
         { method: "POST", body: { code: otpInput } },
         { success: `${visitor.name} checked in`, failure: "Check-in failed" }
       );
@@ -277,7 +293,8 @@ export function useGuardDashboard() {
   const handleCheckInWithoutCode = useCallback(
     (visitor: GateVisitor) =>
       runVisitorAction(
-        `${visitor.id}/check-in`,
+        visitor.id,
+        "/check-in",
         { method: "POST", body: { inPerson: true } },
         { success: `${visitor.name} checked in`, failure: "Check-in failed" }
       ),
@@ -287,7 +304,8 @@ export function useGuardDashboard() {
   const handleCheckOut = useCallback(
     (visitor: GateVisitor) =>
       runVisitorAction(
-        `${visitor.id}/check-out`,
+        visitor.id,
+        "/check-out",
         { method: "POST" },
         { success: `${visitor.name} checked out`, failure: "Check-out failed" }
       ),
@@ -298,17 +316,28 @@ export function useGuardDashboard() {
     (visitor: GateVisitor) =>
       runVisitorAction(
         visitor.id,
+        "",
         { method: "DELETE" },
         { success: "Registration removed", failure: "Registration not removed" }
       ),
     [runVisitorAction]
   );
 
+  const gateLink = companyId
+    ? `${typeof window === "undefined" ? "" : window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`
+    : null;
+
   const handlePrintQr = useCallback(async () => {
-    const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`;
+    if (!gateLink) return;
     const printWindow = window.open("", "", "width=800,height=800");
-    if (printWindow) {
-      const qrUrl = await QRCode.toDataURL(url, { width: 500, margin: 2 });
+    if (!printWindow) {
+      toast({
+        type: "error",
+        title: "The print window was blocked",
+        description: "Allow pop-ups for this site in the browser, then press Print again.",
+      });
+    } else {
+      const qrUrl = await QRCode.toDataURL(gateLink, { width: 500, margin: 2 });
       printWindow.document.write(`
         <html>
           <head>
@@ -343,43 +372,37 @@ export function useGuardDashboard() {
         printWindow.close();
       }, 500);
     }
-  }, [companyId, guardGateId, guardGateName]);
+  }, [gateLink, guardGateName, toast]);
 
-  const handleCopyLink = useCallback(() => {
-    const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`;
-    navigator.clipboard.writeText(url);
-    toast({
-      type: "success",
-      title: "Link copied",
-      description: "Gate check-in link copied to clipboard",
-    });
-  }, [companyId, guardGateId, toast]);
+  const handleCopyLink = useCallback(async () => {
+    if (!gateLink) return;
+    const copied = await copyTextToClipboard(gateLink);
+    toast(
+      copied
+        ? { type: "success", title: "Link copied" }
+        : {
+            type: "error",
+            title: "Link not copied",
+            description: "The browser refused. Show the QR code instead.",
+          }
+    );
+  }, [gateLink, toast]);
 
   const totalToday = visitors.length;
   const checkedInCount = visitors.filter((v) => v.status === "checked_in").length;
   const pendingCount = visitors.filter((v) => v.status !== "checked_in").length;
 
-  const shortcuts: Shortcut[] = [
-    { key: "F", description: "Focus search" },
-    { key: "N", description: "Add new visitor" },
-    { key: "S", description: "Scan visitor pass" },
-    { key: "Q", description: "Show QR code" },
-    { key: "R", description: "Refresh dashboard" },
-    { key: "1", description: "Filter: All" },
-    { key: "2", description: "Filter: Pending" },
-    { key: "3", description: "Filter: Checked In" },
-    { key: "Esc", description: "Close modals" },
-    { key: "?", description: "Show shortcuts" },
-  ];
-
   return {
     company,
     isLocked,
-    profileLoading,
     visitors,
     loading,
+    loadError,
+    refreshing,
+    busyIds,
     guardGateId,
     guardGateName,
+    gateLink,
     customFieldLabels,
     searchTerm,
     setSearchTerm,
@@ -396,11 +419,9 @@ export function useGuardDashboard() {
     totalToday,
     checkedInCount,
     pendingCount,
-    shortcuts,
     refreshVisitors,
     idleLock,
     handleUnlock,
-    handleLogout,
     handleSendOTP,
     handleVisitorAdded,
     handleConfirmOTP,

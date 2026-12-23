@@ -1,5 +1,6 @@
 import type { Metadata } from "next";
 import "./globals.css";
+import { CrashFallback } from "@/components/CrashFallback";
 import { Providers } from "@/components/Providers";
 import { SupabaseLockErrorBoundary } from "@/components/SupabaseLockErrorBoundary";
 import { LockBrokenRejectionSuppressor } from "@/components/LockBrokenRejectionSuppressor";
@@ -29,7 +30,7 @@ export default function RootLayout({
       </head>
       <body className="antialiased bg-[#F5F7FA] text-[#26384D] selection:bg-[#0A7BA7]/20 selection:text-[#0D2842]">
         <LockBrokenRejectionSuppressor />
-        <SupabaseLockErrorBoundary fallback={null}>
+        <SupabaseLockErrorBoundary fallback={<CrashFallback />}>
           <Providers>{children}</Providers>
         </SupabaseLockErrorBoundary>
       </body>

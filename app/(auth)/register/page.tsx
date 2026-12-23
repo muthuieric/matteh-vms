@@ -22,11 +22,15 @@ import {
 } from "@/lib/policy";
 import { isValidKenyanPhone, requireKenyanPhoneNumber } from "@/lib/validation";
 import { AuthBrandAside } from "@/components/AuthBrandAside";
+import { AuthSplitLayout } from "@/components/AuthSplitLayout";
+import { Notice } from "@/components/ui/states";
+import { userMessage } from "@/lib/user-message";
 
 export default function RegisterPage() {
   const { toast } = useToast();
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
+  const [submitError, setSubmitError] = useState<string | null>(null);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [touched, setTouched] = useState<Record<string, boolean>>({});
   const [consent, setConsent] = useState(false);
@@ -118,6 +122,8 @@ export default function RegisterPage() {
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
+    if (loading) return;
+    setSubmitError(null);
 
     const fields = [
       "companyName",
@@ -172,28 +178,14 @@ export default function RegisterPage() {
         }),
       });
 
-      const data = await response.json();
+      const data = await response.json().catch(() => ({}));
       if (!response.ok || data.error) {
-        toast({
-          type: "error",
-          title: "Registration failed",
-          description: data.error || "Could not complete registration.",
-        });
-      } else {
-        setSuccess(true);
-        toast({
-          type: "success",
-          title: "Application submitted",
-          description: "Your building account is pending administrator approval.",
-        });
+        throw new Error(data.error || "Your registration was not saved. Try again in a moment.");
       }
+      setSuccess(true);
+      window.scrollTo({ top: 0 });
     } catch (error) {
-      toast({
-        type: "error",
-        title: "Registration error",
-        description:
-          error instanceof Error ? error.message : "A network error occurred. Please try again.",
-      });
+      setSubmitError(userMessage(error, "Your registration was not saved. Try again in a moment."));
     } finally {
       setLoading(false);
     }
@@ -202,17 +194,17 @@ export default function RegisterPage() {
   if (success) {
     return (
       <div className="flex min-h-screen flex-col bg-[#0D2842] text-[#C9D3DF]">
-        <div className="flex-1 flex items-center justify-center p-6 sm:p-10">
+        <main data-surface="dark" className="flex-1 flex items-center justify-center p-4 sm:p-10">
           <div className="w-full max-w-md rounded-[16px] border border-white/15 border-t-4 border-t-[#0A7BA7] bg-[#102A47] p-8 sm:p-10 text-center">
             <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#F68220]/40 bg-[#FFF4EB]/10 text-[#F68220]">
               <ShieldCheck className="h-7 w-7" />
             </div>
-            <p className="m-0 mt-5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#0A7BA7]">
-              SUBMISSION COMPLETE
+            <p className="m-0 mt-5 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F68220]">
+              Submission complete
             </p>
-            <h2 className="m-0 mt-1 text-2xl font-bold tracking-tight text-white">
-              Application Received
-            </h2>
+            <h1 className="m-0 mt-1 text-2xl font-bold tracking-tight text-white">
+              Application received
+            </h1>
             <p className="m-0 mt-3 text-sm leading-relaxed text-[#C9D3DF]">
               Thank you for registering <strong className="text-white">{formData.companyName}</strong>.
               Your application is under review by our administration team.
@@ -231,30 +223,23 @@ export default function RegisterPage() {
               </Button>
               <Link
                 href="/"
-                className="inline-flex items-center justify-center gap-1.5 py-2 text-xs font-semibold text-[#C9D3DF] hover:text-white transition-colors"
+                className="inline-flex min-h-11 items-center justify-center gap-1.5 text-sm font-semibold text-[#C9D3DF] hover:text-white transition-colors"
               >
                 <ArrowLeft className="w-3.5 h-3.5 text-[#F68220]" /> Back to Home Page
               </Link>
             </div>
           </div>
-        </div>
+        </main>
       </div>
     );
   }
 
   return (
-    <div className="flex min-h-screen flex-col bg-[#0D2842] text-[#26384D]">
-      <div className="flex-1 min-w-0 flex flex-col lg:flex-row">
-        <aside className="relative w-full lg:w-[32%] min-w-0 bg-[#0D2842] text-white p-6 sm:p-10 lg:p-12 lg:py-14 flex flex-col justify-between gap-10 lg:gap-12 border-b-4 lg:border-b-0 lg:border-r-4 border-[#F68220] shrink-0">
-          <AuthBrandAside showEngineeringFooter />
-        </aside>
-
-        <main className="w-full lg:w-[68%] min-w-0 p-6 sm:p-10 lg:p-12 bg-[#F5F7FA] text-[#26384D]">
-          <div className="w-full max-w-[540px] mx-auto flex flex-col gap-6">
+    <AuthSplitLayout aside={<AuthBrandAside showEngineeringFooter />}>
             <div className="flex items-center justify-between gap-3">
               <Link
                 href="/"
-                className="inline-flex items-center gap-1.5 text-xs font-semibold text-[#0A6A90] hover:text-[#0A7BA7] transition-colors"
+                className="inline-flex items-center gap-1.5 min-h-11 text-sm font-semibold text-[#0A6A90] hover:text-[#0A7BA7] transition-colors"
               >
                 <ArrowLeft className="w-3.5 h-3.5" /> Home Page
               </Link>
@@ -262,7 +247,7 @@ export default function RegisterPage() {
                 Already registered?{" "}
                 <Link
                   href="/login"
-                  className="font-semibold text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
+                  className="inline-flex min-h-11 items-center font-semibold text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
                 >
                   Sign in
                 </Link>
@@ -273,18 +258,18 @@ export default function RegisterPage() {
               <p className="m-0 text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
                 NEW FACILITY WORKSPACE
               </p>
-              <h2 className="m-0 text-[24px] sm:text-[28px] leading-tight font-bold tracking-[-0.01em] text-[#0D2842]">
+              <h1 className="m-0 text-[24px] sm:text-[28px] leading-tight font-bold tracking-[-0.01em] text-[#0D2842]">
                 Register your building
-              </h2>
+              </h1>
               <p className="m-0 text-[14px] leading-relaxed text-[#4A5B70]">
                 Create your administrator account to start a 1-month free trial. Fields marked{" "}
                 <span className="text-[#B4500A] font-semibold">*</span> are required.
               </p>
             </div>
 
-            <div className="bg-[#FFFFFF] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] rounded-[12px] p-6 sm:p-8 flex flex-col gap-8">
-              <form onSubmit={handleSubmit} className="flex flex-col gap-8" noValidate>
-                <fieldset className="border-0 m-0 p-0 flex flex-col gap-5">
+            <div className="bg-[#FFFFFF] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] rounded-[12px] p-5 sm:p-8 flex flex-col gap-6">
+              <form onSubmit={handleSubmit} className="flex flex-col gap-6" noValidate>
+                <fieldset className="border-0 m-0 p-0 flex flex-col gap-4">
                   <legend className="p-0 pb-2 text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
                     1 &middot; ORGANISATION
                   </legend>
@@ -295,10 +280,12 @@ export default function RegisterPage() {
                     </Label>
                     <Input
                       id="reg-companyName"
+                      autoFocus
                       name="companyName"
+                      autoComplete="organization"
                       required
                       placeholder="e.g. Corner House"
-                      className="h-[46px] px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] placeholder:text-[#4A5B70]/70 focus:bg-white"
+                      className="h-12 px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] placeholder:text-[#4A5B70]/70 focus:bg-white"
                       value={formData.companyName}
                       onChange={handleChange}
                       onBlur={handleBlur}
@@ -306,7 +293,7 @@ export default function RegisterPage() {
                       aria-describedby={errors.companyName ? "org-error" : undefined}
                     />
                     {errors.companyName && (
-                      <p id="org-error" className="m-0 text-[13px] text-[#B4500A] font-medium">
+                      <p id="org-error" role="alert" className="m-0 text-[13px] text-[#B4500A] font-medium">
                         {errors.companyName}
                       </p>
                     )}
@@ -319,9 +306,10 @@ export default function RegisterPage() {
                     <Input
                       id="reg-address"
                       name="address"
+                      autoComplete="street-address"
                       required
                       placeholder="Building, street, town"
-                      className="h-[46px] px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] placeholder:text-[#4A5B70]/70 focus:bg-white"
+                      className="h-12 px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] placeholder:text-[#4A5B70]/70 focus:bg-white"
                       value={formData.address}
                       onChange={handleChange}
                       onBlur={handleBlur}
@@ -329,7 +317,7 @@ export default function RegisterPage() {
                       aria-describedby={errors.address ? "addr-error" : undefined}
                     />
                     {errors.address && (
-                      <p id="addr-error" className="m-0 text-[13px] text-[#B4500A] font-medium">
+                      <p id="addr-error" role="alert" className="m-0 text-[13px] text-[#B4500A] font-medium">
                         {errors.address}
                       </p>
                     )}
@@ -357,16 +345,19 @@ export default function RegisterPage() {
                       onClick={() => logoInputRef.current?.click()}
                       className="shrink-0 h-[40px] px-4 border border-[#C3CCD8] bg-[#FFFFFF] hover:bg-[#E8EEF4] text-[#0D2842] rounded-lg text-xs font-semibold cursor-pointer"
                     >
-                      Upload
+                      {logoFile ? "Change logo" : "Upload logo"}
                     </Button>
                     <input
                       ref={logoInputRef}
                       id="reg-logo"
+                      aria-label="Company logo"
+                      tabIndex={-1}
                       type="file"
                       accept=".jpg,.jpeg,.png,.webp"
                       className="sr-only"
                       onChange={(e) => {
                         const file = e.target.files?.[0] ?? null;
+                        e.target.value = "";
                         if (!file) return;
                         if (file.size > 5 * 1024 * 1024) {
                           toast({
@@ -387,7 +378,7 @@ export default function RegisterPage() {
                   </div>
                 </fieldset>
 
-                <fieldset className="border-0 m-0 p-0 flex flex-col gap-5">
+                <fieldset className="border-0 m-0 p-0 flex flex-col gap-4">
                   <legend className="p-0 pb-2 text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
                     2 &middot; ADMINISTRATOR
                   </legend>
@@ -400,8 +391,9 @@ export default function RegisterPage() {
                       <Input
                         id="reg-fullName"
                         name="fullName"
+                        autoComplete="name"
                         required
-                        className="h-[46px] px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] placeholder:text-[#4A5B70]/70 focus:bg-white"
+                        className="h-12 px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] placeholder:text-[#4A5B70]/70 focus:bg-white"
                         placeholder="Jane Mwangi"
                         value={formData.fullName}
                         onChange={handleChange}
@@ -410,7 +402,7 @@ export default function RegisterPage() {
                         aria-describedby={errors.fullName ? "name-error" : undefined}
                       />
                       {errors.fullName && (
-                        <p id="name-error" className="m-0 text-[13px] text-[#B4500A] font-medium">
+                        <p id="name-error" role="alert" className="m-0 text-[13px] text-[#B4500A] font-medium">
                           {errors.fullName}
                         </p>
                       )}
@@ -423,10 +415,12 @@ export default function RegisterPage() {
                       <Input
                         id="reg-email"
                         name="email"
+                        autoComplete="email"
                         required
                         type="email"
+                        inputMode="email"
                         placeholder="name@company.co.ke"
-                        className="h-[46px] px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] placeholder:text-[#4A5B70]/70 focus:bg-white"
+                        className="h-12 px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] placeholder:text-[#4A5B70]/70 focus:bg-white"
                         value={formData.email}
                         onChange={handleChange}
                         onBlur={handleBlur}
@@ -434,7 +428,7 @@ export default function RegisterPage() {
                         aria-describedby={errors.email ? "email-error" : undefined}
                       />
                       {errors.email && (
-                        <p id="email-error" className="m-0 text-[13px] text-[#B4500A] font-medium">
+                        <p id="email-error" role="alert" className="m-0 text-[13px] text-[#B4500A] font-medium">
                           {errors.email}
                         </p>
                       )}
@@ -445,17 +439,19 @@ export default function RegisterPage() {
                     <Label htmlFor="reg-phone" className="text-[14px] font-medium text-[#0D2842]">
                       Mobile number <span className="text-[#B4500A]">*</span>
                     </Label>
-                    <div className="flex h-[46px] rounded-lg border border-[#C3CCD8] bg-[#F8FAFC] focus-within:bg-white overflow-hidden">
+                    <div className="flex h-12 rounded-lg border border-[#C3CCD8] bg-[#F8FAFC] focus-within:bg-white overflow-hidden">
                       <span className="flex items-center px-[14px] bg-[#E8EEF4] border-r border-[#C3CCD8] text-[14px] font-semibold font-mono text-[#0D2842]">
                         +254
                       </span>
                       <Input
                         id="reg-phone"
                         name="phone"
+                        autoComplete="tel-national"
                         required
                         type="tel"
+                        inputMode="tel"
                         placeholder="712 345 678"
-                        className="flex-1 min-w-0 border-0 px-[14px] text-[15px] text-[#0D2842] bg-transparent focus-visible:ring-0"
+                        className="h-full flex-1 min-w-0 rounded-none border-0 px-[14px] text-[15px] text-[#0D2842] bg-transparent focus-visible:ring-0"
                         value={formData.phone}
                         onChange={handleChange}
                         onBlur={handleBlur}
@@ -464,7 +460,7 @@ export default function RegisterPage() {
                       />
                     </div>
                     {errors.phone && (
-                      <p id="phone-error" className="m-0 text-[13px] text-[#B4500A] font-medium">
+                      <p id="phone-error" role="alert" className="m-0 text-[13px] text-[#B4500A] font-medium">
                         {errors.phone}
                       </p>
                     )}
@@ -481,10 +477,11 @@ export default function RegisterPage() {
                       <PasswordInput
                         id="reg-password"
                         name="password"
+                        autoComplete="new-password"
                         required
                         minLength={MIN_PASSWORD_LENGTH}
                         placeholder="••••••••"
-                        className="h-[46px] px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] pr-11 placeholder:text-[#4A5B70]/70 focus:bg-white"
+                        className="h-12 px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] pr-11 placeholder:text-[#4A5B70]/70 focus:bg-white"
                         value={formData.password}
                         onChange={handleChange}
                         onBlur={handleBlur}
@@ -494,7 +491,7 @@ export default function RegisterPage() {
                         toggleIconClassName="w-4 h-4"
                       />
                       {errors.password && (
-                        <p id="pw-error" className="m-0 text-[13px] text-[#B4500A] font-medium">
+                        <p id="pw-error" role="alert" className="m-0 text-[13px] text-[#B4500A] font-medium">
                           {errors.password}
                         </p>
                       )}
@@ -510,10 +507,11 @@ export default function RegisterPage() {
                       <PasswordInput
                         id="reg-confirmPassword"
                         name="confirmPassword"
+                        autoComplete="new-password"
                         required
                         minLength={MIN_PASSWORD_LENGTH}
                         placeholder="••••••••"
-                        className="h-[46px] px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] pr-11 placeholder:text-[#4A5B70]/70 focus:bg-white"
+                        className="h-12 px-[14px] rounded-lg border-[#C3CCD8] text-[15px] text-[#0D2842] bg-[#F8FAFC] pr-11 placeholder:text-[#4A5B70]/70 focus:bg-white"
                         value={formData.confirmPassword}
                         onChange={handleChange}
                         onBlur={handleBlur}
@@ -523,7 +521,7 @@ export default function RegisterPage() {
                         toggleIconClassName="w-4 h-4"
                       />
                       {errors.confirmPassword && (
-                        <p id="pw2-error" className="m-0 text-[13px] text-[#B4500A] font-medium">
+                        <p id="pw2-error" role="alert" className="m-0 text-[13px] text-[#B4500A] font-medium">
                           {errors.confirmPassword}
                         </p>
                       )}
@@ -568,6 +566,7 @@ export default function RegisterPage() {
                       I am authorised to register this organisation and I agree to the{" "}
                       <Link
                         href="/terms"
+                        target="_blank"
                         className="font-semibold text-[#0A6A90] underline underline-offset-2 hover:text-[#0A7BA7]"
                       >
                         Terms of Service
@@ -575,6 +574,7 @@ export default function RegisterPage() {
                       and{" "}
                       <Link
                         href="/privacy"
+                        target="_blank"
                         className="font-semibold text-[#0A6A90] underline underline-offset-2 hover:text-[#0A7BA7]"
                       >
                         Privacy Policy
@@ -584,13 +584,18 @@ export default function RegisterPage() {
                     </label>
                   </div>
                   {errors.consent && (
-                    <p id="consent-error" className="m-0 pl-8 text-[13px] text-[#B4500A] font-medium">
+                    <p id="consent-error" role="alert" className="m-0 pl-8 text-[13px] text-[#B4500A] font-medium">
                       {errors.consent}
                     </p>
                   )}
                 </div>
 
                 <div className="flex flex-col gap-3.5">
+                  {submitError && (
+                    <Notice tone="error" title="Registration not sent">
+                      {submitError}
+                    </Notice>
+                  )}
                   <Button
                     type="submit"
                     className="h-[50px] rounded-lg bg-[#0D2842] text-white text-[16px] font-semibold flex items-center justify-center gap-3 border-0 border-b-4 border-b-[#F68220] hover:bg-[#0A7BA7] transition-colors cursor-pointer"
@@ -598,7 +603,7 @@ export default function RegisterPage() {
                   >
                     {loading ? (
                       <>
-                        <Loader2 className="w-5 h-5 animate-spin text-[#F68220]" /> Starting...
+                        <Loader2 className="w-5 h-5 animate-spin text-[#F68220]" /> Sending your registration...
                       </>
                     ) : (
                       <>
@@ -623,7 +628,7 @@ export default function RegisterPage() {
                     +254 717 691 117 &middot;{" "}
                     <a
                       href="mailto:mattehltd@gmail.com"
-                      className="text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
+                      className="inline-flex min-h-10 min-w-10 items-center justify-center text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
                     >
                       mattehltd@gmail.com
                     </a>
@@ -631,19 +636,21 @@ export default function RegisterPage() {
                   <span className="flex items-center gap-3">
                     <Link
                       href="/"
-                      className="text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
+                      className="inline-flex min-h-10 min-w-10 items-center justify-center text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
                     >
                       Home
                     </Link>
                     <Link
                       href="/privacy"
-                      className="text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
+                        target="_blank"
+                      className="inline-flex min-h-10 min-w-10 items-center justify-center text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
                     >
                       Privacy
                     </Link>
                     <Link
                       href="/terms"
-                      className="text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
+                        target="_blank"
+                      className="inline-flex min-h-10 min-w-10 items-center justify-center text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
                     >
                       Terms
                     </Link>
@@ -651,7 +658,7 @@ export default function RegisterPage() {
                       href="https://www.matteh.co.ke"
                       target="_blank"
                       rel="noopener noreferrer"
-                      className="text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
+                      className="inline-flex min-h-10 min-w-10 items-center justify-center text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"
                     >
                       matteh.co.ke
                     </a>
@@ -659,9 +666,6 @@ export default function RegisterPage() {
                 </div>
               </footer>
             </div>
-          </div>
-        </main>
-      </div>
-    </div>
+    </AuthSplitLayout>
   );
 }

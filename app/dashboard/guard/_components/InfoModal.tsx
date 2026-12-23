@@ -1,110 +1,58 @@
 "use client";
 
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import type { ReactNode } from "react";
+import { Clock, ShieldCheck } from "lucide-react";
+import { StatusBadge } from "@/components/ui/list-tools";
+import { Modal } from "@/components/ui/modal";
 import type { GateVisitor } from "@/lib/visitors/types";
-import { ShieldCheck, Clock, X } from "lucide-react";
 
-interface InfoModalProps {
-  visitor: GateVisitor | null;
-  customFieldLabels: Record<string, string>;
-  onClose: () => void;
+function Detail({ label, children }: { label: string; children: ReactNode }) {
+  return (
+    <div className="py-3">
+      <dt className="text-sm text-[#4A5B70]">{label}</dt>
+      <dd className="m-0 mt-0.5 break-words text-base font-semibold text-[#0D2842]">{children}</dd>
+    </div>
+  );
 }
 
-export function InfoModal({ visitor, customFieldLabels, onClose }: InfoModalProps) {
-  if (!visitor) return null;
-
+export function InfoModal({
+  visitor,
+  customFieldLabels,
+  onClose,
+}: {
+  visitor: GateVisitor;
+  customFieldLabels: Record<string, string>;
+  onClose: () => void;
+}) {
   return (
-    <div className="fixed inset-0 bg-[#0D2842]/75 z-[70] flex items-center justify-center p-4 backdrop-blur-xs">
-      <Card className="w-full max-w-sm shadow-2xl relative border border-[#DCE2EA] rounded-[12px] overflow-hidden bg-[#FFFFFF] max-h-[80vh] overflow-y-auto">
-        <button
-          type="button"
-          onClick={onClose}
-          className="absolute top-4 right-4 text-[#4A5B70] hover:text-[#0D2842] bg-[#F5F7FA] hover:bg-[#E8EEF4] rounded-lg p-1.5 transition-colors cursor-pointer"
-        >
-          <X size={18} />
-        </button>
-        <CardHeader className="pt-8 pb-4 border-b border-[#DCE2EA]">
-          <p className="text-[11px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
-            Visitor Record
-          </p>
-          <CardTitle className="text-xl font-bold text-[#0D2842]">Visit Details</CardTitle>
-          <CardDescription className="text-[#4A5B70]">
-            Extra information provided by {visitor.name}.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="p-6 space-y-5 bg-[#F5F7FA]">
-          {visitor.host_name && (
-            <div>
-              <p className="text-xs font-semibold text-[#0A6A90] uppercase tracking-[0.12em] mb-1">
-                Host Name
-              </p>
-              <p className="font-semibold text-[#0D2842] text-base">
-                {visitor.host_name}
-              </p>
-            </div>
-          )}
-
-          {visitor.host_name && (
-            <div>
-              <p className="text-xs font-semibold text-[#0A6A90] uppercase tracking-[0.12em] mb-1">
-                Host Status
-              </p>
+    <Modal eyebrow="Visit details" title={visitor.name} onClose={onClose}>
+      <dl className="-my-3 m-0 divide-y divide-[#DCE2EA]">
+        {visitor.host_name && (
+          <Detail label="Host">
+            <span className="flex flex-wrap items-center gap-2">
+              {visitor.host_name}
               {visitor.host_confirmed ? (
-                <div className="flex items-center text-[#0A6A90] font-semibold text-sm mt-1">
-                  <ShieldCheck className="w-5 h-5 mr-1.5" />
-                  Host confirmed arrival
-                </div>
+                <StatusBadge tone="good">
+                  <ShieldCheck aria-hidden="true" /> Host confirmed arrival
+                </StatusBadge>
               ) : (
-                <div className="flex items-center text-[#B4500A] font-semibold text-sm mt-1">
-                  <Clock className="w-5 h-5 mr-1.5 text-[#F68220]" />
-                  Pending host confirmation
-                </div>
+                <StatusBadge tone="waiting">
+                  <Clock aria-hidden="true" /> Host has not confirmed yet
+                </StatusBadge>
               )}
-            </div>
-          )}
-
-          {visitor.purpose && (
-            <div>
-              <p className="text-xs font-semibold text-[#0A6A90] uppercase tracking-[0.12em] mb-1">
-                Purpose of Visit
-              </p>
-              <p className="font-medium text-[#0D2842] text-base">
-                {visitor.purpose}
-              </p>
-            </div>
-          )}
-
-          {visitor.vehicle_reg && (
-            <div>
-              <p className="text-xs font-semibold text-[#0A6A90] uppercase tracking-[0.12em] mb-1">
-                Vehicle Registration
-              </p>
-              <p className="font-mono font-semibold text-[#0D2842] text-base">
-                {visitor.vehicle_reg}
-              </p>
-            </div>
-          )}
-
-          {visitor.custom_data &&
-            Object.entries(visitor.custom_data).map(([fieldId, value]) => {
-              if (
-                typeof value !== "string" ||
-                value.trim() === ""
-              ) {
-                return null;
-              }
-              const label = customFieldLabels[fieldId] || "Custom Field";
-              return (
-                <div key={fieldId}>
-                  <p className="text-xs font-semibold text-[#0A6A90] uppercase tracking-[0.12em] mb-1">
-                    {label}
-                  </p>
-                  <p className="font-medium text-[#0D2842] text-base">{value}</p>
-                </div>
-              );
-            })}
-        </CardContent>
-      </Card>
-    </div>
+            </span>
+          </Detail>
+        )}
+        {visitor.purpose && <Detail label="Purpose">{visitor.purpose}</Detail>}
+        {visitor.vehicle_reg && <Detail label="Vehicle">{visitor.vehicle_reg}</Detail>}
+        {Object.entries(visitor.custom_data ?? {}).map(([fieldId, value]) =>
+          typeof value === "string" && value.trim() ? (
+            <Detail key={fieldId} label={customFieldLabels[fieldId] || "Other detail"}>
+              {value}
+            </Detail>
+          ) : null
+        )}
+      </dl>
+    </Modal>
   );
 }

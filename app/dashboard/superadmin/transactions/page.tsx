@@ -1,329 +1,213 @@
 "use client";
 
-import React, { useCallback, useState } from "react";
-import { useCompanyActivity } from "@/hooks/useCompanyActivity";
-import { authedFetch } from "@/lib/client-api";
+import { useCallback, useState } from "react";
+import { Receipt } from "lucide-react";
+import { PAYMENT_STATUS } from "@/app/dashboard/company-admin/billing/_components/payment-status";
 import { PageHeader } from "@/components/PageHeader";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Input } from "@/components/ui/input";
-import { Loader2, Receipt, AlertCircle, Building2, Search, CalendarDays, Smartphone } from "lucide-react";
+import { ActionButton } from "@/components/ui/action-button";
+import { controlClass } from "@/components/ui/field";
+import { Panel, SearchField, StatusBadge } from "@/components/ui/list-tools";
+import { EmptyState, LoadError, SkeletonRows } from "@/components/ui/states";
+import { useCompanyActivity } from "@/hooks/useCompanyActivity";
+import type { PaymentStatus } from "@/lib/billing/types";
+import { requestJson } from "@/lib/request-json";
+import { userMessage } from "@/lib/user-message";
+import { cn } from "@/lib/utils";
 
 type Transaction = {
   id: string;
   created_at: string;
   amount: number;
   tracking_id: string | null;
-  provider: string | null;
   provider_reference: string | null;
   external_reference: string | null;
-  status: string;
-  companies: { name: string; subscription_status: string | null } | null;
+  status: PaymentStatus;
+  companies: { name: string } | null;
 };
 
-const getPlanLabel = (status: string | null | undefined) => {
-  switch (status) {
-    case "basic":
-      return "Basic Plan";
-    case "paid":
-      return "Paid Plan";
-    case "trial":
-      return "Free Trial";
-    default:
-      return "Unpaid";
-  }
-};
+const referenceOf = (tx: Transaction) =>
+  tx.provider_reference || tx.external_reference || tx.tracking_id || "None";
 
-const getPlanColor = (status: string | null | undefined) => {
-  switch (status) {
-    case "basic":
-      return "text-[#0A6A90] bg-[#E6F4F9] border-[#0A7BA7]/30";
-    case "paid":
-      return "text-[#0D2842] bg-[#E8EEF4] border-[#C3CCD8]";
-    case "trial":
-      return "text-[#B4500A] bg-[#FFF4EB] border-[#F68220]/35";
-    default:
-      return "text-[#B4500A] bg-[#FFF4EB] border-[#B4500A]/30";
-  }
-};
-
-const getPayHeroReference = (tx: Transaction) =>
-  tx.provider_reference || tx.external_reference || tx.tracking_id || "—";
+function PaymentBadge({ status }: { status: PaymentStatus }) {
+  const known = PAYMENT_STATUS[status];
+  if (!known) return <StatusBadge tone="neutral">{status}</StatusBadge>;
+  const Icon = known.icon;
+  return (
+    <StatusBadge tone={known.tone}>
+      <Icon aria-hidden="true" /> {known.label}
+    </StatusBadge>
+  );
+}
 
 export default function SuperadminTransactionsPage() {
-  const [transactions, setTransactions] = useState<Transaction[]>([]);
-  const [loading, setLoading] = useState(true);
-  const [error, setError] = useState<string | null>(null);
+  const [transactions, setTransactions] = useState<Transaction[] | null>(null);
+  const [loadError, setLoadError] = useState<string | null>(null);
+  const [retrying, setRetrying] = useState(false);
+  const [search, setSearch] = useState("");
+  const [from, setFrom] = useState("");
+  const [to, setTo] = useState("");
 
-  const [searchTerm, setSearchTerm] = useState("");
-  const [startDate, setStartDate] = useState("");
-  const [endDate, setEndDate] = useState("");
-
-  const fetchTransactions = useCallback(async () => {
+  const load = useCallback(async () => {
+    setRetrying(true);
     try {
-      const response = await authedFetch("/api/superadmin/transactions");
-      const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "Transactions could not be loaded.");
+      const result = await requestJson<{ transactions: Transaction[] }>(
+        "/api/superadmin/transactions",
+        "Payments could not be loaded."
+      );
       setTransactions(result.transactions);
-      setError(null);
-    } catch (err) {
-      setError(err instanceof Error ? err.message : "Transactions could not be loaded.");
+      setLoadError(null);
+    } catch (error) {
+      setLoadError(userMessage(error, "Payments could not be loaded."));
     } finally {
-      setLoading(false);
+      setRetrying(false);
     }
   }, []);
-  useCompanyActivity(fetchTransactions);
+  useCompanyActivity(load);
 
-  const filteredTransactions = transactions.filter((tx) => {
-    const query = searchTerm.toLowerCase();
-    const matchesSearch =
-      (tx.companies?.name || "").toLowerCase().includes(query) ||
-      (tx.tracking_id || "").toLowerCase().includes(query) ||
-      (tx.provider_reference || "").toLowerCase().includes(query) ||
-      (tx.external_reference || "").toLowerCase().includes(query);
+  const query = search.trim().toLowerCase();
+  // Without a time part the browser would read these dates as UTC, not local.
+  const start = from ? new Date(`${from}T00:00:00`).getTime() : -Infinity;
+  const end = to ? new Date(`${to}T23:59:59.999`).getTime() : Infinity;
+  const datesReversed = Boolean(from && to && from > to);
+  const filtering = Boolean(query || from || to);
 
-    let matchesDate = true;
-    const txDate = new Date(tx.created_at).getTime();
-
-    if (startDate) {
-      const start = new Date(startDate).getTime();
-      if (txDate < start) matchesDate = false;
-    }
-
-    if (endDate) {
-      const end = new Date(endDate);
-      end.setHours(23, 59, 59, 999);
-      if (txDate > end.getTime()) matchesDate = false;
-    }
-
-    return matchesSearch && matchesDate;
+  const shown = (transactions ?? []).filter((tx) => {
+    const time = new Date(tx.created_at).getTime();
+    return (
+      time >= start &&
+      time <= end &&
+      [tx.companies?.name, tx.tracking_id, tx.provider_reference, tx.external_reference].some(
+        (text) => (text ?? "").toLowerCase().includes(query)
+      )
+    );
   });
 
+  const clear = () => {
+    setSearch("");
+    setFrom("");
+    setTo("");
+  };
+
   return (
-    <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] pb-12">
+    <>
       <PageHeader
-        sectionLabel="PLATFORM CONTROL"
-        title="Master Ledger"
-        description="View every transaction processed across all client companies."
+        sectionLabel="Platform"
+        title="Transactions"
+        description="Every M-Pesa payment from every company, newest first."
       />
 
-      <div className="mx-auto max-w-6xl px-4 md:px-6 lg:px-10 mt-6 md:mt-8 space-y-6 md:space-y-8">
-        {error && (
-          <div className="bg-[#FFF4EB] text-[#B4500A] p-4 rounded-[12px] border border-[#F68220]/40 flex items-start gap-3">
-            <AlertCircle className="w-5 h-5 mt-0.5 shrink-0 text-[#F68220]" />
-            <p className="m-0 font-medium text-sm leading-snug">{error}</p>
-          </div>
-        )}
+      {loadError && (
+        <LoadError
+          title={transactions ? "This list may be out of date" : "Payments are not loaded"}
+          message={loadError}
+          onRetry={() => void load()}
+          retrying={retrying}
+        />
+      )}
 
-        <div className="rounded-[12px] border border-[#DCE2EA] bg-[#FFFFFF] overflow-hidden">
-          <div className="p-6 space-y-5 border-b border-[#DCE2EA]">
-            <div>
-              <p className="m-0 text-[11px] font-semibold tracking-[0.12em] text-[#0A6A90] uppercase">
-                PAYMENT RECEIPTS
-              </p>
-              <h2 className="m-0 mt-1 text-lg font-bold text-[#0D2842]">Global Transaction History</h2>
-              <p className="m-0 mt-1 text-sm text-[#4A5B70]">
-                Real-time PayHero M-Pesa payment receipts across all workspaces.
-              </p>
-            </div>
-
-            <div className="flex flex-col md:flex-row gap-3.5">
-              <div className="relative flex-1">
-                <Search className="absolute left-3.5 top-3.5 h-4 w-4 text-[#4A5B70]" />
-                <Input
-                  placeholder="Search company or tracking ID..."
-                  className="pl-10 h-[44px] rounded-lg border-[#C3CCD8] bg-[#F8FAFC] text-[#0D2842] focus:bg-white w-full"
-                  value={searchTerm}
-                  onChange={(e) => setSearchTerm(e.target.value)}
-                />
+      {(transactions || !loadError) && (
+        <Panel
+          title="All payments"
+          description={
+            transactions ? `${shown.length} of ${transactions.length} shown` : undefined
+          }
+          tools={
+            <>
+              <SearchField
+                id="payment-search"
+                label="Search by company or reference"
+                value={search}
+                onChange={setSearch}
+                className="sm:w-72"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                {(
+                  [
+                    ["payment-from", "From", from, setFrom],
+                    ["payment-to", "To", to, setTo],
+                  ] as const
+                ).map(([id, label, value, onChange]) => (
+                  <div key={id} className="flex min-w-0 flex-col gap-1 sm:flex-row sm:items-center sm:gap-2">
+                    <label htmlFor={id} className="text-sm font-medium text-[#0D2842]">
+                      {label}
+                    </label>
+                    <input
+                      id={id}
+                      type="date"
+                      value={value}
+                      aria-invalid={datesReversed || undefined}
+                      onChange={(event) => onChange(event.target.value)}
+                      className={cn(controlClass, "h-11 min-w-0 px-2.5 text-sm")}
+                    />
+                  </div>
+                ))}
               </div>
-
-              <div className="flex flex-col sm:flex-row items-center gap-2 w-full md:w-auto">
-                <Input
-                  type="date"
-                  className="h-[44px] rounded-lg border-[#C3CCD8] bg-[#F8FAFC] focus:bg-white w-full sm:w-[148px] text-[#0D2842] text-xs sm:text-sm"
-                  value={startDate}
-                  onChange={(e) => setStartDate(e.target.value)}
-                />
-                <span className="text-[#4A5B70] text-sm font-medium hidden sm:block">to</span>
-                <Input
-                  type="date"
-                  className="h-[44px] rounded-lg border-[#C3CCD8] bg-[#F8FAFC] focus:bg-white w-full sm:w-[148px] text-[#0D2842] text-xs sm:text-sm"
-                  value={endDate}
-                  onChange={(e) => setEndDate(e.target.value)}
-                />
-              </div>
-            </div>
-          </div>
-
-          <div>
-            {loading ? (
-              <div className="text-center py-14 text-[#4A5B70]">
-                <Loader2 className="w-8 h-8 animate-spin mx-auto mb-3 text-[#0A6A90]" />
-                <p className="m-0 text-sm font-medium">Loading master ledger...</p>
-              </div>
-            ) : transactions.length === 0 ? (
-              <div className="text-center py-16 text-[#4A5B70] px-4">
-                <div className="bg-[#F8FAFC] border border-[#DCE2EA] w-16 h-16 rounded-full flex items-center justify-center mx-auto mb-4">
-                  <Receipt className="w-8 h-8 text-[#0A6A90]" />
-                </div>
-                <p className="m-0 font-bold text-[#0D2842] text-lg">No transactions found</p>
-                <p className="m-0 text-sm mt-1 max-w-sm mx-auto">
-                  No payments have been recorded on the platform yet.
-                </p>
-              </div>
-            ) : filteredTransactions.length === 0 ? (
-              <div className="text-center py-14 text-[#4A5B70] px-4">
-                <p className="m-0 font-bold text-[#0D2842]">No matching results</p>
-                <p className="m-0 text-sm mt-1">
-                  Try adjusting your search or filters to find what you&apos;re looking for.
-                </p>
-              </div>
-            ) : (
-              <>
-                {/* Desktop Table View */}
-                <div className="hidden md:block overflow-x-auto">
-                  <Table>
-                    <TableHeader className="bg-[#F8FAFC] border-b border-[#DCE2EA]">
-                      <TableRow>
-                        <TableHead className="pl-6 py-3.5 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                          Date &amp; Time
-                        </TableHead>
-                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                          Company
-                        </TableHead>
-                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                          Plan
-                        </TableHead>
-                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                          Amount (KES)
-                        </TableHead>
-                        <TableHead className="text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                          PayHero Reference
-                        </TableHead>
-                        <TableHead className="pr-6 text-[11px] font-semibold uppercase tracking-[0.12em] text-[#4A5B70] whitespace-nowrap">
-                          Status
-                        </TableHead>
-                      </TableRow>
-                    </TableHeader>
-                    <TableBody className="divide-y divide-[#DCE2EA]">
-                      {filteredTransactions.map((tx) => (
-                        <TableRow key={tx.id} className="hover:bg-[#F8FAFC] transition-colors">
-                          <TableCell className="pl-6 py-4 text-sm text-[#4A5B70] whitespace-nowrap">
-                            {new Date(tx.created_at).toLocaleDateString("en-GB", {
-                              day: "numeric",
-                              month: "short",
-                              year: "numeric",
-                              hour: "2-digit",
-                              minute: "2-digit",
-                            })}
-                          </TableCell>
-                          <TableCell className="py-4 font-semibold text-[#0D2842] whitespace-nowrap">
-                            <div className="flex items-center gap-2">
-                              <Building2 className="w-4 h-4 text-[#0A6A90] shrink-0" />
-                              <span className="truncate max-w-[200px] block">
-                                {tx.companies?.name || "Unknown Company"}
-                              </span>
-                            </div>
-                          </TableCell>
-                          <TableCell className="py-4 whitespace-nowrap">
-                            <span
-                              className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${getPlanColor(
-                                tx.companies?.subscription_status
-                              )}`}
-                            >
-                              {getPlanLabel(tx.companies?.subscription_status)}
-                            </span>
-                          </TableCell>
-                          <TableCell className="py-4 font-bold font-mono text-[#0A6A90] text-base whitespace-nowrap">
-                            {tx.amount.toLocaleString()}
-                          </TableCell>
-                          <TableCell className="py-4 text-xs text-[#4A5B70] font-mono tracking-tight whitespace-nowrap">
-                            <div className="flex items-center gap-1.5">
-                              <Smartphone className="w-3.5 h-3.5 text-[#0A6A90] shrink-0" />
-                              {getPayHeroReference(tx)}
-                            </div>
-                          </TableCell>
-                          <TableCell className="pr-6 py-4 whitespace-nowrap">
-                            <span
-                              className={`inline-flex items-center px-2.5 py-1 rounded-full text-xs font-semibold border ${
-                                tx.status.toLowerCase() === "completed"
-                                  ? "bg-[#E6F4F9] text-[#0A6A90] border-[#0A7BA7]/30"
-                                  : tx.status.toLowerCase() === "failed"
-                                  ? "bg-[#FFF4EB] text-[#B4500A] border-[#B4500A]/35"
-                                  : "bg-[#FFF4EB] text-[#B4500A] border-[#F68220]/35"
-                              }`}
-                            >
-                              {tx.status}
-                            </span>
-                          </TableCell>
-                        </TableRow>
-                      ))}
-                    </TableBody>
-                  </Table>
-                </div>
-
-                {/* Mobile Stacked Cards */}
-                <div className="md:hidden divide-y divide-[#DCE2EA]">
-                  {filteredTransactions.map((tx) => (
-                    <div key={tx.id} className="p-4 space-y-3 hover:bg-[#F8FAFC] transition-colors">
-                      <div className="flex justify-between items-start gap-2">
-                        <div className="font-semibold text-[#0D2842] flex items-start gap-2 leading-tight">
-                          <Building2 className="w-4 h-4 text-[#0A6A90] shrink-0 mt-0.5" />
-                          <span className="line-clamp-2">
-                            {tx.companies?.name || "Unknown Company"}
-                          </span>
-                        </div>
-                        <div className="font-bold font-mono text-[#0A6A90] text-right whitespace-nowrap">
-                          {tx.amount.toLocaleString()}{" "}
-                          <span className="text-xs font-medium text-[#4A5B70]">KES</span>
-                        </div>
-                      </div>
-
-                      <div className="flex flex-wrap justify-between items-center gap-2 text-sm">
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider border ${getPlanColor(
-                            tx.companies?.subscription_status
-                          )}`}
-                        >
-                          {getPlanLabel(tx.companies?.subscription_status)}
-                        </span>
-                        <div className="flex items-center text-xs text-[#4A5B70] gap-1.5">
-                          <CalendarDays className="w-3.5 h-3.5 text-[#0A6A90]" />
-                          {new Date(tx.created_at).toLocaleDateString("en-GB", {
-                            day: "numeric",
-                            month: "short",
-                            year: "numeric",
-                          })}
-                        </div>
-                        <span
-                          className={`inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold uppercase tracking-wider border ${
-                            tx.status.toLowerCase() === "completed"
-                              ? "bg-[#E6F4F9] text-[#0A6A90] border-[#0A7BA7]/30"
-                              : tx.status.toLowerCase() === "failed"
-                              ? "bg-[#FFF4EB] text-[#B4500A] border-[#B4500A]/35"
-                              : "bg-[#FFF4EB] text-[#B4500A] border-[#F68220]/35"
-                          }`}
-                        >
-                          {tx.status}
-                        </span>
-                      </div>
-
-                      <div className="flex items-center justify-between bg-[#F8FAFC] p-2.5 rounded-lg border border-[#DCE2EA]">
-                        <span className="text-[10px] uppercase font-semibold text-[#4A5B70] tracking-wider">
-                          PayHero Ref
-                        </span>
-                        <span className="text-xs text-[#0D2842] font-mono tracking-tight">
-                          {getPayHeroReference(tx)}
-                        </span>
-                      </div>
-                    </div>
-                  ))}
-                </div>
-              </>
-            )}
-          </div>
-        </div>
-      </div>
-    </div>
+            </>
+          }
+        >
+          {!transactions ? (
+            <SkeletonRows label="Loading payments" />
+          ) : shown.length === 0 ? (
+            <EmptyState
+              icon={Receipt}
+              title={
+                transactions.length === 0
+                  ? "No payments yet"
+                  : datesReversed
+                    ? "The dates are the wrong way round"
+                    : "No payment matches"
+              }
+              description={
+                transactions.length === 0
+                  ? "Payments appear here as soon as a company starts one."
+                  : datesReversed
+                    ? "Choose a From date that is before the To date."
+                    : "Try another company, reference or date."
+              }
+              action={
+                filtering ? (
+                  <ActionButton tone="secondary" onClick={clear}>
+                    Clear search and dates
+                  </ActionButton>
+                ) : undefined
+              }
+            />
+          ) : (
+            <ul className="m-0 list-none divide-y divide-[#DCE2EA] p-0">
+              {shown.map((tx) => (
+                <li
+                  key={tx.id}
+                  className="flex flex-wrap items-center justify-between gap-x-6 gap-y-2 px-4 py-4 sm:px-6"
+                >
+                  <div className="min-w-0 flex-1 basis-56">
+                    <p className="m-0 break-words font-semibold text-[#0D2842]">
+                      {tx.companies?.name || "Unknown company"}
+                    </p>
+                    <p className="m-0 mt-0.5 text-sm text-[#4A5B70]">
+                      {new Date(tx.created_at).toLocaleString("en-GB", {
+                        day: "numeric",
+                        month: "short",
+                        year: "numeric",
+                        hour: "2-digit",
+                        minute: "2-digit",
+                      })}
+                    </p>
+                    <p className="m-0 mt-0.5 text-xs text-[#4A5B70]">
+                      Reference <span className="break-all font-mono">{referenceOf(tx)}</span>
+                    </p>
+                  </div>
+                  <div className="flex items-center gap-4">
+                    <PaymentBadge status={tx.status} />
+                    <strong className="whitespace-nowrap text-right tabular-nums text-[#0D2842] sm:min-w-24">
+                      KES {Number(tx.amount).toLocaleString()}
+                    </strong>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Panel>
+      )}
+    </>
   );
 }

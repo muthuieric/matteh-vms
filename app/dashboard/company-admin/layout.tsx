@@ -13,21 +13,32 @@ import {
   AlertTriangle,
   Settings,
   LifeBuoy,
-  Lock,
 } from "lucide-react";
 import { signOut } from "@/lib/client-auth";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { DashboardShell, type DashboardNavItem } from "@/components/DashboardShell";
-import { Button } from "@/components/ui/button";
+import { actionButtonClass } from "@/components/ui/action-button";
+import { Notice } from "@/components/ui/states";
+import {
+  LockedWorkspace,
+  SignedOutRedirect,
+  SignOutButton,
+  WorkspaceError,
+  WorkspaceLoading,
+} from "@/components/WorkspaceState";
 import { useToast } from "@/components/ui/toast";
 import { BRAND_NAME } from "@/lib/brand";
 import { AdminOtpGate } from "@/components/AdminOtpGate";
+import { isSignedOutError, userMessage } from "@/lib/user-message";
+
+const BILLING_PATH = "/dashboard/company-admin/billing";
+const SUPPORT_PATH = "/dashboard/company-admin/support";
 
 // A locked company must still be able to pay and to ask for help.
 const LOCKED_PATHS = [
-  "/dashboard/company-admin/billing",
+  BILLING_PATH,
   "/dashboard/company-admin/payment-success",
-  "/dashboard/company-admin/support",
+  SUPPORT_PATH,
 ];
 
 function isAllowedWhileLocked(path: string): boolean {
@@ -38,7 +49,7 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
   const router = useRouter();
   const pathname = usePathname();
   const { toast } = useToast();
-  const { company, isLocked, loading, error } = useCompanyProfile();
+  const { user, company, isLocked, loading, error, refresh } = useCompanyProfile();
 
   const navItems: DashboardNavItem[] = useMemo(
     () => [
@@ -68,7 +79,7 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
         icon: Building2,
       },
       {
-        label: "Blacklist",
+        label: "Restricted visitors",
         href: "/dashboard/company-admin/blacklist",
         icon: AlertTriangle,
       },
@@ -103,101 +114,82 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
     } catch (err: unknown) {
       toast({
         type: "error",
-        title: "Sign out error",
-        description: err instanceof Error ? err.message : "Could not sign out.",
+        title: "You are still signed in",
+        description: userMessage(err, "Sign-out did not finish. Try again."),
       });
     }
   };
 
-  if (loading) {
-    return (
-      <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-6">
-        <div className="rounded-[12px] border border-[#DCE2EA] border-t-4 border-t-[#0A6A90] bg-[#FFFFFF] px-8 py-6 text-sm font-medium text-[#4A5B70]">
-          Loading facility workspace...
-        </div>
-      </div>
-    );
-  }
+  if (loading) return <WorkspaceLoading label="Opening your dashboard..." />;
+  if (!user && (!error || isSignedOutError(error))) return <SignedOutRedirect />;
+  if (error) return <WorkspaceError error={error} onRetry={refresh} onSignOut={handleSignOut} />;
 
-  if (error) {
-    return (
-      <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-[16px] border border-[#F68220]/40 border-t-4 border-t-[#F68220] bg-[#FFFFFF] p-7 text-center flex flex-col gap-4">
-          <AlertTriangle className="w-8 h-8 text-[#B4500A] mx-auto" />
-          <h1 className="m-0 text-xl font-bold text-[#0D2842]">Workspace Error</h1>
-          <p className="m-0 text-sm text-[#4A5B70]">{error}</p>
-          <Button
-            type="button"
-            onClick={() => void handleSignOut()}
-            className="h-11 w-full rounded-lg bg-[#0D2842] text-white font-semibold border-0 border-b-4 border-b-[#F68220] hover:bg-[#0A7BA7] cursor-pointer"
-          >
-            Return to Sign In
-          </Button>
-        </div>
-      </div>
-    );
-  }
+  const companyName = company?.name || BRAND_NAME;
+  const heldByMatteh = Boolean(company?.hard_locked);
 
   if (isLocked && !isAllowedWhileLocked(pathname)) {
     return (
-      <div className="min-h-screen bg-[#0D2842] flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-[16px] border border-white/15 border-t-4 border-t-[#F68220] bg-[#102A47] p-8 text-center text-white flex flex-col gap-4">
-          <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl border border-[#F68220]/40 bg-[#FFF4EB]/10 text-[#F68220]">
-            <Lock className="w-7 h-7" />
-          </div>
-          <p className="m-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#F68220]">
-            ACCOUNT LOCKED
+      <LockedWorkspace
+        companyName={companyName}
+        actions={
+          <>
+            <Link
+              href={heldByMatteh ? SUPPORT_PATH : BILLING_PATH}
+              className={actionButtonClass("primary")}
+            >
+              {heldByMatteh ? (
+                "Contact support"
+              ) : (
+                <>
+                  <CreditCard aria-hidden="true" /> See what is due and pay
+                </>
+              )}
+            </Link>
+            <Link
+              href={heldByMatteh ? BILLING_PATH : SUPPORT_PATH}
+              className={actionButtonClass("secondary")}
+            >
+              {heldByMatteh ? "Open billing" : "Contact support"}
+            </Link>
+            <SignOutButton onSignOut={handleSignOut} />
+          </>
+        }
+      >
+        <p className="m-0">Guards cannot check visitors in while the account is locked.</p>
+        {heldByMatteh ? (
+          <p className="m-0">
+            The {BRAND_NAME} team placed this hold, so a payment alone does not remove it. Contact
+            support to find out what is needed.
           </p>
-          <h1 className="m-0 text-2xl font-bold tracking-tight text-white">
-            {company?.name || BRAND_NAME} Access Paused
-          </h1>
-          <p className="m-0 text-sm text-[#C9D3DF] leading-relaxed">
-            Visitor check-ins and administrative controls are currently locked. Contact Matteh
-            support or review billing to restore access.
+        ) : (
+          <p className="m-0">
+            This usually means a payment is due. The account opens again as soon as M-Pesa confirms
+            it. If you have just registered, your account may still be waiting for approval.
           </p>
-          <div className="pt-2 flex flex-col sm:flex-row gap-3">
-            <Button
-              asChild
-              className="flex-1 h-11 rounded-lg bg-[#F68220] text-[#0D2842] font-bold hover:bg-[#ff9338]"
-            >
-              <Link href="/dashboard/company-admin/billing">Go to Billing</Link>
-            </Button>
-            <Button
-              asChild
-              className="flex-1 h-11 rounded-lg bg-white/10 text-white font-bold hover:bg-white/20"
-            >
-              <Link href="/dashboard/company-admin/support">Contact Support</Link>
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => void handleSignOut()}
-              className="flex-1 h-11 rounded-lg border-white/25 bg-white/5 text-white hover:bg-white/10 cursor-pointer"
-            >
-              Sign out
-            </Button>
-          </div>
-        </div>
-      </div>
+        )}
+      </LockedWorkspace>
     );
   }
 
   const lockBanner = isLocked ? (
-    <div
-      role="status"
-      className="rounded-xl border border-[#F68220]/40 bg-[#FFF4EB] px-4 py-3 text-sm font-medium text-[#B4500A] flex flex-wrap items-center justify-between gap-3"
+    <Notice
+      tone="error"
+      title={`${companyName} is locked`}
+      action={
+        pathname === BILLING_PATH && !heldByMatteh ? null : (
+          <Link
+            href={heldByMatteh ? SUPPORT_PATH : BILLING_PATH}
+            className={actionButtonClass("secondary", "sm")}
+          >
+            {heldByMatteh ? "Contact support" : "Go to billing"}
+          </Link>
+        )
+      }
     >
-      <span>
-        <strong>{company?.name || BRAND_NAME}</strong> is locked. Only Billing and Support are
-        available until access is restored.
-      </span>
-      <Link
-        href="/dashboard/company-admin/support"
-        className="text-xs font-semibold text-[#0A6A90] underline underline-offset-2 hover:text-[#0D2842]"
-      >
-        Contact support
-      </Link>
-    </div>
+      {heldByMatteh
+        ? `Visitor check-ins are paused by the ${BRAND_NAME} team. A payment alone does not remove this hold.`
+        : "Visitor check-ins are paused. If a payment is due, the account opens again as soon as M-Pesa confirms it."}
+    </Notice>
   ) : null;
 
   const sidebarFooter = company ? (

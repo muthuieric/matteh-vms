@@ -1,14 +1,23 @@
 "use client";
 
 import { type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signOut } from "@/lib/client-auth";
 import { DashboardShell, type DashboardNavItem } from "@/components/DashboardShell";
-import { Button } from "@/components/ui/button";
+import { actionButtonClass } from "@/components/ui/action-button";
+import {
+  SignedOutRedirect,
+  SignOutButton,
+  StatePage,
+  WorkspaceError,
+  WorkspaceLoading,
+} from "@/components/WorkspaceState";
 import { useToast } from "@/components/ui/toast";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { BRAND_NAME, BRAND_SUPPORT_WHATSAPP } from "@/lib/brand";
 import { AdminOtpGate } from "@/components/AdminOtpGate";
+import { isSignedOutError, userMessage } from "@/lib/user-message";
 import {
   Lock,
   LayoutDashboard,
@@ -22,7 +31,7 @@ import {
 export default function SuperAdminLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { toast } = useToast();
-  const { profile, loading } = useCompanyProfile();
+  const { user, profile, loading, error, refresh } = useCompanyProfile();
   const isVerified = profile?.role === "super_admin" || profile?.role === "superadmin";
 
   const handleSignOut = async () => {
@@ -37,50 +46,45 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
     } catch (err: unknown) {
       toast({
         type: "error",
-        title: "Sign out error",
-        description: err instanceof Error ? err.message : "Could not sign out.",
+        title: "You are still signed in",
+        description: userMessage(err, "Sign-out did not finish. Try again."),
       });
     }
   };
 
-  if (loading && !profile) {
-    return (
-      <div className="min-h-screen bg-[#0D2842] flex items-center justify-center p-6">
-        <div className="rounded-[12px] border border-[#F68220]/40 border-t-4 border-t-[#F68220] bg-[#FFFFFF] px-8 py-6 text-sm font-medium text-[#4A5B70]">
-          Verifying platform administrator...
-        </div>
-      </div>
-    );
+  if (loading && !profile) return <WorkspaceLoading label="Opening the platform dashboard..." />;
+  if (!user && (!error || isSignedOutError(error))) return <SignedOutRedirect />;
+  if (error && !profile) {
+    return <WorkspaceError error={error} onRetry={refresh} onSignOut={handleSignOut} />;
   }
 
   if (!isVerified) {
     return (
-      <div className="min-h-screen bg-[#F5F7FA] flex items-center justify-center p-6">
-        <div className="max-w-md w-full rounded-[16px] border border-[#F68220]/40 border-t-4 border-t-[#F68220] bg-[#FFFFFF] p-7 text-center flex flex-col gap-4">
-          <Lock className="w-8 h-8 text-[#B4500A] mx-auto" />
-          <h1 className="m-0 text-xl font-bold text-[#0D2842]">Unauthorized Access</h1>
-          <p className="m-0 text-sm text-[#4A5B70]">
-            Super administrator role required to access the platform control panel.
-          </p>
-          <div className="pt-2 flex flex-col sm:flex-row gap-3">
-            <Button
-              asChild
-              className="flex-1 h-11 rounded-lg bg-[#0D2842] text-white font-bold border-0 border-b-4 border-b-[#F68220] hover:bg-[#0A7BA7] cursor-pointer"
+      <StatePage
+        icon={<Lock aria-hidden="true" />}
+        title="This area is for platform administrators"
+        actions={
+          <>
+            <Link href="/" className={actionButtonClass("primary")}>
+              Go to the home page
+            </Link>
+            <a
+              href={`https://wa.me/${BRAND_SUPPORT_WHATSAPP}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className={actionButtonClass("secondary")}
             >
-              <a href={`https://wa.me/${BRAND_SUPPORT_WHATSAPP}`} target="_blank" rel="noopener noreferrer">
-                Contact Support
-              </a>
-            </Button>
-            <Button
-              type="button"
-              onClick={() => void handleSignOut()}
-              className="flex-1 h-11 rounded-lg border-white/25 bg-white/5 text-white hover:bg-white/10 cursor-pointer"
-            >
-              Sign out
-            </Button>
-          </div>
-        </div>
-      </div>
+              Contact support
+            </a>
+            <SignOutButton onSignOut={handleSignOut} />
+          </>
+        }
+      >
+        <p className="m-0">
+          You are signed in with an account that cannot open it. Sign out, then sign in with a
+          platform administrator account.
+        </p>
+      </StatePage>
     );
   }
 

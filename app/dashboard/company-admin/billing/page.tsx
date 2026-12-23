@@ -1,19 +1,24 @@
 "use client";
 
-import { useBilling } from "./_hooks/useBilling";
+import Link from "next/link";
+import { actionButtonClass } from "@/components/ui/action-button";
+import { LoadError, Notice, SkeletonRows } from "@/components/ui/states";
 import { BillingHeader } from "./_components/BillingHeader";
-import { BillingStatement } from "./_components/BillingStatement";
 import { BillingLedger } from "./_components/BillingLedger";
+import { BillingStatement } from "./_components/BillingStatement";
+import { useBilling } from "./_hooks/useBilling";
 
 export default function BillingPage() {
   const {
     loading,
     refreshing,
     quote,
+    isLocked,
     totalPaid,
     loadError,
     transactions,
     isPaying,
+    awaitingPin,
     phoneNumber,
     setPhoneNumber,
     txFilter,
@@ -32,39 +37,57 @@ export default function BillingPage() {
   } = useBilling();
 
   return (
-    <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] overflow-x-hidden">
-      <BillingHeader
-        loading={loading}
-        quote={quote}
-        totalPaid={totalPaid}
-        formatDate={formatDate}
-      />
+    <>
+      <BillingHeader quote={quote} totalPaid={totalPaid} formatDate={formatDate} />
 
-      <main className="max-w-7xl mx-auto px-6 sm:px-10 py-8 sm:py-10">
-        {loading ? (
-          <div className="space-y-6 animate-pulse">
-            <div className="h-[430px] bg-[#E8EEF4] border border-[#DCE2EA] rounded-[12px] w-full" />
-            <div className="h-[430px] bg-[#E8EEF4] border border-[#DCE2EA] rounded-[12px] w-full" />
-          </div>
-        ) : (
-          <div className="space-y-6">
-            {loadError && (
-              <p
-                role="alert"
-                className="m-0 rounded-[12px] border border-[#F68220]/40 bg-[#FFF4EB] p-4 text-sm font-medium text-[#B4500A]"
-              >
-                {loadError}
-              </p>
-            )}
-            {quote && <BillingStatement
+      {loadError && (
+        <LoadError
+          title={quote ? "These figures may be out of date" : "Billing not loaded"}
+          message={loadError}
+          onRetry={() => void loadBillingData(true)}
+          retrying={refreshing}
+        />
+      )}
+
+      {awaitingPin && (
+        <Notice tone="info" title="Now enter your M-Pesa PIN on your phone">
+          This page shows the result by itself, usually within a minute. Do not start a second
+          payment.
+        </Notice>
+      )}
+
+      {isLocked && quote?.amount === 0 && (
+        <Notice
+          tone="info"
+          title="Nothing is due, but the account is still locked"
+          action={
+            <Link
+              href="/dashboard/company-admin/support"
+              className={actionButtonClass("secondary", "sm")}
+            >
+              Contact support
+            </Link>
+          }
+        >
+          A payment does not open it. A new account may be waiting for approval.
+        </Notice>
+      )}
+
+      {loading ? (
+        <SkeletonRows label="Loading billing" />
+      ) : (
+        <>
+          {quote && (
+            <BillingStatement
               quote={quote}
               phoneNumber={phoneNumber}
               isPaying={isPaying}
               setPhoneNumber={setPhoneNumber}
               formatPhoneDisplay={formatPhoneDisplay}
               handlePayment={handlePayment}
-            />}
-
+            />
+          )}
+          {quote && (
             <BillingLedger
               transactions={transactions}
               filteredTransactions={filteredTransactions}
@@ -80,9 +103,9 @@ export default function BillingPage() {
               handleCheckStatus={handleCheckStatus}
               checkingRef={checkingRef}
             />
-          </div>
-        )}
-      </main>
-    </div>
+          )}
+        </>
+      )}
+    </>
   );
 }

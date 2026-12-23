@@ -1,10 +1,41 @@
 import Link from "next/link";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { AlertOctagon, CheckCircle2, Clock, LogOut } from "lucide-react";
 import { PassQr } from "@/components/PassQr";
+import { PublicPage } from "@/components/PublicPage";
+import { actionButtonClass } from "@/components/ui/action-button";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { verifyVisitorPassToken } from "@/lib/visitor-pass";
-import { CheckCircle2, Clock, LogOut, AlertOctagon, ShieldCheck } from "lucide-react";
 
 export const dynamic = "force-dynamic";
+
+const STATUS: Record<string, { title: string; next: string; icon: typeof Clock }> = {
+  pending: {
+    title: "Waiting for entry",
+    next: "Show this QR code to the guard to be let in.",
+    icon: Clock,
+  },
+  pre_registered: {
+    title: "Visit booked",
+    next: "Show this QR code to the guard on the day of your visit.",
+    icon: Clock,
+  },
+  checked_in: {
+    title: "You are checked in",
+    next: "Check out when you leave the building.",
+    icon: CheckCircle2,
+  },
+  checked_out: { title: "Checked out", next: "This visit is closed.", icon: LogOut },
+  auto_checked_out: {
+    title: "Checked out",
+    next: "This visit was closed automatically.",
+    icon: LogOut,
+  },
+  denied: {
+    title: "Entry refused",
+    next: "Speak to the guard or to your host.",
+    icon: AlertOctagon,
+  },
+};
 
 export default async function VisitorPassPage({
   params,
@@ -13,200 +44,64 @@ export default async function VisitorPassPage({
 }) {
   const { token } = await params;
   const visitorId = verifyVisitorPassToken(token);
-
-  if (!visitorId) {
-    return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0D2842] p-4">
-        <div className="max-w-md w-full rounded-[16px] border border-white/15 border-t-4 border-t-[#F68220] bg-[#102A47] text-white p-8 text-center">
-          <div className="w-16 h-16 rounded-full bg-[#FFF4EB]/10 border border-[#F68220]/40 flex items-center justify-center mx-auto mb-4">
-            <AlertOctagon className="w-8 h-8 text-[#F68220]" />
-          </div>
-          <p className="m-0 text-[10px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
-            VERIFICATION FAILED
-          </p>
-          <h1 className="m-0 mt-1 text-2xl font-bold text-white">Invalid Pass</h1>
-          <p className="m-0 mt-2 text-sm text-[#C9D3DF] leading-relaxed">
-            This visitor pass is invalid or has been tampered with.
-          </p>
-        </div>
-      </div>
-    );
-  }
-
-  const { data: visitor } = await getSupabaseAdmin()
-    .from("visitors")
-    .select("name, status, host_name, purpose, visit_date")
-    .eq("id", visitorId)
-    .maybeSingle();
+  const { data: visitor } = visitorId
+    ? await getSupabaseAdmin()
+        .from("visitors")
+        .select("name, status, host_name, purpose, visit_date")
+        .eq("id", visitorId)
+        .maybeSingle()
+    : { data: null };
 
   if (!visitor) {
     return (
-      <div className="min-h-screen flex items-center justify-center bg-[#0D2842] p-4">
-        <div className="max-w-md w-full rounded-[16px] border border-white/15 border-t-4 border-t-[#F68220] bg-[#102A47] text-white p-8 text-center">
-          <div className="w-16 h-16 rounded-full bg-[#FFF4EB]/10 border border-[#F68220]/40 flex items-center justify-center mx-auto mb-4">
-            <AlertOctagon className="w-8 h-8 text-[#F68220]" />
-          </div>
-          <p className="m-0 text-[10px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
-            RECORD MISSING
-          </p>
-          <h1 className="m-0 mt-1 text-2xl font-bold text-white">Pass Not Found</h1>
-          <p className="m-0 mt-2 text-sm text-[#C9D3DF] leading-relaxed">
-            No active visitor record was found for this pass token.
-          </p>
-        </div>
-      </div>
+      <PublicPage
+        icon={<AlertOctagon aria-hidden="true" />}
+        title="This pass cannot be used"
+        description={
+          visitorId
+            ? "The visit it belongs to was not found. Ask the guard to register you."
+            : "The link is incomplete or has expired. Open it again from your SMS, or ask the guard to register you."
+        }
+      />
     );
   }
 
-  const status = visitor.status;
-  const statusConfig: Record<
-    string,
-    {
-      label: string;
-      eyebrow: string;
-      topBar: string;
-      badgeBg: string;
-      badgeBorder: string;
-      iconColor: string;
-      icon: typeof Clock;
-    }
-  > = {
-    pending: {
-      label: "Pending Approval",
-      eyebrow: "AWAITING HOST",
-      topBar: "bg-[#F68220]",
-      badgeBg: "bg-[#FFF4EB]",
-      badgeBorder: "border-[#F68220]/35",
-      iconColor: "text-[#F68220]",
-      icon: Clock,
-    },
-    pre_registered: {
-      label: "Pre-Registered",
-      eyebrow: "SCHEDULED VISIT",
-      topBar: "bg-[#0A7BA7]",
-      badgeBg: "bg-[#E6F4F9]",
-      badgeBorder: "border-[#0A7BA7]/35",
-      iconColor: "text-[#0A6A90]",
-      icon: Clock,
-    },
-    checked_in: {
-      label: "Checked In",
-      eyebrow: "ACTIVE ON PREMISES",
-      topBar: "bg-[#0A6A90]",
-      badgeBg: "bg-[#E6F4F9]",
-      badgeBorder: "border-[#0A7BA7]/35",
-      iconColor: "text-[#0A6A90]",
-      icon: CheckCircle2,
-    },
-    checked_out: {
-      label: "Checked Out",
-      eyebrow: "VISIT COMPLETED",
-      topBar: "bg-[#C3CCD8]",
-      badgeBg: "bg-[#E8EEF4]",
-      badgeBorder: "border-[#C3CCD8]",
-      iconColor: "text-[#4A5B70]",
-      icon: LogOut,
-    },
-    auto_checked_out: {
-      label: "Auto Checked Out",
-      eyebrow: "SESSION CLOSED",
-      topBar: "bg-[#C3CCD8]",
-      badgeBg: "bg-[#E8EEF4]",
-      badgeBorder: "border-[#C3CCD8]",
-      iconColor: "text-[#4A5B70]",
-      icon: LogOut,
-    },
-    denied: {
-      label: "Entry Denied",
-      eyebrow: "ACCESS RESTRICTED",
-      topBar: "bg-[#B4500A]",
-      badgeBg: "bg-[#FFF4EB]",
-      badgeBorder: "border-[#B4500A]/40",
-      iconColor: "text-[#B4500A]",
-      icon: AlertOctagon,
-    },
-  };
-
-  const awaitingEntry = status === "pending" || status === "pre_registered";
-  const cfg = statusConfig[status] || statusConfig.pending;
-  const StatusIcon = cfg.icon;
+  const status = STATUS[visitor.status] ?? STATUS.pending;
+  const StatusIcon = status.icon;
+  const awaitingEntry = visitor.status === "pending" || visitor.status === "pre_registered";
+  const rows = [
+    ["Name", visitor.name],
+    ["Visit date", visitor.visit_date],
+    ["Host", visitor.host_name],
+    ["Purpose", visitor.purpose],
+  ].filter(([, value]) => value);
 
   return (
-    <div className="min-h-screen flex flex-col items-center justify-center bg-[#0D2842] p-4 relative overflow-hidden">
-      <div
-        className="pointer-events-none absolute right-0 bottom-0 w-0 h-0 border-solid border-transparent border-[#0A7BA7]/25"
-        style={{ borderWidth: "0 0 220px 220px" }}
-        aria-hidden="true"
-      />
-
-      <div className="max-w-md w-full relative z-10 overflow-hidden rounded-[16px] border border-white/15 bg-[#FFFFFF] text-[#26384D]">
-        <div className={`w-full h-2.5 ${cfg.topBar}`} />
-
-        <div className="text-center px-6 pt-7 pb-5 border-b border-[#DCE2EA] bg-[#F8FAFC]">
-          <div
-            className={`mx-auto w-14 h-14 rounded-2xl flex items-center justify-center mb-3.5 border ${cfg.badgeBg} ${cfg.badgeBorder}`}
-          >
-            <StatusIcon className={`w-7 h-7 ${cfg.iconColor}`} />
+    <PublicPage
+      icon={<StatusIcon aria-hidden="true" />}
+      eyebrow="Visitor pass"
+      title={status.title}
+      description={status.next}
+    >
+      {awaitingEntry && <PassQr token={token} />}
+      <dl className="m-0 divide-y divide-[#DCE2EA] rounded-xl border border-[#DCE2EA] bg-[#F5F7FA] px-4 text-sm">
+        {rows.map(([label, value]) => (
+          <div key={label} className="flex justify-between gap-4 py-3">
+            <dt className="text-[#4A5B70]">{label}</dt>
+            <dd className="m-0 min-w-0 break-words text-right font-semibold text-[#0D2842]">
+              {value}
+            </dd>
           </div>
-          <p className="m-0 text-[10px] font-semibold tracking-[0.14em] text-[#0A6A90] uppercase">
-            {cfg.eyebrow}
-          </p>
-          <h1 className="m-0 mt-1 text-2xl font-bold text-[#0D2842] tracking-tight">
-            {cfg.label}
-          </h1>
-        </div>
-
-        <div className="p-6 space-y-5">
-          {awaitingEntry && <PassQr token={token} />}
-
-          <div className="bg-[#F5F7FA] rounded-xl border border-[#DCE2EA] p-4 space-y-3">
-            <div className="flex justify-between items-center text-sm gap-4">
-              <span className="text-[#4A5B70] font-medium">Name</span>
-              <span className="font-bold text-[#0D2842] text-right">{visitor.name}</span>
-            </div>
-
-            {visitor.visit_date && (
-              <div className="flex justify-between items-center text-sm gap-4">
-                <span className="text-[#4A5B70] font-medium">Visit date</span>
-                <span className="font-semibold text-[#0D2842] text-right">{visitor.visit_date}</span>
-              </div>
-            )}
-
-            {visitor.host_name && (
-              <div className="flex justify-between items-center text-sm gap-4">
-                <span className="text-[#4A5B70] font-medium">Host</span>
-                <span className="font-semibold text-[#0D2842] text-right">
-                  {visitor.host_name}
-                </span>
-              </div>
-            )}
-
-            {visitor.purpose && (
-              <div className="flex justify-between items-center text-sm gap-4">
-                <span className="text-[#4A5B70] font-medium">Purpose</span>
-                <span className="font-semibold text-[#0D2842] text-right">{visitor.purpose}</span>
-              </div>
-            )}
-          </div>
-
-          {status === "checked_in" && (
-            <Link
-              href={`/exit/${token}`}
-              className="block rounded-xl bg-[#0D2842] p-4 text-center text-sm font-semibold text-white border-b-4 border-b-[#F68220]"
-            >
-              Leaving? Open your exit pass
-            </Link>
-          )}
-
-          <p className="m-0 text-xs text-center text-[#4A5B70] font-medium">
-            Show this pass at reception for entry and exit verification.
-          </p>
-        </div>
-      </div>
-
-      <p className="relative z-10 text-[#C9D3DF] text-[11px] font-semibold uppercase tracking-[0.14em] mt-6 flex items-center gap-2">
-        <ShieldCheck className="w-4 h-4 text-[#F68220]" /> Matteh VMS Digital Credential
-      </p>
-    </div>
+        ))}
+      </dl>
+      {visitor.status === "checked_in" && (
+        <Link
+          href={`/exit/${token}`}
+          className={actionButtonClass("primary", "lg", "w-full")}
+        >
+          Leaving? Open your exit pass
+        </Link>
+      )}
+    </PublicPage>
   );
 }

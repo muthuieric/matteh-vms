@@ -3,7 +3,10 @@
 import { useCallback, useEffect, useRef, useState } from "react";
 import { authedFetch } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
+import { copyTextToClipboard } from "@/lib/clipboard";
+import { userMessage } from "@/lib/user-message";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
+import { PAYMENT_STATUS } from "../_components/payment-status";
 import type { BillingOverview, BillingQuote, PaymentStatus } from "@/lib/billing/types";
 
 const POLL_INTERVAL_MS = 5_000;
@@ -33,6 +36,8 @@ export function useBilling() {
   const [loadError, setLoadError] = useState<string | null>(null);
   const [overview, setOverview] = useState<BillingOverview | null>(null);
   const [isPaying, setIsPaying] = useState(false);
+  /** The prompt is on the phone and the result is not known yet. */
+  const [awaitingPin, setAwaitingPin] = useState(false);
   const [phoneNumber, setPhoneNumber] = useState("");
 
   const [txFilter, setTxFilter] = useState<"all" | "paid" | "pending">("all");
@@ -59,7 +64,7 @@ export function useBilling() {
       setLoadError(null);
     } catch (error) {
       if (!mounted.current) return;
-      setLoadError(error instanceof Error ? error.message : "Billing could not be loaded.");
+      setLoadError(userMessage(error, "Billing could not be loaded."));
     } finally {
       if (mounted.current) setLoading(false);
     }
@@ -107,15 +112,19 @@ export function useBilling() {
     if (status === "paid") {
       // Also clears the lock screen.
       await refreshProfile();
-      toast({ type: "success", title: "Payment received", description: "Your account is up to date." });
+      toast({ type: "success", title: "Payment received", description: "Thank you. It is in your payment history." });
     } else if (status === "pending") {
       toast({
         type: "info",
         title: "Still waiting for M-Pesa",
-        description: "Use Check in the payment history to look again.",
+        description: "Press Check again in the payment history in a minute. Do not pay twice.",
       });
     } else {
-      toast({ type: "error", title: `Payment ${status}`, description: "No money was credited. You can try again." });
+      toast({
+        type: "error",
+        title: `Payment ${PAYMENT_STATUS[status].label.toLowerCase()}`,
+        description: PAYMENT_STATUS[status].next,
+      });
     }
   };
 
@@ -124,8 +133,8 @@ export function useBilling() {
     if (!companyId || phoneNumber.length < 9) {
       toast({
         type: "error",
-        title: "Valid mobile number required",
-        description: "Enter your 9-digit Safaricom or Airtel number (e.g. 712345678).",
+        title: "Check the phone number",
+        description: "Enter the 9 digits after +254, for example 712 345 678.",
       });
       return;
     }
@@ -167,19 +176,22 @@ export function useBilling() {
       toast({
         type: "success",
         title: "M-Pesa prompt sent",
-        description: "Check your phone and enter your M-Pesa PIN to complete payment.",
+        description: "Enter your M-Pesa PIN on your phone.",
       });
+      setAwaitingPin(true);
       void loadBillingData(true);
       await finishPayment(await waitForResult(data.reference));
     } catch (error) {
       toast({
         type: "error",
         title: "Payment not started",
-        description:
-          error instanceof Error ? error.message : "An error occurred starting the payment. Please try again.",
+        description: userMessage(error, "No prompt was sent. Try again."),
       });
     } finally {
-      if (mounted.current) setIsPaying(false);
+      if (mounted.current) {
+        setIsPaying(false);
+        setAwaitingPin(false);
+      }
     }
   };
 
@@ -190,16 +202,19 @@ export function useBilling() {
     } catch (error) {
       toast({
         type: "error",
-        title: "Status check failed",
-        description: error instanceof Error ? error.message : "Could not check payment status.",
+        title: "Status not known yet",
+        description: userMessage(error, "The payment could not be checked. Try again in a minute."),
       });
     } finally {
       setCheckingRef(null);
     }
   };
 
-  const handleCopyRef = (refText: string) => {
-    void navigator.clipboard.writeText(refText);
+  const handleCopyRef = async (refText: string) => {
+    if (!(await copyTextToClipboard(refText))) {
+      toast({ type: "error", title: "Reference not copied", description: `Write it down: ${refText}` });
+      return;
+    }
     setCopiedId(refText);
     setTimeout(() => setCopiedId(null), 2000);
   };
@@ -234,9 +249,11 @@ export function useBilling() {
     refreshing,
     loadError,
     quote: overview?.quote ?? null,
+    isLocked: overview?.isLocked ?? false,
     totalPaid: overview?.totalPaid ?? 0,
     transactions,
     isPaying,
+    awaitingPin,
     phoneNumber,
     setPhoneNumber,
     txFilter,
