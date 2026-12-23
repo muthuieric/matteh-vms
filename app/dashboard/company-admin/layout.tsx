@@ -2,7 +2,7 @@
 
 import { useMemo, type ReactNode } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
+import { usePathname, useRouter } from "next/navigation";
 import {
   LayoutDashboard,
   QrCode,
@@ -23,8 +23,20 @@ import { useToast } from "@/components/ui/toast";
 import { BRAND_NAME } from "@/lib/brand";
 import { AdminOtpGate } from "@/components/AdminOtpGate";
 
+// A locked company must still be able to pay and to ask for help.
+const LOCKED_PATHS = [
+  "/dashboard/company-admin/billing",
+  "/dashboard/company-admin/payment-success",
+  "/dashboard/company-admin/support",
+];
+
+function isAllowedWhileLocked(path: string): boolean {
+  return LOCKED_PATHS.some((allowed) => path === allowed || path.startsWith(`${allowed}/`));
+}
+
 export default function CompanyAdminLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
+  const pathname = usePathname();
   const { toast } = useToast();
   const { company, isLocked, loading, error } = useCompanyProfile();
 
@@ -134,7 +146,7 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
     );
   }
 
-  if (isLocked) {
+  if (isLocked && !isAllowedWhileLocked(pathname)) {
     return (
       <div className="min-h-screen bg-[#0D2842] flex items-center justify-center p-6">
         <div className="max-w-md w-full rounded-[16px] border border-white/15 border-t-4 border-t-[#F68220] bg-[#102A47] p-8 text-center text-white flex flex-col gap-4">
@@ -156,6 +168,12 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
               asChild
               className="flex-1 h-11 rounded-lg bg-[#F68220] text-[#0D2842] font-bold hover:bg-[#ff9338]"
             >
+              <Link href="/dashboard/company-admin/billing">Go to Billing</Link>
+            </Button>
+            <Button
+              asChild
+              className="flex-1 h-11 rounded-lg bg-white/10 text-white font-bold hover:bg-white/20"
+            >
               <Link href="/dashboard/company-admin/support">Contact Support</Link>
             </Button>
             <Button
@@ -172,20 +190,20 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
     );
   }
 
-  const lockBanner = company?.status && company.status.toLowerCase() !== "active" ? (
+  const lockBanner = isLocked ? (
     <div
       role="status"
       className="rounded-xl border border-[#F68220]/40 bg-[#FFF4EB] px-4 py-3 text-sm font-medium text-[#B4500A] flex flex-wrap items-center justify-between gap-3"
     >
       <span>
-        <strong>{company.name}</strong> status is currently{" "}
-        <span className="font-mono uppercase">{company.status}</span>.
+        <strong>{company?.name || BRAND_NAME}</strong> is locked. Only Billing and Support are
+        available until access is restored.
       </span>
       <Link
         href="/dashboard/company-admin/support"
         className="text-xs font-semibold text-[#0A6A90] underline underline-offset-2 hover:text-[#0D2842]"
       >
-        View account details
+        Contact support
       </Link>
     </div>
   ) : null;
@@ -204,7 +222,7 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
       <DashboardShell
         title={company?.name || BRAND_NAME}
         subtitle="Company Admin"
-        navItems={navItems}
+        navItems={isLocked ? navItems.filter((item) => isAllowedWhileLocked(item.href)) : navItems}
         banner={lockBanner}
         sidebarFooter={sidebarFooter}
         onSignOut={handleSignOut}
