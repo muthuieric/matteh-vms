@@ -74,6 +74,12 @@ export function BillingStatement({
                 <span className="font-semibold text-[#0D2842]">{kes(quote.basePrice)}</span>
               </div>
             )}
+            {quote.arrears > 0 && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-[#4A5B70]">Owed from a reversed payment</span>
+                <span className="font-semibold text-[#0D2842]">{kes(quote.arrears)}</span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-sm">
               <span className="text-[#4A5B70]">Metered unit rate</span>
               <span className="font-semibold text-[#0D2842]">{kes(quote.unitRate)} / visitor</span>
@@ -86,6 +92,7 @@ export function BillingStatement({
                 <p className="m-0 text-[12px] text-[#4A5B70] mt-0.5">
                   {quote.basePrice > 0 ? `${kes(quote.basePrice)} + ` : ""}
                   {quote.extraVisitors} &times; {kes(quote.unitRate)}
+                  {quote.arrears > 0 ? ` + ${kes(quote.arrears)}` : ""}
                 </p>
               </div>
               <span

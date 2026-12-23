@@ -8,14 +8,14 @@ import {
   SETTLEMENT_COLUMNS,
   type SettlementTx,
 } from "@/lib/billing/settlement";
+import type { BillingQuote } from "@/lib/billing/types";
 import { getPayHeroReferences, initiatePayHeroPayment, PayHeroRequestError } from "@/lib/payhero";
 import { isUuid, isValidKenyanPhone, requireKenyanPhoneNumber } from "@/lib/validation";
 
 const IDEMPOTENCY_KEY_REGEX = /^[A-Za-z0-9._-]{8,128}$/;
-// An M-Pesa prompt expires after about a minute. Past this a pending payment no longer
-// blocks a new attempt.
+// A repeated key answers with the same payment for this long while it is still pending.
+// open_payhero_payment has its own, shorter limit on new prompts.
 const PENDING_TTL_MS = 10 * 60 * 1000;
-const DOUBLE_PROMPT_WINDOW_MS = 2 * 60 * 1000;
 
 const TX_COLUMNS = `${SETTLEMENT_COLUMNS}, amount, created_at`;
 type InitiatedTx = SettlementTx & { amount: number; created_at: string };
@@ -31,6 +31,18 @@ function callbackUrlFor(token: string): string | null {
 
 function publicReference(tx: SettlementTx): string | null {
   return tx.checkout_request_id || tx.provider_reference || tx.external_reference;
+}
+
+/** The customer approves the amount on screen. If it moved, show it again first. */
+function quoteChanged(quote: BillingQuote) {
+  return NextResponse.json(
+    {
+      error: `The amount due is now KES ${quote.amount.toLocaleString("en-KE")}. Check it and pay again.`,
+      code: "quote_changed",
+      quote,
+    },
+    { status: 409 }
+  );
 }
 
 export async function POST(req: Request) {
@@ -133,42 +145,14 @@ export async function POST(req: Request) {
     const existing = await findByKey();
     if (existing) return await answerExisting(existing);
 
-    // Another tab or another admin may have just sent a prompt for the same bill.
-    const { data: recent, error: recentError } = await supabaseAdmin
-      .from("transactions")
-      .select("id")
-      .eq("company_id", companyId)
-      .eq("provider", "payhero")
-      .eq("status", "pending")
-      .gte("created_at", new Date(Date.now() - DOUBLE_PROMPT_WINDOW_MS).toISOString())
-      .limit(1);
-    if (recentError) throw recentError;
-    if (recent?.length) {
-      return NextResponse.json(
-        {
-          error: "An M-Pesa prompt was sent moments ago. Complete it, or wait two minutes and try again.",
-          code: "payment_in_progress",
-        },
-        { status: 409 }
-      );
-    }
-
     const planCode = typeof body.planCode === "string" ? body.planCode.trim() : "";
-    const quote = await computeBillingQuote(supabaseAdmin, companyId, { planCode: planCode || null });
+    const { quote, settles, companyVersion } = await computeBillingQuote(supabaseAdmin, companyId, {
+      planCode: planCode || null,
+    });
     if (quote.amount <= 0) {
       return NextResponse.json({ error: "Nothing is due.", code: "nothing_due", quote }, { status: 409 });
     }
-    // The customer approves the amount on screen. If it moved, show it again first.
-    if (Number(body.expectedAmount) !== quote.amount) {
-      return NextResponse.json(
-        {
-          error: `The amount due is now KES ${quote.amount.toLocaleString("en-KE")}. Check it and pay again.`,
-          code: "quote_changed",
-          quote,
-        },
-        { status: 409 }
-      );
-    }
+    if (body.expectedAmount !== quote.amount) return quoteChanged(quote);
 
     const channelId = process.env.PAYHERO_CHANNEL_ID;
     const callbackToken = crypto.randomBytes(32).toString("base64url");
@@ -182,15 +166,17 @@ export async function POST(req: Request) {
     }
 
     const externalReference = `KRB-${companyId}-${crypto.randomBytes(6).toString("hex")}`;
-    const { data: created, error: insertError } = await supabaseAdmin
-      .from("transactions")
-      .insert({
-        company_id: companyId,
-        provider: "payhero",
+    // Checks for an open prompt and saves the payment in one step, one request at a time per
+    // company, so parallel tabs cannot each send a prompt.
+    const { data: opened, error: openError } = await supabaseAdmin.rpc("open_payhero_payment", {
+      p_company_id: companyId,
+      p_expected_version: companyVersion,
+      p_payment: {
         currency: quote.currency,
         amount: quote.amount,
-        total_amount: quote.amount,
         base_price: quote.basePrice,
+        arrears_amount: quote.arrears,
+        settles_transaction_ids: settles,
         visitor_count: quote.visitorCount,
         included_visitors: quote.includedVisitors,
         extra_visitors: quote.extraVisitors,
@@ -200,25 +186,39 @@ export async function POST(req: Request) {
         plan_name: quote.planName,
         billing_months: quote.months,
         phone_number: phoneNumber,
-        status: "pending",
         idempotency_key: idempotencyKey,
         external_reference: externalReference,
-        tracking_id: externalReference,
         callback_token_hash: hashCallbackToken(callbackToken),
         initiated_by: ctx.userId,
         // The next bill counts usage from this moment.
         created_at: quote.quotedAt,
-      })
-      .select("id")
-      .single();
+      },
+    });
+    if (openError) throw openError;
 
-    if (insertError) {
-      if (insertError.code === "23505") {
-        const raced = await findByKey();
-        if (raced) return await answerExisting(raced);
-      }
-      throw insertError;
+    if (opened?.outcome === "existing") {
+      const raced = await findByKey();
+      if (raced) return await answerExisting(raced);
     }
+    if (opened?.outcome === "in_progress") {
+      return NextResponse.json(
+        {
+          error: "An M-Pesa prompt was sent moments ago. Complete it, or wait two minutes and try again.",
+          code: "payment_in_progress",
+        },
+        { status: 409 }
+      );
+    }
+    if (opened?.outcome === "stale_quote") {
+      const latest = await computeBillingQuote(supabaseAdmin, companyId, {
+        planCode: planCode || null,
+      });
+      return quoteChanged(latest.quote);
+    }
+    if (opened?.outcome !== "created") {
+      throw new Error(`Payment could not be opened: ${opened?.outcome ?? "no answer"}`);
+    }
+    const transactionId: string = opened.transaction_id;
 
     let providerData: Record<string, unknown>;
     try {
@@ -231,7 +231,7 @@ export async function POST(req: Request) {
         customerName: company.name,
       });
     } catch (providerError) {
-      console.error("PayHero initiation failed:", { transactionId: created.id, providerError });
+      console.error("PayHero initiation failed:", { transactionId, providerError });
       // A 4xx answer is a definite refusal. A timeout or 5xx is not: the prompt may have
       // been sent, so the row stays pending for the callback or a recheck.
       if (providerError instanceof PayHeroRequestError && providerError.status < 500) {
@@ -242,7 +242,7 @@ export async function POST(req: Request) {
             failure_reason: "initiation_rejected",
             updated_at: new Date().toISOString(),
           })
-          .eq("id", created.id)
+          .eq("id", transactionId)
           .eq("status", "pending");
         if (failError) throw failError;
         return NextResponse.json(
@@ -269,14 +269,14 @@ export async function POST(req: Request) {
         raw_initiate_response: providerData,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", created.id);
+      .eq("id", transactionId);
     if (updateError) throw updateError;
 
     return NextResponse.json(
       {
         success: true,
         idempotent: false,
-        transactionId: created.id,
+        transactionId,
         status: "pending",
         amount: quote.amount,
         reference: refs.checkoutRequestId || refs.providerReference || externalReference,

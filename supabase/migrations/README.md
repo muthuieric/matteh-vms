@@ -20,13 +20,16 @@ database. Do not re-run old files.
 | `0012_privacy.sql` | Photo keys, retention dates, erasure functions, append-only audit trail. |
 | `0013_client_reads.sql` | Removes browser reads of personal data; ids-only Realtime tables. |
 | `0014_drop_plaintext.sql` | Drops the plain-text and legacy columns. **Cannot be undone.** |
+| `0015_billing_hardening.sql` | Stricter payment crediting, debt of reversed payments, one open M-Pesa prompt per company. |
 
 ## Order for an existing database
 
 `0013` breaks the old application and `0014` deletes data, so the release goes in between.
 
 1. Take a backup and run the checks below.
-2. Apply `0008` to `0012`.
+2. Apply `0008` to `0012`, then `0015`. It does not depend on `0013` or `0014`, and the new
+   application cannot show or take a payment without it. Follow
+   `docs/runbooks/billing-0015-checklist.md`.
 3. `node --env-file=<file> scripts/backfill-visitor-privacy.mjs` counts what needs
    encrypting. Repeat with `--apply`.
 4. Deploy the application.

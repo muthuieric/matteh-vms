@@ -3,6 +3,7 @@ import { SupabaseClient } from "@supabase/supabase-js";
 import type { PaymentStatus } from "@/lib/billing/types";
 import {
   getPayHeroAmount,
+  getPayHeroExternalReference,
   getPayHeroReceipt,
   getPayHeroReferences,
   getPayHeroTransactionStatus,
@@ -21,6 +22,15 @@ export type SettlementTx = {
   external_reference: string | null;
 };
 
+// The database refused to credit and changed nothing. The payment stays open for a later
+// check, and the error is logged for a person to look at.
+const REFUSED_OUTCOMES = [
+  "reference_missing",
+  "reference_mismatch",
+  "amount_missing",
+  "duplicate_reference",
+];
+
 export type SettlementResult = { status: PaymentStatus; outcome: string };
 
 export function hashCallbackToken(token: string): string {
@@ -30,7 +40,7 @@ export function hashCallbackToken(token: string): string {
 /**
  * Asks PayHero for the real state of a payment and applies it. The callback, status and
  * recheck routes all use this. A paid or reversed result goes through the database
- * functions in 0010; nothing else changes a company's subscription, balance or lock.
+ * functions in 0015; nothing else changes a company's subscription, balance or lock.
  */
 export async function settlePayHeroTransaction(
   supabase: SupabaseClient,
@@ -53,8 +63,13 @@ export async function settlePayHeroTransaction(
   ) {
     throw new Error("PayHero returned a different payment for this reference.");
   }
+  const externalReference = getPayHeroExternalReference(data);
+  const final = status === "paid" || status === "reversed";
+  if ((externalReference || final) && externalReference !== tx.external_reference) {
+    throw new Error("PayHero's answer does not carry this payment's external reference.");
+  }
 
-  if (status === "paid" || status === "reversed") {
+  if (final) {
     const { data: result, error } =
       status === "paid"
         ? await supabase.rpc("mark_payhero_payment_paid", {
@@ -73,7 +88,9 @@ export async function settlePayHeroTransaction(
           });
     if (error) throw error;
     const outcome = String(result?.outcome ?? "unknown");
-    if (!result?.status) throw new Error(`Payment could not be settled: ${outcome}`);
+    if (!result?.status || REFUSED_OUTCOMES.includes(outcome)) {
+      throw new Error(`Payment could not be settled: ${outcome}`);
+    }
     return { status: result.status as PaymentStatus, outcome };
   }
 

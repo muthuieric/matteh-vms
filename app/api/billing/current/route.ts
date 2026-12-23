@@ -18,7 +18,7 @@ export async function GET(req: Request) {
     }
     assertCompanyAccess(ctx, companyId);
 
-    const [quote, company, transactions] = await Promise.all([
+    const [{ quote }, company, transactions] = await Promise.all([
       computeBillingQuote(supabaseAdmin, companyId),
       supabaseAdmin
         .from("companies")

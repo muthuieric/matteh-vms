@@ -194,25 +194,20 @@ function firstText(data: Record<string, unknown>, keys: string[]): string {
 /**
  * Maps a PayHero status response to our status.
  *
- * The status word decides. The result code is used only when there is no known word, so
- * a QUEUED payment with code 0 stays pending. Free-text descriptions are never read:
- * a word such as "refund" in a message must not reverse a real payment.
+ * Only the word SUCCESS means paid. A result code alone, an unknown word or a missing word
+ * leaves the payment pending. Free-text descriptions are never read: a word such as
+ * "refund" in a message must not reverse a real payment.
+ *
+ * PayHero documents QUEUED, SUCCESS and FAILED. The other words are accepted in case it
+ * sends them; none of them can credit a payment.
  */
 export function normalizePayHeroStatus(data: Record<string, unknown>): PaymentStatus {
   const word = firstText(data, ["status", "Status"]).toUpperCase();
-  const codeText = firstText(data, ["ResultCode", "result_code", "resultCode"]);
-  const code = codeText === "" ? null : Number(codeText);
 
   switch (word) {
     case "SUCCESS":
-    case "SUCCESSFUL":
-    case "PAID":
-    case "COMPLETED":
-      return "paid";
-    case "QUEUED":
-    case "PENDING":
-    case "PROCESSING":
-      return "pending";
+      // PayHero also sends success: true. A contradiction is not a confirmation.
+      return data.success === false ? "pending" : "paid";
     case "CANCELLED":
     case "CANCELED":
       return "cancelled";
@@ -220,13 +215,13 @@ export function normalizePayHeroStatus(data: Record<string, unknown>): PaymentSt
     case "REFUNDED":
     case "CHARGEBACK":
       return "reversed";
-    case "FAILED":
-      return code === 1032 ? "cancelled" : "failed"; // 1032: cancelled on the phone
+    case "FAILED": {
+      const code = firstText(data, ["ResultCode", "result_code", "resultCode"]);
+      return code === "1032" ? "cancelled" : "failed"; // 1032: cancelled on the phone
+    }
+    default:
+      return "pending";
   }
-
-  if (code === null || Number.isNaN(code)) return "pending";
-  if (code === 0) return "paid";
-  return code === 1032 ? "cancelled" : "failed";
 }
 
 /** Keeps PayHero's reference and M-Pesa's CheckoutRequestID apart. */
@@ -238,7 +233,15 @@ export function getPayHeroReferences(data: Record<string, unknown>) {
   };
 }
 
-/** null when PayHero did not state an amount. Never assume it matched. */
+/**
+ * The reference we made up for this payment and sent to PayHero. It ties an answer to our
+ * transaction; "reference" cannot, because it becomes the M-Pesa code after payment.
+ */
+export function getPayHeroExternalReference(data: Record<string, unknown>): string | null {
+  return firstText(data, ["external_reference", "ExternalReference"]) || null;
+}
+
+/** null when PayHero did not state an amount. Such a payment is not credited. */
 export function getPayHeroAmount(data: Record<string, unknown>): number | null {
   const text = firstText(data, ["amount", "Amount"]);
   const value = Number(text);
