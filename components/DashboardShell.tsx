@@ -6,6 +6,7 @@ import { usePathname } from "next/navigation";
 import { Menu, X, LogOut } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { useDialogFocus } from "@/hooks/useDialogFocus";
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { BRAND_NAME } from "@/lib/brand";
 
 export interface DashboardNavItem {
@@ -18,6 +19,8 @@ export interface DashboardNavItem {
 export interface DashboardShellProps {
   title?: string;
   subtitle?: string;
+  /** Shows this company's logo in place of the platform's. */
+  company?: { name: string; logo_url?: string | null } | null;
   navItems: DashboardNavItem[];
   banner?: ReactNode;
   sidebarFooter?: ReactNode;
@@ -25,9 +28,26 @@ export interface DashboardShellProps {
   children: ReactNode;
 }
 
+function ShellLogo({ company, size }: { company: DashboardShellProps["company"]; size: number }) {
+  return (
+    <CompanyLogo
+      src={company?.logo_url}
+      name={company?.name ?? BRAND_NAME[0]}
+      size={size}
+      // A wide logo is shown whole. The colours are for the initials on the navy sidebar.
+      className={
+        company?.logo_url
+          ? "bg-white object-contain text-[#0D2842]"
+          : "bg-[#F68220] text-sm font-black text-[#0D2842]"
+      }
+    />
+  );
+}
+
 export function DashboardShell({
   title = BRAND_NAME,
   subtitle = "Facility Operations",
+  company,
   navItems,
   banner,
   sidebarFooter,
@@ -55,9 +75,7 @@ export function DashboardShell({
       <div className="flex flex-col gap-6">
         <div className="flex flex-col gap-2 border-b border-white/15 pb-5">
           <div className="flex items-center gap-2.5">
-            <span className="h-8 w-8 rounded-lg bg-[#F68220] text-[#0D2842] font-black text-sm flex items-center justify-center shrink-0">
-              M
-            </span>
+            <ShellLogo company={company} size={40} />
             <div className="min-w-0">
               <p className="m-0 text-sm font-bold text-white truncate">{title}</p>
               <p className="m-0 text-[10px] font-semibold uppercase tracking-[0.14em] text-[#C9D3DF] truncate">
@@ -142,9 +160,7 @@ export function DashboardShell({
         className="lg:hidden print:hidden sticky top-0 z-30 flex items-center justify-between gap-3 bg-[#0D2842] text-white px-4 py-2 border-b-4 border-b-[#F68220]"
       >
         <div className="flex items-center gap-2.5 min-w-0">
-          <span className="h-8 w-8 rounded-lg bg-[#F68220] text-[#0D2842] font-black text-sm flex items-center justify-center shrink-0">
-            M
-          </span>
+          <ShellLogo company={company} size={32} />
           <span className="text-sm font-bold text-white truncate">{title}</span>
         </div>
 

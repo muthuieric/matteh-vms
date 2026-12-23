@@ -2,7 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { MessageSquare, X, Send } from "lucide-react";
-import { BRAND_NAME } from "@/lib/brand";
+import { BRAND_NAME, BRAND_SUPPORT_WHATSAPP } from "@/lib/brand";
 
 export default function SmartChatbot() {
   const [isOpen, setIsOpen] = useState(false);
@@ -92,7 +92,7 @@ export default function SmartChatbot() {
         const waText = encodeURIComponent(
           `*Support Ticket*\nCompany: ${tempData.company}\nIssue: ${problem}`
         );
-        const waLink = `https://wa.me/254706123513?text=${waText}`;
+        const waLink = `https://wa.me/${BRAND_SUPPORT_WHATSAPP}?text=${waText}`;
 
         setMessages((prev) => [
           ...prev,
@@ -156,7 +156,7 @@ export default function SmartChatbot() {
         const waText = encodeURIComponent(
           `*New Client Registration Request*\nName: ${tempData.name}\nCompany: ${tempData.company}\nLocation: ${tempData.location}\nIndustry: ${industry}\n\n*Note:* Client completed the chatbot intake. Let's get them set up!`
         );
-        const waLink = `https://wa.me/254706123513?text=${waText}`;
+        const waLink = `https://wa.me/${BRAND_SUPPORT_WHATSAPP}?text=${waText}`;
 
         setMessages((prev) => [
           ...prev,
@@ -247,7 +247,7 @@ export default function SmartChatbot() {
         ]);
       } else {
         const waText = encodeURIComponent(`Hi, I have a question from the website: "${text}"`);
-        const waLink = `https://wa.me/254706123513?text=${waText}`;
+        const waLink = `https://wa.me/${BRAND_SUPPORT_WHATSAPP}?text=${waText}`;
 
         setMessages((prev) => [
           ...prev,

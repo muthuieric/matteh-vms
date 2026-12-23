@@ -75,12 +75,12 @@ export function useCompanies() {
         await load();
       },
       {
-        success: `${company.name} ${locked ? "locked" : "unlocked"}`,
+        success: `${company.name} ${locked ? "soft locked" : "unlocked"}`,
         failure: `${company.name} not ${locked ? "locked" : "unlocked"}`,
       }
     );
 
-  /** The normal lock stays on in both directions. */
+  /** The soft lock stays on in both directions. */
   const setHardLock = (company: Company, hardLocked: boolean) =>
     run(
       company.id,

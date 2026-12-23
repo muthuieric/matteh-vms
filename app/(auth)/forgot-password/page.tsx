@@ -5,6 +5,7 @@ import Link from "next/link";
 import { ArrowLeft, MailCheck } from "lucide-react";
 import { AuthBrandAside } from "@/components/AuthBrandAside";
 import { AuthSplitLayout } from "@/components/AuthSplitLayout";
+import { useCaptcha } from "@/components/Captcha";
 import { ActionButton, actionButtonClass } from "@/components/ui/action-button";
 import { controlClass, Field, focusFirstInvalid } from "@/components/ui/field";
 import { Notice } from "@/components/ui/states";
@@ -18,6 +19,7 @@ export default function ForgotPasswordPage() {
   const [email, setEmail] = useState("");
   const [emailError, setEmailError] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
+  const captcha = useCaptcha();
 
   const handleSubmit = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -33,10 +35,16 @@ export default function ForgotPasswordPage() {
       return;
     }
 
+    if (captcha.problem) {
+      setError(captcha.problem);
+      return;
+    }
+
     setLoading(true);
     try {
       const { error: sendError } = await supabase.auth.resetPasswordForEmail(address, {
         redirectTo: `${window.location.origin}/reset-password`,
+        captchaToken: captcha.token,
       });
       if (sendError) throw sendError;
       setSentTo(address);
@@ -44,6 +52,7 @@ export default function ForgotPasswordPage() {
       setError(userMessage(err, "The link could not be sent. Try again in a moment."));
     } finally {
       setLoading(false);
+      captcha.reset();
     }
   };
 
@@ -101,6 +110,7 @@ export default function ForgotPasswordPage() {
                 />
               )}
             </Field>
+            {captcha.field}
             <ActionButton type="submit" size="lg" busy={loading} busyLabel="Sending link...">
               Send the link
             </ActionButton>

@@ -11,7 +11,7 @@ import {
   Mail,
 } from "lucide-react";
 import SmartChatbot from "@/components/SmartChatbot";
-import { BRAND_NAME } from "@/lib/brand";
+import { BRAND_NAME, BRAND_SUPPORT_PHONE, BRAND_SUPPORT_PHONE_LABEL } from "@/lib/brand";
 
 export default function HomePage() {
   return (
@@ -303,14 +303,14 @@ export default function HomePage() {
 
           <div className="flex flex-wrap items-center gap-x-6 gap-y-1 pb-16 text-sm sm:pb-0">
             <a
-              href="tel:+254717691117"
+              href={`tel:${BRAND_SUPPORT_PHONE}`}
               className="inline-flex min-h-11 items-center gap-1.5 text-[#C9D3DF] hover:text-white transition-colors"
             >
               <PhoneCall
                 className="w-3.5 h-3.5 text-[#F68220]"
                 aria-hidden="true"
               />
-              +254 717 691 117
+              {BRAND_SUPPORT_PHONE_LABEL}
             </a>
             <a
               href="mailto:mattehltd@gmail.com"

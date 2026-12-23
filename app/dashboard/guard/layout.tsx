@@ -1,6 +1,7 @@
 "use client";
 
 import { useMemo, useState, type ReactNode } from "react";
+import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { signOut } from "@/lib/client-auth";
 import { LayoutDashboard, RefreshCw } from "lucide-react";
@@ -14,14 +15,15 @@ import {
   WorkspaceError,
   WorkspaceLoading,
 } from "@/components/WorkspaceState";
+import { SupportPhoneLink } from "@/components/SupportPhoneLink";
 import { useToast } from "@/components/ui/toast";
-import { BRAND_NAME, BRAND_SUPPORT_WHATSAPP } from "@/lib/brand";
+import { BRAND_NAME } from "@/lib/brand";
 import { isSignedOutError, userMessage } from "@/lib/user-message";
 
 export default function GuardLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const { toast } = useToast();
-  const { user, company, isLocked, loading, error, refresh } = useCompanyProfile();
+  const { user, profile, company, lock, loading, error, refresh } = useCompanyProfile();
   const [checking, setChecking] = useState(false);
 
   const navItems: DashboardNavItem[] = useMemo(
@@ -57,7 +59,28 @@ export default function GuardLayout({ children }: { children: ReactNode }) {
   if (!user && (!error || isSignedOutError(error))) return <SignedOutRedirect />;
   if (error) return <WorkspaceError error={error} onRetry={refresh} onSignOut={handleSignOut} />;
 
-  if (isLocked) {
+  // In a soft lock the gate works as usual. Its API still refuses administrators, who have
+  // their own pages.
+  if (lock === "soft" && profile?.role !== "guard") {
+    return (
+      <LockedWorkspace
+        companyName={company?.name || BRAND_NAME}
+        actions={
+          <>
+            <Link href="/dashboard/company-admin/billing" className={actionButtonClass("primary")}>
+              See what is due and pay
+            </Link>
+            <SupportPhoneLink button />
+            <SignOutButton onSignOut={handleSignOut} />
+          </>
+        }
+      >
+        <p className="m-0">Only guards can use the gate dashboard while the account is locked.</p>
+      </LockedWorkspace>
+    );
+  }
+
+  if (lock === "hard") {
     return (
       <LockedWorkspace
         companyName={company?.name || BRAND_NAME}
@@ -73,22 +96,14 @@ export default function GuardLayout({ children }: { children: ReactNode }) {
             >
               <RefreshCw aria-hidden="true" /> Check again
             </ActionButton>
-            <a
-              href={`https://wa.me/${BRAND_SUPPORT_WHATSAPP}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={actionButtonClass("secondary")}
-            >
-              Contact {BRAND_NAME} on WhatsApp
-            </a>
+            <SupportPhoneLink button />
             <SignOutButton onSignOut={handleSignOut} />
           </>
         }
       >
         <p className="m-0">Visitors cannot be checked in or out here right now.</p>
         <p className="m-0">
-          Tell your building administrator. They can sign in and open Billing to see what is needed.
-          Record visitors on paper until the gate opens again.
+          Tell your building administrator. They can sign in to see what is needed, or call us.
         </p>
       </LockedWorkspace>
     );
@@ -98,6 +113,7 @@ export default function GuardLayout({ children }: { children: ReactNode }) {
     <DashboardShell
       title={company?.name || BRAND_NAME}
       subtitle="Gate Security"
+      company={company}
       navItems={navItems}
       onSignOut={handleSignOut}
     >

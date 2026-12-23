@@ -8,7 +8,6 @@ import {
 } from "@/lib/api-auth";
 import { isUuid } from "@/lib/validation";
 import { toGateVisitor, VISITOR_COLUMNS, type VisitorRow } from "@/lib/visitors/list";
-import { createVisitor } from "@/lib/visitors/service";
 
 /** Hosts may only act as themselves; admins may act for any host of the company. */
 async function resolveHostId(
@@ -31,34 +30,6 @@ async function resolveHostId(
   return data.id;
 }
 
-/** Books a visit ahead and returns the pass to send to the visitor. */
-export async function POST(request: Request) {
-  try {
-    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
-      roles: ["host", "company_admin"],
-      requireCompany: true,
-    });
-    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
-    if (!body) throw new ApiAuthError("Invalid request.", 400);
-
-    const hostId = await resolveHostId(supabaseAdmin, ctx, body.hostId);
-    const visitor = await createVisitor(supabaseAdmin, ctx.companyId!, { ...body, hostId }, ctx, {
-      issuePass: true,
-      preRegistration: true,
-    });
-
-    const { error } = await supabaseAdmin
-      .from("visitors")
-      .update({ pre_registered_by: ctx.userId })
-      .eq("id", visitor.id);
-    if (error) throw error;
-
-    return NextResponse.json({ success: true, visitor }, { status: 201 });
-  } catch (error) {
-    return apiErrorResponse(error, "Pre-registration failed");
-  }
-}
-
 export async function GET(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
@@ -78,10 +49,14 @@ export async function GET(request: Request) {
     if (error) throw error;
 
     const visitors = await Promise.all(((data ?? []) as VisitorRow[]).map(toGateVisitor));
-    // A host needs to know who is coming, not their ID number.
+    // A host needs to know who is coming, not their ID number or their answers to security.
     return NextResponse.json({
       success: true,
-      visitors: visitors.map((visitor) => ({ ...visitor, id_number: null })),
+      visitors: visitors.map((visitor) => ({
+        ...visitor,
+        id_number: null,
+        custom_data: {},
+      })),
     });
   } catch (error) {
     return apiErrorResponse(error, "Failed to fetch host visitors");

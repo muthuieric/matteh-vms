@@ -4,7 +4,6 @@ import { Modal } from "@/components/ui/modal";
 
 const SHORTCUTS = [
   ["N", "New visitor"],
-  ["S", "Scan a visitor pass"],
   ["F", "Search"],
   ["Q", "Show the gate QR code"],
   ["R", "Reload the list"],

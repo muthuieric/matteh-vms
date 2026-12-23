@@ -1,9 +1,8 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse, requireRequestAuth } from "@/lib/api-auth";
 import { listGateVisitors } from "@/lib/visitors/list";
-import { closeStaleVisits } from "@/lib/visitors/service";
 
-/** Today's visitors for the signed-in guard's gate, or for the whole company. */
+/** Everyone inside, and today's waiting visitors, for the signed-in guard's gate, or for the whole company. */
 export async function GET(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
@@ -12,7 +11,6 @@ export async function GET(request: Request) {
     });
     const companyId = ctx.companyId!;
 
-    await closeStaleVisits(supabaseAdmin, companyId);
     const [visitors, gate] = await Promise.all([
       listGateVisitors(supabaseAdmin, companyId, ctx.gateId),
       ctx.gateId

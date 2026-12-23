@@ -9,6 +9,13 @@ export async function POST(request: Request) {
   try {
     const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
     if (!body || typeof body !== "object") throw new ApiAuthError("Invalid request.", 400);
+    // A booking page left open must not put someone in today's queue who is not here.
+    if (body.visitDate || body.preRegistration) {
+      throw new ApiAuthError(
+        "Visits can no longer be booked ahead. Please register at the gate when you arrive.",
+        410
+      );
+    }
 
     const { supabaseAdmin, companyId, staff } = await requireVisitorActor(request, body.companyId, {
       scope: "visitor-register",
@@ -21,13 +28,7 @@ export async function POST(request: Request) {
       }
     }
 
-    // A visitor registered at the gate is texted a code at once. Visitors on their own phone, and visits
-    // booked ahead, get a pass to show at the gate.
-    const visitor = await createVisitor(supabaseAdmin, companyId, body, staff, {
-      issuePass: !staff || Boolean(body.visitDate),
-      textCode: staff?.role === "guard" || staff?.role === "company_admin",
-      preRegistration: body.preRegistration === true,
-    });
+    const visitor = await createVisitor(supabaseAdmin, companyId, body, staff);
     return NextResponse.json({ success: true, visitor }, { status: 201 });
   } catch (error) {
     return apiErrorResponse(error, "The visitor could not be registered. Please speak to the guard.");

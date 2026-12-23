@@ -1,11 +1,10 @@
 "use client";
 
-import { Keyboard, QrCode, ScanLine, UserPlus } from "lucide-react";
+import { Keyboard, QrCode, UserPlus } from "lucide-react";
 import { ActionButton } from "@/components/ui/action-button";
 
 interface HeaderActionsProps {
   onShowQr: () => void;
-  onScanPass: () => void;
   onAddVisitor: () => void;
   onShowShortcuts: () => void;
 }
@@ -13,7 +12,6 @@ interface HeaderActionsProps {
 /** The two actions of a busy gate come first and fill the width of a phone. */
 export function HeaderActions({
   onShowQr,
-  onScanPass,
   onAddVisitor,
   onShowShortcuts,
 }: HeaderActionsProps) {
@@ -22,15 +20,7 @@ export function HeaderActions({
       <ActionButton tone="accent" size="lg" onClick={onAddVisitor}>
         <UserPlus aria-hidden="true" /> New visitor
       </ActionButton>
-      <ActionButton tone="secondary" size="lg" onClick={onScanPass}>
-        <ScanLine aria-hidden="true" /> Scan pass
-      </ActionButton>
-      <ActionButton
-        tone="onDark"
-        size="lg"
-        onClick={onShowQr}
-        className="col-span-2 sm:col-span-1"
-      >
+      <ActionButton tone="onDark" size="lg" onClick={onShowQr}>
         <QrCode aria-hidden="true" /> Show gate QR
       </ActionButton>
       <ActionButton

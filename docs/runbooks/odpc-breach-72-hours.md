@@ -28,7 +28,8 @@ Fill these in now, not during an incident:
 2. Stop the access:
    - One account: set `profiles.is_archived = true` and revoke its code sessions
      (see [admin access](admin-otp-break-glass.md)).
-   - One company: lock it from the super admin dashboard.
+   - One company: **hard lock** it from the super admin dashboard. A soft lock leaves its
+     guards, gates, building rules and host list open.
    - Leaked server key: rotate it at the provider and redeploy. For the Supabase
      service key, rotate it first and investigate second.
 3. **Do not rotate `FIELD_ENCRYPTION_KEY` or `FIELD_HASH_SALT` in a hurry.**

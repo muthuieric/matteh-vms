@@ -7,11 +7,12 @@ import { ActionButton } from "@/components/ui/action-button";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { controlClass, Field } from "@/components/ui/field";
 import { Panel } from "@/components/ui/list-tools";
-import { EmptyState } from "@/components/ui/states";
+import { EmptyState, Notice } from "@/components/ui/states";
 import { Switch } from "@/components/ui/switch";
 import { useAction } from "@/hooks/useAction";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { requestJson } from "@/lib/request-json";
+import { isSensitiveLabel, SENSITIVE_LABEL_MESSAGE } from "@/lib/visitors/sensitive-labels";
 
 type CustomField = { id: string; label: string; active: boolean };
 type ToggleRule = "require_photo" | "ask_host" | "ask_purpose" | "ask_vehicle";
@@ -86,6 +87,10 @@ export default function BuildingRulesPage() {
       setLabelError("You already ask this.");
       return;
     }
+    if (isSensitiveLabel(label)) {
+      setLabelError(SENSITIVE_LABEL_MESSAGE);
+      return;
+    }
     const field = { id: Date.now().toString(), label, active: true };
     if (await save({ custom_fields: [...customFields, field] }, `"${label}" added`)) {
       setNewLabel("");
@@ -142,6 +147,12 @@ export default function BuildingRulesPage() {
         </Panel>
 
         <Panel title="Your own questions" description="For example a laptop serial number.">
+          <div className="px-4 pt-4 sm:px-6">
+            <Notice tone="info" title="Do not ask for sensitive data here">
+              No ID, passport, phone, KRA PIN, health or bank details. Use the standard questions
+              for ID and phone numbers.
+            </Notice>
+          </div>
           <form
             onSubmit={addField}
             noValidate
@@ -182,6 +193,11 @@ export default function BuildingRulesPage() {
                     className="m-0 min-w-0 flex-1 break-words text-sm font-bold text-[#0D2842]"
                   >
                     {field.label}
+                    {isSensitiveLabel(field.label) && (
+                      <span className="mt-0.5 block font-medium text-[#B4500A]">
+                        Asks for sensitive data. Switch it off or delete it.
+                      </span>
+                    )}
                   </p>
                   <Switch
                     checked={field.active}

@@ -22,7 +22,8 @@ export async function eraseVisitor(
   reason: ErasureReason,
   actor?: { userId: string; role: string }
 ): Promise<ErasureResult> {
-  if (visitor.status === "checked_in") return "still_inside";
+  // Only the retention date may erase a visit that was never checked out (migration 0016).
+  if (visitor.status === "checked_in" && reason !== "retention_period_ended") return "still_inside";
   await deletePhotos([visitor.photo_key]);
   const { data, error } = await supabase.rpc("erase_visitor", {
     p_visitor_id: visitor.id,

@@ -11,7 +11,7 @@ Create a secret with `openssl rand -base64 48` and paste the **output**. A line 
 | Variable | Purpose | Without it |
 | --- | --- | --- |
 | `NEXT_PUBLIC_SUPABASE_URL`, `NEXT_PUBLIC_SUPABASE_ANON_KEY`, `SUPABASE_SERVICE_ROLE_KEY` | Supabase project | The app does not start |
-| `FIELD_ENCRYPTION_KEY` | Encrypts phone, ID and vehicle numbers. Exactly 32 bytes: `openssl rand -base64 32` | The app does not start |
+| `FIELD_ENCRYPTION_KEY` | Encrypts phone, ID and vehicle numbers, and answers to custom questions. Exactly 32 bytes: `openssl rand -base64 32` | The app does not start |
 | `FIELD_HASH_SALT` | Matching without decrypting | Visitors cannot register |
 | `OTP_HASH_SECRET` | Hashes admin and visitor codes. At least 32 bytes | Admins cannot sign in; visitor codes fail |
 | `OTP_COOKIE_SECRET` | Signs the admin session cookie. At least 32 bytes, different from the one above | Admins cannot sign in |
@@ -31,9 +31,10 @@ Stored numbers become unreadable and restrictions stop matching.
 
 | Variable | Purpose |
 | --- | --- |
-| `OCR_SPACE_API_KEY` | Reads ID cards from a photo. The image is sent outside Kenya; see `DATA_PROTECTION_COMPLIANCE.md` |
+| `GOOGLE_CLOUD_CREDENTIALS` | Fills in the name and ID number from a photo of a Kenyan ID (Google Cloud Vision, EU endpoint). The JSON key of a service account, on one line or as base64. Its project needs **billing on** and the Cloud Vision API enabled. The photo is sent outside Kenya; see `DATA_PROTECTION_COMPLIANCE.md`. Without it, the form asks people to type |
+| `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Security check on the sign-in pages. Read at build time. Set it before switching CAPTCHA on in Supabase; see `docs/runbooks/login-protection.md` |
 | `ADMIN_NOTIFICATION_EMAIL` | Receives registrations and support tickets |
 | `PAYHERO_BASIC_AUTH`, `PAYHERO_CALLBACK_URL`, `PAYHERO_STK_PUSH_URL` | Override PayHero defaults |
 | `ADMIN_EMAIL_OTP_ENABLED` | Leave unset. `false` switches admin codes off; see `docs/runbooks/admin-otp-break-glass.md` |
 
-No longer used: `PAYHERO_CALLBACK_SECRET`, `R2_PUBLIC_URL`, `GOOGLE_CLOUD_CREDENTIALS`.
+No longer used: `OCR_SPACE_API_KEY`, `PAYHERO_CALLBACK_SECRET`, `R2_PUBLIC_URL`, `GEMINI_API_KEY`.

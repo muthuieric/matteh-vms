@@ -13,7 +13,8 @@ export type DataSubjectRow = {
   purpose: string | null;
   host_name: string | null;
   document_type: string | null;
-  custom_data: Record<string, string> | null;
+  /** Sealed; read it with openCustomData. */
+  custom_data: unknown;
   photo_key: string | null;
   visit_date: string | null;
   created_at: string;

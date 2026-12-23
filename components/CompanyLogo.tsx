@@ -1,9 +1,13 @@
+"use client";
+
+import { useState } from "react";
 import Image from "next/image";
+import { cn } from "@/lib/utils";
 
 const LEGACY_BUCKET = "https://pub-cdeae69d6505439abecf6e0edbd7cf72.r2.dev/";
 
 /**
- * A company's logo, or its initial when there is none. Links saved by older
+ * A company's logo, or its initials when there is none or it does not load. Links saved by older
  * releases have expired, so only addresses that still work are shown.
  */
 export function CompanyLogo({
@@ -17,7 +21,10 @@ export function CompanyLogo({
   size: number;
   className?: string;
 }) {
-  if (src?.startsWith("/api/logos/") || src?.startsWith(LEGACY_BUCKET)) {
+  const [failedSrc, setFailedSrc] = useState<string | null>(null);
+  const usable = src?.startsWith("/api/logos/") || src?.startsWith(LEGACY_BUCKET);
+
+  if (src && usable && src !== failedSrc) {
     return (
       <Image
         src={src}
@@ -25,7 +32,11 @@ export function CompanyLogo({
         width={size}
         height={size}
         style={{ width: size, height: size }}
-        className={`rounded-lg object-cover border border-[#DCE2EA] bg-white shrink-0 ${className}`}
+        onError={() => setFailedSrc(src)}
+        className={cn(
+          "shrink-0 rounded-lg border border-[#DCE2EA] bg-white object-cover",
+          className
+        )}
       />
     );
   }
@@ -33,9 +44,23 @@ export function CompanyLogo({
     <div
       aria-hidden="true"
       style={{ width: size, height: size }}
-      className={`bg-[#0D2842] rounded-lg flex items-center justify-center text-[#F68220] font-bold text-xs shrink-0 ${className}`}
+      className={cn(
+        "flex shrink-0 items-center justify-center rounded-lg bg-[#0D2842] text-xs font-bold text-[#F68220]",
+        className
+      )}
     >
-      {name.trim()[0]?.toUpperCase() || "M"}
+      {initials(name) || "M"}
     </div>
   );
+}
+
+/** The first letters of the first two words. */
+function initials(name: string): string {
+  return name
+    .trim()
+    .split(/\s+/)
+    .slice(0, 2)
+    .map((word) => Array.from(word)[0] ?? "")
+    .join("")
+    .toUpperCase();
 }

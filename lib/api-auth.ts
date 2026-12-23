@@ -3,7 +3,8 @@ import { SupabaseClient, createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { hasVerifiedAdminOtp, isAdminEmailOtpEnabled, isAdminRole } from "@/lib/auth/otp";
 import { reportOtpBypass } from "@/lib/auth/otp-bypass";
-import { isCompanyLocked } from "@/lib/company-access";
+import { BRAND_SUPPORT_PHONE_LABEL } from "@/lib/brand";
+import { companyLock } from "@/lib/company-access";
 
 export type Role =
   | "super_admin"
@@ -35,17 +36,27 @@ export type ApiErrorCode =
   | "password_change_required"
   | "company_locked"
   | "company_closed"
-  | "admin_otp_required";
+  | "admin_otp_required"
+  | "details_required"
+  | "code_recently_sent";
 
 export class ApiAuthError extends Error {
   status: number;
   code?: ApiErrorCode;
+  /** Sent to the caller as it is. Never put personal data in it. */
+  details?: Record<string, unknown>;
 
-  constructor(message: string, status = 403, code?: ApiErrorCode) {
+  constructor(
+    message: string,
+    status = 403,
+    code?: ApiErrorCode,
+    details?: Record<string, unknown>
+  ) {
     super(message);
     this.name = "ApiAuthError";
     this.status = status;
     this.code = code;
+    this.details = details;
   }
 }
 
@@ -155,13 +166,13 @@ export function assertCompanyAccess(
 async function assertCompanyOpen(
   supabaseAdmin: SupabaseClient,
   ctx: AuthContext,
-  allowLockedCompany: boolean
+  allow: { locked: boolean; softLockedAdmin: boolean }
 ): Promise<void> {
   if (isSuperAdmin(ctx) || !ctx.companyId) return;
 
   const { data: company, error } = await supabaseAdmin
     .from("companies")
-    .select("is_locked, hard_locked, deleted_at")
+    .select("is_locked, hard_locked, subscription_status, deleted_at")
     .eq("id", ctx.companyId)
     .maybeSingle();
   if (error) throw error;
@@ -169,13 +180,22 @@ async function assertCompanyOpen(
   if (!company || company.deleted_at) {
     throw new ApiAuthError("This company account is closed.", 403, "company_closed");
   }
-  if (!allowLockedCompany && isCompanyLocked(company)) {
-    throw new ApiAuthError(
-      "This company account is locked. Only billing and support are available.",
-      423,
-      "company_locked"
-    );
+  const lock = companyLock(company);
+  if (!lock || allow.locked) return;
+  if (lock === "soft") {
+    // The gates keep working. Every route a guard can call is part of that.
+    if (ctx.role === "guard") return;
+    if (ctx.role === "company_admin" && allow.softLockedAdmin) return;
   }
+  throw new ApiAuthError(
+    `This company account is locked. ${
+      lock === "soft"
+        ? "Only billing, support, building rules and departments are available"
+        : "Only billing and support are available"
+    }. For help, call ${BRAND_SUPPORT_PHONE_LABEL}.`,
+    423,
+    "company_locked"
+  );
 }
 
 /** Requires the admin email code for this sign-in session. */
@@ -202,8 +222,10 @@ export async function requireRequestAuth(
     requireCompany?: boolean;
     /** Only for the OTP, sign-out and password routes. */
     skipAdminOtp?: boolean;
-    /** Only for billing, support and the account routes. */
+    /** In a soft and a hard lock. Only for billing, support and the account routes. */
     allowLockedCompany?: boolean;
+    /** For company admins in a soft lock. Only for the rules and departments pages. */
+    allowSoftLockedAdmin?: boolean;
     /** Only for the password-change and sign-out routes. */
     allowPasswordChangeRequired?: boolean;
   } = {}
@@ -249,7 +271,10 @@ export async function requireRequestAuth(
     assertCompanyAccess(ctx, options.companyId);
   }
 
-  await assertCompanyOpen(supabaseAdmin, ctx, options.allowLockedCompany ?? false);
+  await assertCompanyOpen(supabaseAdmin, ctx, {
+    locked: options.allowLockedCompany ?? false,
+    softLockedAdmin: options.allowSoftLockedAdmin ?? false,
+  });
   if (!options.skipAdminOtp) await assertAdminOtp(supabaseAdmin, request, ctx);
 
   return { ctx, supabaseAdmin };
@@ -261,7 +286,11 @@ export function apiErrorResponse(
 ): NextResponse {
   if (error instanceof ApiAuthError) {
     return NextResponse.json(
-      { error: error.message, ...(error.code ? { code: error.code } : {}) },
+      {
+        error: error.message,
+        ...(error.code ? { code: error.code } : {}),
+        ...(error.details ? { details: error.details } : {}),
+      },
       { status: error.status }
     );
   }

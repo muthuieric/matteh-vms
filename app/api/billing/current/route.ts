@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
 import { computeBillingQuote } from "@/lib/billing/server";
 import type { BillingOverview, BillingTransaction } from "@/lib/billing/types";
+import { companyLock } from "@/lib/company-access";
 import { isUuid } from "@/lib/validation";
 
 /** Everything the billing page shows, including the exact amount initiate will charge. */
@@ -22,7 +23,7 @@ export async function GET(req: Request) {
       computeBillingQuote(supabaseAdmin, companyId),
       supabaseAdmin
         .from("companies")
-        .select("subscription_status, subscription_ends_at, is_locked, amount_paid")
+        .select("subscription_status, subscription_ends_at, is_locked, hard_locked, amount_paid")
         .eq("id", companyId)
         .single(),
       supabaseAdmin
@@ -39,7 +40,7 @@ export async function GET(req: Request) {
       quote,
       subscriptionStatus: company.data.subscription_status,
       subscriptionEndsAt: company.data.subscription_ends_at,
-      isLocked: Boolean(company.data.is_locked),
+      isLocked: companyLock(company.data) !== null,
       totalPaid: Number(company.data.amount_paid ?? 0),
       transactions: (transactions.data ?? []) as BillingTransaction[],
     };

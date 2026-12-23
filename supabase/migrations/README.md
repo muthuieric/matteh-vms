@@ -21,6 +21,7 @@ database. Do not re-run old files.
 | `0013_client_reads.sql` | Removes browser reads of personal data; ids-only Realtime tables. |
 | `0014_drop_plaintext.sql` | Drops the plain-text and legacy columns. **Cannot be undone.** |
 | `0015_billing_hardening.sql` | Stricter payment crediting, debt of reversed payments, one open M-Pesa prompt per company. |
+| `0016_erase_open_visits.sql` | Retention also erases visits that were never checked out; `erase_visitor` no longer sets `auto_checked_out`. |
 
 ## Order for an existing database
 
@@ -37,6 +38,7 @@ database. Do not re-run old files.
 6. Apply `0013`.
 7. When everything works, apply `0014`. It stops without changing anything if a row is
    not converted yet.
+8. Apply `0016`, after `0014` and before the release that stops automatic check-out.
 
 ## Do not re-run old files
 

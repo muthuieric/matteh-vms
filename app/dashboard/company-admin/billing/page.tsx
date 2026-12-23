@@ -2,6 +2,7 @@
 
 import Link from "next/link";
 import { actionButtonClass } from "@/components/ui/action-button";
+import { SupportPhoneLink } from "@/components/SupportPhoneLink";
 import { LoadError, Notice, SkeletonRows } from "@/components/ui/states";
 import { BillingHeader } from "./_components/BillingHeader";
 import { BillingLedger } from "./_components/BillingLedger";
@@ -70,6 +71,7 @@ export default function BillingPage() {
           }
         >
           A payment does not open it. A new account may be waiting for approval.
+          Call us on <SupportPhoneLink />.
         </Notice>
       )}
 

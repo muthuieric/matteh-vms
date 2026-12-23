@@ -1,7 +1,7 @@
 import { NextResponse } from "next/server";
-import { apiErrorResponse } from "@/lib/api-auth";
+import { ApiAuthError, apiErrorResponse } from "@/lib/api-auth";
 import { requireAudit } from "@/lib/audit-log";
-import { decryptField } from "@/lib/crypto-fields";
+import { decryptField, openCustomData } from "@/lib/crypto-fields";
 import { visitorPhotoUrl } from "@/lib/storage";
 import { requireDataSubjectVisit } from "@/lib/visitors/data-subject";
 import { queryRedFlags } from "@/lib/visitors/red-flags";
@@ -16,6 +16,9 @@ export async function GET(request: Request) {
       request,
       new URL(request.url).searchParams.get("visitorId")
     );
+    // An export that silently leaves something out would be a wrong answer.
+    const answers = openCustomData(visit.custom_data);
+    if (!answers) throw new ApiAuthError("The visitor's answers could not be decrypted.", 500);
     await requireAudit(supabaseAdmin, {
       company_id: visit.company_id,
       actor_id: ctx.userId,
@@ -67,7 +70,7 @@ export async function GET(request: Request) {
           vehicle_reg: decryptField(visit.vehicle_reg_encrypted || "") || null,
           purpose: visit.purpose,
           host_name: visit.host_name,
-          answers: visit.custom_data ?? {},
+          answers: answers,
           status: visit.status,
           visit_date: visit.visit_date,
           registered_at: visit.created_at,

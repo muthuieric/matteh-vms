@@ -14,11 +14,14 @@ import { distributedRateLimit, rateLimitHeaders } from "@/lib/rate-limit";
 // Sessions opened from an emailed link already prove control of the mailbox.
 const EMAIL_LINK_METHODS = ["recovery", "otp", "magiclink"];
 
-/** Checks a password without touching the caller's own session. */
+/**
+ * Checks a password without touching the caller's own session. It uses the service key
+ * because Supabase skips CAPTCHA only for that key; this route has its own limit, below.
+ */
 async function isCurrentPassword(email: string, password: string): Promise<boolean> {
   const client = createClient(
     process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.NEXT_PUBLIC_SUPABASE_ANON_KEY!,
+    process.env.SUPABASE_SERVICE_ROLE_KEY!,
     { auth: { persistSession: false, autoRefreshToken: false } }
   );
   const { data, error } = await client.auth.signInWithPassword({ email, password });

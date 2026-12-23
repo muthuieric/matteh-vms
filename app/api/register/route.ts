@@ -93,7 +93,9 @@ export async function POST(request: Request) {
         contact_name: fullName,
         contact_email: email,
         contact_phone: contactPhone,
+        // Nothing works before approval, not even the gates.
         is_locked: true,
+        hard_locked: true,
         subscription_status: "pending_approval",
         amount_paid: 0,
       })

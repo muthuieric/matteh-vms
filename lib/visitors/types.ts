@@ -1,13 +1,17 @@
+// "pre_registered" is left out on purpose: a database whose visit_status type is older than
+// migration 0001 does not have it, and rejects any query that names it. Visits that an earlier
+// release closed by itself are stored as "auto_checked_out"; staff see them as checked out.
 export type VisitStatus =
   | "pending"
-  | "pre_registered"
   | "checked_in"
   | "checked_out"
-  | "auto_checked_out"
   | "denied";
 
 /** Shortest time between two SMS codes for one visitor. */
 export const RESEND_COOLDOWN_SECONDS = 15;
+
+/** Required details the guard must add before a waiting visitor may enter. */
+export type MissingDetail = "idNumber" | "photo" | "host";
 
 /** A visitor as signed-in staff see it. */
 export type GateVisitor = {
@@ -24,6 +28,8 @@ export type GateVisitor = {
   host_confirmed: boolean;
   purpose: string | null;
   gate_id: string | null;
+  /** Only in the lists of the guard and the company admin. */
+  gate_name?: string | null;
   /** Expires after 15 minutes. */
   photo_url: string | null;
   custom_data: Record<string, string>;

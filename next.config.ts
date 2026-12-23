@@ -7,12 +7,18 @@ const supabaseUrl = (process.env.NEXT_PUBLIC_SUPABASE_URL ?? "").replace(/\/+$/,
 const supabaseSocket = supabaseUrl.replace(/^http/, "ws");
 const LEGACY_LOGO_BUCKET = "pub-cdeae69d6505439abecf6e0edbd7cf72.r2.dev";
 
+// Cloudflare Turnstile on the sign-in pages, only when it is configured.
+const captchaSource = process.env.NEXT_PUBLIC_TURNSTILE_SITE_KEY
+  ? " https://challenges.cloudflare.com"
+  : "";
+
 const cspDirectives = [
   "default-src 'self'",
   // 'unsafe-inline' stays: Next.js puts inline bootstrap scripts in statically
   // rendered pages, and a nonce would force every page to render per request.
   // 'unsafe-eval' is only needed by the development server.
-  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}`,
+  `script-src 'self' 'unsafe-inline'${isDev ? " 'unsafe-eval'" : ""}${captchaSource}`,
+  `frame-src 'self'${captchaSource}`,
   // React style attributes and the phone input need inline styles.
   "style-src 'self' 'unsafe-inline'",
   // Visitor photos are opened with short-lived links to the private bucket.

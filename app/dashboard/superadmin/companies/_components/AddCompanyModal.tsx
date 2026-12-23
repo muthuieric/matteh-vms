@@ -69,7 +69,7 @@ export function AddCompanyModal({
               <option value="trial_1">Free trial, 1 month</option>
               <option value="trial_2">Free trial, 2 months</option>
               <option value="basic">Basic plan</option>
-              <option value="none">No trial (locked)</option>
+              <option value="none">No trial (hard locked)</option>
             </select>
           )}
         </Field>

@@ -137,28 +137,6 @@ export async function lastSmsCodeAt(
   return newest?.purpose === "sms" ? Date.parse(newest.created_at) : null;
 }
 
-/**
- * For a visitor admitted by a scanned pass: their code was not typed at the
- * gate, but must still work for host confirmation and check-out.
- */
-export async function acceptCodeWithoutEntry(
-  supabase: SupabaseClient,
-  companyId: string,
-  visitorId: string
-): Promise<void> {
-  const newest = await newestCode(supabase, companyId, visitorId);
-  if (!newest || Date.parse(newest.expires_at) <= Date.now()) return;
-  const { error } = await supabase
-    .from("otp_codes")
-    .update({
-      verified: true,
-      verified_at: new Date().toISOString(),
-      expires_at: new Date(Date.now() + VISIT_CODE_TTL_MS).toISOString(),
-    })
-    .eq("id", newest.id);
-  if (error) throw error;
-}
-
 /** Finds the checked-in visit a verified code belongs to. */
 export async function findVisitorIdByCode(
   supabase: SupabaseClient,

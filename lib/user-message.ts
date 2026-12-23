@@ -9,6 +9,7 @@ const SIGNED_OUT = "You are no longer signed in. Sign in again to continue.";
 const KNOWN: [RegExp, string][] = [
   [/failed to fetch|networkerror|load failed|network request failed|fetch failed/i, OFFLINE],
   [/invalid login credentials/i, "The email or password is not correct. Check both and try again."],
+  [/captcha/i, "The security check did not pass. Wait for it to finish, then try again."],
   [/email not confirmed/i, "Confirm your email first. Open the link we sent you, then sign in."],
   [
     /rate limit|too many requests|for security purposes, you can only request/i,

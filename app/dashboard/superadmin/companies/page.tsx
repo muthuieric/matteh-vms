@@ -16,7 +16,7 @@ const FILTERS = [
   { value: "all", label: "All" },
   { value: "active", label: "Active" },
   { value: "pending", label: "To approve" },
-  { value: "locked", label: "Locked" },
+  { value: "locked", label: "Soft locked" },
   { value: "hard_locked", label: "Hard locked" },
 ] as const;
 
@@ -35,10 +35,10 @@ const CONFIRM: Record<
     busy: "Approving...",
   },
   lock: {
-    title: "Lock",
+    title: "Soft lock",
     description:
-      "Its gates stop checking visitors in and its dashboard closes, until you unlock it or the company pays its bill.",
-    confirm: "Lock company",
+      "Guards keep working at its gates. Its administrators can only open Billing, Support, Building Rules and Departments, until you unlock it or the company pays its bill.",
+    confirm: "Soft lock company",
     busy: "Locking...",
     destructive: true,
   },
@@ -51,7 +51,7 @@ const CONFIRM: Record<
   hardLock: {
     title: "Hard lock",
     description:
-      "Its gates and dashboard stay closed even when the company pays its bill. Only a platform administrator can remove a hard lock.",
+      "Its gates stop checking visitors in, and its administrators can only open Billing and Support, even when the company pays its bill. Only a platform administrator can remove a hard lock.",
     confirm: "Hard lock company",
     busy: "Locking...",
     destructive: true,
@@ -59,7 +59,7 @@ const CONFIRM: Record<
   removeHardLock: {
     title: "Remove the hard lock from",
     description:
-      "The normal lock stays on. The company gets access again when it pays its bill or when you unlock it.",
+      "A soft lock stays on: guards can work again at once, and administrators get full access when the company pays its bill or when you unlock it.",
     confirm: "Remove hard lock",
     busy: "Removing...",
   },

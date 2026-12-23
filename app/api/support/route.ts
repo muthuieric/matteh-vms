@@ -4,6 +4,8 @@ import {
   assertCompanyAccess,
   apiErrorResponse,
 } from "@/lib/api-auth";
+import { runAfterResponse } from "@/lib/after-response";
+import { ADMIN_NOTIFICATION_EMAIL, sendNewSupportTicketAlert } from "@/lib/email";
 import { isUuid } from "@/lib/validation";
 
 export async function POST(request: Request) {
@@ -42,6 +44,32 @@ export async function POST(request: Request) {
       .single();
 
     if (error) throw error;
+
+    // The ticket is saved: a failed alert is logged and changes nothing for the sender.
+    runAfterResponse("Support ticket alert", async () => {
+      if (!ADMIN_NOTIFICATION_EMAIL) {
+        console.error("ADMIN_NOTIFICATION_EMAIL is not set. No alert for support ticket", data.id);
+        return;
+      }
+      const { data: company, error: companyError } = await supabaseAdmin
+        .from("companies")
+        .select("name")
+        .eq("id", companyId)
+        .maybeSingle();
+      if (companyError) console.error("Company name for the alert not loaded:", companyError);
+      const result = await sendNewSupportTicketAlert({
+        to: ADMIN_NOTIFICATION_EMAIL,
+        ticketId: data.id,
+        ticketSubject: String(subject),
+        ticketDescription: String(description),
+        companyName: company?.name ?? companyId,
+        senderRole: ctx.role,
+        senderEmail: ctx.email,
+      });
+      if (!result.success) {
+        console.error("Support ticket alert was not sent:", data.id, result.error);
+      }
+    });
 
     return NextResponse.json({ data });
   } catch (error) {

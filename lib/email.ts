@@ -139,19 +139,25 @@ export async function sendNewSupportTicketAlert({
   ticketSubject,
   ticketDescription,
   companyName,
-  createdBy,
+  senderRole,
+  senderEmail,
   ticketId,
 }: {
   to: string;
   ticketSubject: string;
   ticketDescription: string;
   companyName: string;
-  createdBy: string;
+  senderRole: string;
+  senderEmail: string | null;
   ticketId: string;
 }) {
+  // Line breaks do not belong in an email subject, and the full text stays in the dashboard.
+  const subject = ticketSubject.replace(/\s+/g, " ").trim();
+  const preview =
+    ticketDescription.length > 200 ? `${ticketDescription.slice(0, 200)}...` : ticketDescription;
   return sendEmail({
     to,
-    subject: `New Support Ticket: ${ticketSubject.slice(0, 120)}`,
+    subject: `New Support Ticket: ${subject.slice(0, 120)}`,
     html: `
       <div style="font-family: sans-serif; max-width: 600px; margin: 0 auto; padding: 20px; border: 1px solid #e5e7eb; border-radius: 8px;">
         <h2 style="color: #111827;">New Support Ticket</h2>
@@ -160,10 +166,10 @@ export async function sendNewSupportTicketAlert({
         </p>
         <div style="background-color: #f3f4f6; border-radius: 6px; padding: 16px; margin: 20px 0;">
           <p style="margin: 4px 0; color: #111827;"><strong>Ticket ID:</strong> ${escapeHtml(ticketId)}</p>
-          <p style="margin: 4px 0; color: #111827;"><strong>Subject:</strong> ${escapeHtml(ticketSubject)}</p>
+          <p style="margin: 4px 0; color: #111827;"><strong>Subject:</strong> ${escapeHtml(subject.slice(0, 200))}</p>
           <p style="margin: 4px 0; color: #111827;"><strong>Company:</strong> ${escapeHtml(companyName)}</p>
-          <p style="margin: 4px 0; color: #111827;"><strong>Submitted by:</strong> ${escapeHtml(createdBy)}</p>
-          <p style="margin: 4px 0; color: #111827;"><strong>Description:</strong> ${escapeHtml(ticketDescription)}</p>
+          <p style="margin: 4px 0; color: #111827;"><strong>Submitted by:</strong> ${escapeHtml(senderEmail) || "No email address"} (${escapeHtml(senderRole)})</p>
+          <p style="margin: 4px 0; color: #111827;"><strong>Preview:</strong> ${escapeHtml(preview)}</p>
         </div>
         <a href="${escapeHtml(APP_URL)}/dashboard/superadmin/support" style="background-color: #2563eb; color: white; padding: 12px 24px; text-decoration: none; border-radius: 6px; font-weight: bold; display: inline-block;">
           Manage Support Tickets

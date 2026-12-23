@@ -2,7 +2,6 @@ import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAudit } from "@/lib/audit-log";
 import { deletePhotos, listPhotosBefore } from "@/lib/storage";
 import { eraseVisitor } from "@/lib/visitors/erasure";
-import { closeStaleVisits } from "@/lib/visitors/service";
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const SESSION_LOG_DAYS = 90;
@@ -18,7 +17,7 @@ export type CleanupResult = {
 
 const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
 
-/** Rows whose retention date has passed. */
+/** Rows whose retention date has passed, also when the visitor was never checked out. */
 const eraseExpiredVisitors: Step = async (supabase, deadline) => {
   let erased = 0;
   while (Date.now() < deadline) {
@@ -26,7 +25,6 @@ const eraseExpiredVisitors: Step = async (supabase, deadline) => {
       .from("visitors")
       .select("id, photo_key, status")
       .eq("anonymized", false)
-      .neq("status", "checked_in")
       .lte("retention_delete_at", new Date().toISOString())
       .order("retention_delete_at")
       .limit(BATCH);
@@ -41,7 +39,11 @@ const eraseExpiredVisitors: Step = async (supabase, deadline) => {
   return erased;
 };
 
-/** Photos have their own, shorter period. The file goes first, then the key. */
+/**
+ * Photos have their own, shorter period, which starts to matter once the visitor has left.
+ * The photo of an open visit goes with the rest of its data, on the retention date.
+ * The file goes first, then the key.
+ */
 const deleteExpiredPhotos: Step = async (supabase, deadline) => {
   let deleted = 0;
   while (Date.now() < deadline) {
@@ -107,8 +109,6 @@ function deleteOlderThan(table: string, column: string, ageMs: number): Step {
 }
 
 const STEPS: Record<string, Step> = {
-  // First, so that a visit left open does not escape the steps below.
-  closed_visits: (supabase) => closeStaleVisits(supabase),
   erased_visitors: eraseExpiredVisitors,
   photos: deleteExpiredPhotos,
   orphan_photos: deleteOrphanPhotos,

@@ -27,7 +27,7 @@ function badge(company: Company): { tone: BadgeTone; label: string } {
     case "hard_locked":
       return { tone: "bad", label: "Hard locked" };
     case "locked":
-      return { tone: "bad", label: "Locked" };
+      return { tone: "bad", label: "Soft locked" };
     case "expired":
       return { tone: "waiting", label: "Expired" };
     case "active": {
@@ -123,7 +123,7 @@ export function CompanyList({
                       disabled={disabled}
                       onClick={act("lock")}
                     >
-                      <Lock aria-hidden="true" /> Lock
+                      <Lock aria-hidden="true" /> Soft lock
                     </ActionButton>
                   )}
                   {company.hard_locked ? (
@@ -135,7 +135,7 @@ export function CompanyList({
                     >
                       <Ban aria-hidden="true" /> Remove hard lock
                     </ActionButton>
-                  ) : company.is_locked ? (
+                  ) : (
                     <ActionButton
                       tone="dangerOutline"
                       size="sm"
@@ -144,7 +144,7 @@ export function CompanyList({
                     >
                       <Ban aria-hidden="true" /> Hard lock
                     </ActionButton>
-                  ) : null}
+                  )}
                   <ActionButton
                     tone="dangerOutline"
                     size="sm"

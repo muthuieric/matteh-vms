@@ -1,3 +1,8 @@
+/** For an ID card: large enough to tell its small digits apart. */
+export function compressIdPhoto(file: File): Promise<File> {
+  return compressImage(file, 1600, 0.85);
+}
+
 /**
  * Aggressive image compression for VMS.
  * Shrinks photos to max 800px width (plenty for ID/Faces) and 70% quality.

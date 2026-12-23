@@ -2,30 +2,37 @@
 
 import { Suspense, useState } from "react";
 import { useParams, useSearchParams } from "next/navigation";
-import { CheckCircle2 } from "lucide-react";
+import { Clock } from "lucide-react";
 import { PublicPage } from "@/components/PublicPage";
 import { PublicPageError, PublicPageLoading } from "@/components/PublicPageState";
-import { VisitCode } from "@/components/VisitCode";
 import { VisitorForm, type VisitorDetails } from "@/components/VisitorForm";
 import { useCompanyConfig } from "@/hooks/useCompanyConfig";
+import { isValidKenyanPhone, normalizeKenyanPhone } from "@/lib/validation";
 
-type GatePass = { token: string; code: string };
+type Registered = { name: string; getsCode: boolean };
 
 function GateCheckIn() {
   const { companyId } = useParams<{ companyId: string }>();
   const gateId = useSearchParams().get("gateId");
   const { client, config, error, loading, reload } = useCompanyConfig(companyId);
-  const [pass, setPass] = useState<GatePass | null>(null);
+  const [registered, setRegistered] = useState<Registered | null>(null);
 
-  if (pass) {
+  if (registered) {
     return (
       <PublicPage
-        icon={<CheckCircle2 aria-hidden="true" />}
-        eyebrow="Waiting for the guard"
-        title="You are registered"
-        description="Show this QR code to the guard to be let in. Keep the visit code: you need it to check out."
+        icon={<Clock aria-hidden="true" />}
+        eyebrow="You are registered"
+        title="Waiting for the guard"
+        description={
+          registered.getsCode
+            ? "The guard will text a code to your phone. Tell them the code to be let in, and keep it: you need it to check out."
+            : "The guard will confirm your details and let you in. Tell them when you leave."
+        }
       >
-        <VisitCode pass={pass} />
+        <p className="m-0 text-center text-base text-[#26384D]">
+          Give the guard your name:{" "}
+          <strong className="break-words text-[#0D2842]">{registered.name}</strong>
+        </p>
       </PublicPage>
     );
   }
@@ -42,32 +49,21 @@ function GateCheckIn() {
     );
   }
 
-  const readId = async (file: File) => {
-    const result = await client.postImage<{ data: { name?: string; id_number?: string } }>(
-      "/api/ocr",
-      file,
-      "The card could not be read. Type the details below."
-    );
-    return result.data;
-  };
-
   const register = async (details: VisitorDetails, photo: File | null) => {
-    const stored = photo
-      ? await client.postImage<{ photoKey: string }>(
-          "/api/upload",
-          photo,
-          "The photo could not be saved. Try again."
-        )
-      : null;
+    const photoKey = photo ? await client.uploadPhoto(photo) : null;
 
     // The server applies the building rules and the restriction list, and
     // refuses the visit if either cannot be checked.
-    const result = await client.post<{ visitor: { pass: GatePass } }>(
+    await client.post(
       "/api/visitors/register",
-      { ...details, photoKey: stored?.photoKey ?? null, gateId: gateId || null },
+      { ...details, photoKey, gateId: gateId || null },
       "You were not registered. Try again, or speak to the guard."
     );
-    setPass(result.visitor.pass);
+    setRegistered({
+      name: details.name.trim(),
+      getsCode:
+        config.rules.askPhone && isValidKenyanPhone(normalizeKenyanPhone(details.phone)),
+    });
   };
 
   return (
@@ -81,7 +77,7 @@ function GateCheckIn() {
         departments={config.departments}
         hosts={config.hosts}
         filledBy="visitor"
-        onReadId={readId}
+        onReadId={(file) => client.readId(file)}
         onSubmit={register}
         submitLabel="Register my visit"
       />

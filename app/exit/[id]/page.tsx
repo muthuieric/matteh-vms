@@ -30,7 +30,7 @@ export default async function ExitPassPage({
     notFound();
   }
 
-  const isCheckedOut = visitor.status === "checked_out" || visitor.status === "auto_checked_out";
+  const isCheckedOut = visitor.status !== "checked_in" && visitor.status !== "pending";
 
   const { data: company } = await supabaseAdmin
     .from("companies")

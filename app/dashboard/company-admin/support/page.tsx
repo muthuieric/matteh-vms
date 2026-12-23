@@ -6,7 +6,8 @@ import { PageHeader } from "@/components/PageHeader";
 import { ActionButton } from "@/components/ui/action-button";
 import { controlClass, Field, focusFirstInvalid } from "@/components/ui/field";
 import { Panel, StatusBadge } from "@/components/ui/list-tools";
-import { EmptyState, LoadError, SkeletonRows } from "@/components/ui/states";
+import { EmptyState, LoadError, Notice, SkeletonRows } from "@/components/ui/states";
+import { SupportPhoneLink } from "@/components/SupportPhoneLink";
 import { useAction } from "@/hooks/useAction";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { requestJson } from "@/lib/request-json";
@@ -105,6 +106,10 @@ export default function SupportPage() {
         title="Get help"
         description="Ask us about gates, billing or accounts. Follow the answer to each request here."
       />
+
+      <Notice tone="info" title="Is it urgent?">
+        Call us on <SupportPhoneLink />.
+      </Notice>
 
       <div className="grid items-start gap-4 sm:gap-6 lg:grid-cols-3">
         <Panel title="New request">

@@ -142,8 +142,8 @@ export default function SuperadminBillingPage() {
         );
       },
       {
-        success: `${company.name} ${locked ? "locked" : "unlocked"}`,
-        failure: `${company.name} not ${locked ? "locked" : "unlocked"}`,
+        success: `${company.name} ${locked ? "soft locked" : "unlocked"}`,
+        failure: `${company.name} not ${locked ? "soft locked" : "unlocked"}`,
       }
     );
 
@@ -350,7 +350,7 @@ export default function SuperadminBillingPage() {
                           {(company.is_locked || company.hard_locked) && (
                             <StatusBadge tone="bad">
                               <Lock aria-hidden="true" />
-                              {company.hard_locked ? "Hard locked" : "Locked"}
+                              {company.hard_locked ? "Hard locked" : "Soft locked"}
                             </StatusBadge>
                           )}
                         </div>
@@ -370,7 +370,7 @@ export default function SuperadminBillingPage() {
                         tone={company.is_locked ? "secondary" : "dangerOutline"}
                         size="sm"
                         className="min-w-28"
-                        aria-label={`${company.is_locked ? "Unlock" : "Lock"} ${company.name}`}
+                        aria-label={`${company.is_locked ? "Unlock" : "Soft lock"} ${company.name}`}
                         disabled={busy !== null}
                         busy={busy === company.id}
                         busyLabel="Saving..."
@@ -382,7 +382,7 @@ export default function SuperadminBillingPage() {
                           </>
                         ) : (
                           <>
-                            <Lock aria-hidden="true" /> Lock
+                            <Lock aria-hidden="true" /> Soft lock
                           </>
                         )}
                       </ActionButton>
@@ -397,15 +397,15 @@ export default function SuperadminBillingPage() {
 
       <ConfirmDialog
         isOpen={asking !== null}
-        title={`${asking?.is_locked ? "Unlock" : "Lock"} ${asking?.name}?`}
+        title={`${asking?.is_locked ? "Unlock" : "Soft lock"} ${asking?.name}?`}
         description={
           !asking?.is_locked
-            ? "Its gates stop checking visitors in and its dashboard closes, until you unlock it or the company pays its bill."
+            ? "Guards keep working at its gates. Its administrators can only open Billing, Support, Building Rules and Departments, until you unlock it or the company pays its bill."
             : asking.hard_locked
               ? "This company is also hard locked. It stays blocked until you remove the hard lock on the Companies page."
               : "Its administrators and guards can work again."
         }
-        confirmLabel={asking?.is_locked ? "Unlock company" : "Lock company"}
+        confirmLabel={asking?.is_locked ? "Unlock company" : "Soft lock company"}
         busyLabel={asking?.is_locked ? "Unlocking..." : "Locking..."}
         destructive={!asking?.is_locked}
         onConfirm={() => {

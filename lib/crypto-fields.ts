@@ -91,3 +91,28 @@ export function maskField(value: string): string {
   if (trimmed.length <= 2) return "••";
   return `••${trimmed.slice(-2)}`;
 }
+
+// "$" cannot occur in a custom field id, so a sealed value is never mistaken for answers.
+const SEALED = "$enc";
+
+/** Encrypts a visitor's answers to the building's own questions, for the jsonb column custom_data. */
+export function sealCustomData(answers: Record<string, string>): Record<string, string> {
+  return Object.keys(answers).length === 0
+    ? {}
+    : { [SEALED]: encryptField(JSON.stringify(answers)) };
+}
+
+export function isSealedCustomData(stored: unknown): boolean {
+  return Boolean(stored) && typeof stored === "object" && Object.hasOwn(stored as object, SEALED);
+}
+
+/**
+ * Reads custom_data, sealed or from before it was encrypted. Null means it cannot be
+ * decrypted, which must not be mistaken for "no answers".
+ */
+export function openCustomData(stored: unknown): Record<string, string> | null {
+  if (!stored || typeof stored !== "object") return {};
+  if (!isSealedCustomData(stored)) return stored as Record<string, string>;
+  const json = decryptField(String((stored as Record<string, unknown>)[SEALED] ?? ""));
+  return json ? (JSON.parse(json) as Record<string, string>) : null;
+}

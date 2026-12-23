@@ -24,6 +24,7 @@ import { isValidKenyanPhone, requireKenyanPhoneNumber } from "@/lib/validation";
 import { AuthBrandAside } from "@/components/AuthBrandAside";
 import { AuthSplitLayout } from "@/components/AuthSplitLayout";
 import { Notice } from "@/components/ui/states";
+import { SupportPhoneLink } from "@/components/SupportPhoneLink";
 import { userMessage } from "@/lib/user-message";
 
 export default function RegisterPage() {
@@ -625,7 +626,7 @@ export default function RegisterPage() {
                 </span>
                 <div className="flex flex-wrap items-center justify-between gap-2">
                   <span>
-                    +254 717 691 117 &middot;{" "}
+                    <SupportPhoneLink /> &middot;{" "}
                     <a
                       href="mailto:mattehltd@gmail.com"
                       className="inline-flex min-h-10 min-w-10 items-center justify-center text-[#0A6A90] hover:text-[#0A7BA7] underline underline-offset-2"

@@ -1,6 +1,5 @@
 import Link from "next/link";
 import { AlertOctagon, CheckCircle2, Clock, LogOut } from "lucide-react";
-import { PassQr } from "@/components/PassQr";
 import { PublicPage } from "@/components/PublicPage";
 import { actionButtonClass } from "@/components/ui/action-button";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
@@ -11,12 +10,7 @@ export const dynamic = "force-dynamic";
 const STATUS: Record<string, { title: string; next: string; icon: typeof Clock }> = {
   pending: {
     title: "Waiting for entry",
-    next: "Show this QR code to the guard to be let in.",
-    icon: Clock,
-  },
-  pre_registered: {
-    title: "Visit booked",
-    next: "Show this QR code to the guard on the day of your visit.",
+    next: "Give the guard your name. They will text a code to your phone to let you in.",
     icon: Clock,
   },
   checked_in: {
@@ -25,11 +19,6 @@ const STATUS: Record<string, { title: string; next: string; icon: typeof Clock }
     icon: CheckCircle2,
   },
   checked_out: { title: "Checked out", next: "This visit is closed.", icon: LogOut },
-  auto_checked_out: {
-    title: "Checked out",
-    next: "This visit was closed automatically.",
-    icon: LogOut,
-  },
   denied: {
     title: "Entry refused",
     next: "Speak to the guard or to your host.",
@@ -66,9 +55,8 @@ export default async function VisitorPassPage({
     );
   }
 
-  const status = STATUS[visitor.status] ?? STATUS.pending;
+  const status = STATUS[visitor.status] ?? STATUS.checked_out;
   const StatusIcon = status.icon;
-  const awaitingEntry = visitor.status === "pending" || visitor.status === "pre_registered";
   const rows = [
     ["Name", visitor.name],
     ["Visit date", visitor.visit_date],
@@ -83,7 +71,6 @@ export default async function VisitorPassPage({
       title={status.title}
       description={status.next}
     >
-      {awaitingEntry && <PassQr token={token} />}
       <dl className="m-0 divide-y divide-[#DCE2EA] rounded-xl border border-[#DCE2EA] bg-[#F5F7FA] px-4 text-sm">
         {rows.map(([label, value]) => (
           <div key={label} className="flex justify-between gap-4 py-3">

@@ -19,7 +19,9 @@ export async function GET(request: Request) {
     }
 
     // The public gate page gets its host list from /api/public/company-config.
-    const { ctx, supabaseAdmin } = await requireRequestAuth(request);
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      allowSoftLockedAdmin: true,
+    });
     assertCompanyAccess(ctx, companyId);
     const { data, error } = await supabaseAdmin
       .from("departments")
@@ -45,6 +47,7 @@ export async function POST(request: Request) {
     }
 
     const { supabaseAdmin } = await requireRequestAuth(request, {
+      allowSoftLockedAdmin: true,
       roles: [...ADMIN_ROLES],
       companyId,
     });
@@ -73,6 +76,7 @@ export async function PUT(request: Request) {
     }
 
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      allowSoftLockedAdmin: true,
       roles: [...ADMIN_ROLES],
     });
     await assertResourceCompanyAccess(supabaseAdmin, ctx, "departments", id);
@@ -99,6 +103,7 @@ export async function DELETE(request: Request) {
     }
 
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      allowSoftLockedAdmin: true,
       roles: [...ADMIN_ROLES],
     });
     await assertResourceCompanyAccess(supabaseAdmin, ctx, "departments", id);

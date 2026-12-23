@@ -13,16 +13,19 @@ import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useVisitorMetrics, type VisitorRow } from "@/hooks/useVisitorMetrics";
 import { userMessage } from "@/lib/user-message";
 import { cn } from "@/lib/utils";
+import { kenyaDayStart } from "@/lib/visitors/dates";
 
 const MAX_VISIBLE_LOGS = 50;
 
-type VisitorState = "waiting" | "on_site" | "checked_out";
+type VisitorState = "waiting" | "on_site" | "checked_out" | "no_entry";
 type CustomFilter = "all" | "with_custom" | "no_custom";
 
 const STATE = {
   waiting: { tone: "waiting", label: "Waiting" },
   on_site: { tone: "good", label: "Inside" },
   checked_out: { tone: "neutral", label: "Left" },
+  /** Registered and never let in. */
+  no_entry: { tone: "neutral", label: "Did not enter" },
 } as const;
 
 function formatDateTime(value?: string | null): string {
@@ -66,23 +69,10 @@ function hasCustomData(visitor: VisitorRow): boolean {
 }
 
 function getVisitorState(visitor: VisitorRow): VisitorState {
-  const status = (visitor.status || "").toLowerCase().trim();
-
-  if (Boolean(visitor.checked_out_at) || status === "checked_out" || status === "auto_checked_out") {
-    return "checked_out";
-  }
-
-  if (
-    status === "pending" ||
-    status === "waiting" ||
-    status === "pre_registered" ||
-    status === "registered" ||
-    !visitor.checked_in_at
-  ) {
-    return "waiting";
-  }
-
-  return "on_site";
+  if (visitor.status === "checked_in") return "on_site";
+  if (visitor.checked_in_at) return "checked_out";
+  const fromToday = getTimestampMs(visitor.created_at) >= kenyaDayStart().getTime();
+  return visitor.status === "pending" && fromToday ? "waiting" : "no_entry";
 }
 
 function getTimestampMs(value?: string | null): number {
@@ -141,10 +131,14 @@ function VisitorItem({
               visitor.checked_in_at
                 ? `In ${formatDateTime(visitor.checked_in_at)}`
                 : `Registered ${formatDateTime(visitor.created_at)}`,
-              visitor.checked_out_at ? `Out ${formatDateTime(visitor.checked_out_at)}` : null,
+              visitor.checked_in_at && visitor.checked_out_at
+                ? `Out ${formatDateTime(visitor.checked_out_at)}` : null,
             ]
               .filter(Boolean)
               .join(" · ")}
+          </p>
+          <p className="m-0 mt-0.5 break-words text-sm text-[#4A5B70]">
+            Gate: <span className="font-semibold">{visitor.gate_name ?? "Unassigned"}</span>
           </p>
         </div>
         <ActionButton
@@ -187,11 +181,9 @@ function VisitorItem({
 }
 
 export default function AdminDashboard() {
-  const { company, companyId, isLocked } = useCompanyProfile();
-  const { visitors, activeInsideCount, lifetimeCount, loading, reload, error } = useVisitorMetrics(
-    companyId,
-    isLocked
-  );
+  const { company, companyId, lock } = useCompanyProfile();
+  const { visitors, activeInsideCount, waitingCount, lifetimeCount, loading, reload, error } =
+    useVisitorMetrics(companyId, lock !== null);
 
   const [refreshing, setRefreshing] = useState(false);
   const [expandedId, setExpandedId] = useState<string | null>(null);
@@ -233,6 +225,7 @@ export default function AdminDashboard() {
       const haystack = [
         visitor.name,
         visitor.host_name,
+        visitor.gate_name,
         visitor.purpose,
         visitor.phone?.slice(-4),
         visitor.id_number?.slice(-4),
@@ -300,16 +293,7 @@ export default function AdminDashboard() {
 
       <div className="grid grid-cols-3 gap-2.5 sm:gap-4">
         <Stat label="Inside now" value={known ? activeInsideCount : null} icon={UserCheck} />
-        <Stat
-          label="Waiting"
-          value={
-            known
-              ? visitors.filter((visitor) => getVisitorState(visitor) === "waiting").length
-              : null
-          }
-          icon={Clock}
-          alert
-        />
+        <Stat label="Waiting" value={known ? waitingCount : null} icon={Clock} alert />
         <Stat label="All visitors" value={known ? lifetimeCount : null} icon={Users} />
       </div>
 
@@ -334,7 +318,7 @@ export default function AdminDashboard() {
             <SearchField
               id="log-search"
               label="Search the visitor log"
-              placeholder="Name, host, purpose, last 4 digits"
+              placeholder="Name, host, gate, last 4 digits"
               value={searchQuery}
               onChange={setSearchQuery}
               className="flex-1"
@@ -350,6 +334,7 @@ export default function AdminDashboard() {
                 <option value="waiting">Waiting</option>
                 <option value="on_site">Inside</option>
                 <option value="checked_out">Left</option>
+                <option value="no_entry">Did not enter</option>
               </select>
               <select
                 value={customFilter}

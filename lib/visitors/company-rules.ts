@@ -1,6 +1,6 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import { ApiAuthError } from "@/lib/api-auth";
-import { isCompanyLocked } from "@/lib/company-access";
+import { companyLock } from "@/lib/company-access";
 
 export type CustomField = { id: string; label: string };
 
@@ -15,7 +15,7 @@ export type CompanyRules = {
   customFields: CustomField[];
 };
 
-/** Loads what a visitor form needs. Refuses closed and locked companies. */
+/** Loads what a visitor form needs. Refuses closed and hard-locked companies. */
 export async function loadCompanyRules(
   supabase: SupabaseClient,
   companyId: string
@@ -23,14 +23,15 @@ export async function loadCompanyRules(
   const { data: company, error } = await supabase
     .from("companies")
     .select(
-      "name, is_locked, hard_locked, require_photo, ask_phone, ask_id, ask_host, ask_purpose, ask_vehicle, custom_fields"
+      "name, is_locked, hard_locked, subscription_status, require_photo, ask_phone, ask_id, ask_host, ask_purpose, ask_vehicle, custom_fields"
     )
     .eq("id", companyId)
     .is("deleted_at", null)
     .maybeSingle();
   if (error) throw error;
   if (!company) throw new ApiAuthError("Company not found.", 404);
-  if (isCompanyLocked(company)) {
+  // In a soft lock the gates keep working.
+  if (companyLock(company) === "hard") {
     throw new ApiAuthError("Visitor registration is paused for this building.", 423);
   }
 

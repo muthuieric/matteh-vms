@@ -1,6 +1,7 @@
 "use client";
 
-import { compressImage } from "@/lib/image-compression";
+import { compressIdPhoto, compressImage } from "@/lib/image-compression";
+import type { ScannedId } from "@/lib/visitors/id-card-text";
 import type { PublicCompanyConfig } from "@/lib/visitors/types";
 
 async function readError(response: Response, fallback: string): Promise<string> {
@@ -54,9 +55,29 @@ export class VisitorClient {
     );
   }
 
-  async postImage<T>(path: string, file: File, fallback: string): Promise<T> {
+  /** Reads the name and number from an ID card photo. */
+  async readId(file: File): Promise<ScannedId> {
+    const result = await this.postImage<{ data: ScannedId }>(
+      "/api/ocr",
+      await compressIdPhoto(file),
+      "The card could not be read. Type the details below."
+    );
+    return result.data;
+  }
+
+  /** Stores the visitor's photo and returns its key. */
+  async uploadPhoto(photo: File): Promise<string> {
+    const stored = await this.postImage<{ photoKey: string }>(
+      "/api/upload",
+      await compressImage(photo),
+      "The photo could not be saved. Try again."
+    );
+    return stored.photoKey;
+  }
+
+  private async postImage<T>(path: string, file: File, fallback: string): Promise<T> {
     const form = new FormData();
-    form.append("file", await compressImage(file));
+    form.append("file", file);
     form.append("companyId", this.companyId);
     return this.send<T>(path, { method: "POST", body: form }, fallback);
   }

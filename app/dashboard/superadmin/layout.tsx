@@ -15,7 +15,8 @@ import {
 } from "@/components/WorkspaceState";
 import { useToast } from "@/components/ui/toast";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
-import { BRAND_NAME, BRAND_SUPPORT_WHATSAPP } from "@/lib/brand";
+import { SupportPhoneLink } from "@/components/SupportPhoneLink";
+import { BRAND_NAME } from "@/lib/brand";
 import { AdminOtpGate } from "@/components/AdminOtpGate";
 import { isSignedOutError, userMessage } from "@/lib/user-message";
 import {
@@ -68,14 +69,7 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
             <Link href="/" className={actionButtonClass("primary")}>
               Go to the home page
             </Link>
-            <a
-              href={`https://wa.me/${BRAND_SUPPORT_WHATSAPP}`}
-              target="_blank"
-              rel="noopener noreferrer"
-              className={actionButtonClass("secondary")}
-            >
-              Contact support
-            </a>
+            <SupportPhoneLink button />
             <SignOutButton onSignOut={handleSignOut} />
           </>
         }

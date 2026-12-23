@@ -110,7 +110,7 @@ export default function SettingsPage() {
       <ConfirmDialog
         isOpen={removingLogo}
         title="Remove the logo?"
-        description="Your building's first letter is shown instead. You can add a logo again at any time."
+        description="Your building's initials are shown instead. You can add a logo again at any time."
         confirmLabel="Remove logo"
         busyLabel="Removing..."
         destructive

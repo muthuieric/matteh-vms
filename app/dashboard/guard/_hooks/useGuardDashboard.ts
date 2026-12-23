@@ -10,16 +10,27 @@ import { copyTextToClipboard } from "@/lib/clipboard";
 import { userMessage } from "@/lib/user-message";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useToast } from "@/components/ui/toast";
+import { readMissingDetails, type MissingDetails } from "../_components/MissingDetailsForm";
+import { kenyaDayStart } from "@/lib/visitors/dates";
 import { RESEND_COOLDOWN_SECONDS, type GateVisitor } from "@/lib/visitors/types";
 
-// Photo links last 15 minutes, so the list is reloaded before they expire.
-const REFRESH_MS = 10 * 60 * 1000;
+// Realtime announces a change at once. The list is also reloaded on a timer, so a missed
+// or broken Realtime connection cannot hide a visitor who is waiting.
+const REFRESH_UNCONFIRMED_MS = 15 * 1000;
+const REFRESH_LIVE_MS = 60 * 1000;
+// Photo links last 15 minutes. An earlier link is kept until it is this old, so that
+// photos are not downloaded again on every reload.
+const PHOTO_LINK_REUSE_MS = 8 * 60 * 1000;
+// A code works for 5 minutes. Within this time Verify reopens the code box for it.
+const CODE_REUSE_MS = 4 * 60 * 1000;
 const IDLE_LOCK_MS = 10 * 60 * 1000; // 10 minutes of inactivity
 
 export function useGuardDashboard() {
   const router = useRouter();
   const { toast } = useToast();
-  const { companyId, company, isLocked } = useCompanyProfile();
+  const { companyId, company, lock } = useCompanyProfile();
+  // In a soft lock the gate works as usual.
+  const isLocked = lock === "hard";
 
   const [visitors, setVisitors] = useState<GateVisitor[]>([]);
   const [loading, setLoading] = useState(true);
@@ -53,6 +64,8 @@ export function useGuardDashboard() {
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const knownIdsRef = useRef<Set<string> | null>(null);
+  const photoLinksRef = useRef(new Map<string, { url: string; at: number }>());
+  const refreshCountRef = useRef({ started: 0, shown: 0 });
 
   // Idle auto-lock for shared guard tablets: lock after inactivity and require re-auth.
   const resetIdleTimer = useCallback(() => {
@@ -86,18 +99,40 @@ export function useGuardDashboard() {
     };
   }, [idleLock, resetIdleTimer]);
 
-  const refreshVisitors = useCallback(async () => {
+  /** Quiet reloads run on a timer and leave the reload button alone. */
+  const refreshVisitors = useCallback(async ({ quiet = false } = {}) => {
     if (!companyId || isLocked) {
       setLoading(false);
       return;
     }
-    setRefreshing(true);
+    const request = ++refreshCountRef.current.started;
+    /** False when a later request was answered first: this answer is out of date. */
+    const isNewest = () => {
+      if (request < refreshCountRef.current.shown) return false;
+      refreshCountRef.current.shown = request;
+      return true;
+    };
+    if (!quiet) setRefreshing(true);
     try {
       const response = await authedFetch("/api/guard/visitors");
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "Today's visitors could not be loaded.");
+      if (!response.ok) throw new Error(result.error || "The visitors could not be loaded.");
 
-      const loaded = result.visitors as GateVisitor[];
+      if (!isNewest()) return;
+
+      const now = Date.now();
+      const links = new Map<string, { url: string; at: number }>();
+      const loaded = (result.visitors as GateVisitor[]).map((visitor) => {
+        if (!visitor.photo_url) return visitor;
+        const earlier = photoLinksRef.current.get(visitor.id);
+        const link =
+          earlier && now - earlier.at < PHOTO_LINK_REUSE_MS
+            ? earlier
+            : { url: visitor.photo_url, at: now };
+        links.set(visitor.id, link);
+        return { ...visitor, photo_url: link.url };
+      });
+      photoLinksRef.current = links;
       const known = knownIdsRef.current;
       const arrived = known
         ? loaded.filter((visitor) => visitor.status === "pending" && !known.has(visitor.id))
@@ -115,9 +150,9 @@ export function useGuardDashboard() {
         });
       }
     } catch (err) {
-      setLoadError(userMessage(err, "Check your connection and try again."));
+      if (isNewest()) setLoadError(userMessage(err, "Check your connection and try again."));
     } finally {
-      setRefreshing(false);
+      if (!quiet) setRefreshing(false);
       setLoading(false);
     }
   }, [companyId, isLocked, toast]);
@@ -126,12 +161,34 @@ export function useGuardDashboard() {
   useEffect(() => {
     if (!companyId || isLocked) return;
 
+    let active = true;
+    /** True once an event has arrived; being subscribed alone does not prove that they do. */
+    let live = false;
     let pending: ReturnType<typeof setTimeout> | undefined;
+    let timer: ReturnType<typeof setTimeout> | undefined;
     const scheduleRefresh = (delay: number) => {
       clearTimeout(pending);
       pending = setTimeout(() => void refreshVisitors(), delay);
     };
     scheduleRefresh(0);
+
+    const poll = () => {
+      timer = setTimeout(
+        async () => {
+          if (!document.hidden) await refreshVisitors({ quiet: true });
+          if (active) poll();
+        },
+        live ? REFRESH_LIVE_MS : REFRESH_UNCONFIRMED_MS
+      );
+    };
+    poll();
+
+    // A tablet that wakes up or comes back online may have missed events.
+    const catchUp = () => {
+      if (!document.hidden) scheduleRefresh(0);
+    };
+    document.addEventListener("visibilitychange", catchUp);
+    window.addEventListener("online", catchUp);
 
     const channel = supabase
       .channel(`guard-dashboard-${companyId}`)
@@ -143,14 +200,28 @@ export function useGuardDashboard() {
           table: "visitor_status",
           filter: `company_id=eq.${companyId}`,
         },
-        () => scheduleRefresh(300)
+        () => {
+          live = true;
+          scheduleRefresh(300);
+        }
       )
-      .subscribe();
-    const interval = setInterval(() => void refreshVisitors(), REFRESH_MS);
+      .subscribe((status, error) => {
+        if (!active) return;
+        if (status === "SUBSCRIBED") {
+          // Whatever happened while the connection was being made.
+          scheduleRefresh(0);
+          return;
+        }
+        live = false;
+        console.warn("Live visitor updates are off, reloading on a timer:", status, error?.message);
+      });
 
     return () => {
+      active = false;
       clearTimeout(pending);
-      clearInterval(interval);
+      clearTimeout(timer);
+      document.removeEventListener("visibilitychange", catchUp);
+      window.removeEventListener("online", catchUp);
       void supabase.removeChannel(channel);
     };
   }, [companyId, isLocked, refreshVisitors]);
@@ -172,6 +243,9 @@ export function useGuardDashboard() {
   const handleUnlock = async () => {
     await handleLogout();
   };
+
+  /** Set when the server refused a check-in because required details are missing. */
+  const [missingDetails, setMissingDetails] = useState<MissingDetails | null>(null);
 
   const [busyIds, setBusyIds] = useState<ReadonlySet<string>>(new Set());
   const busyRef = useRef(new Set<string>());
@@ -199,6 +273,11 @@ export function useGuardDashboard() {
           body: init.body ? JSON.stringify(init.body) : undefined,
         });
         const result = await response.json().catch(() => ({}));
+        const missing = readMissingDetails(result);
+        if (missing) {
+          setMissingDetails(missing);
+          return false;
+        }
         if (!response.ok) throw new Error(result.error || "Please try again.");
         toast({ type: "success", title: messages.success });
         await refreshVisitors();
@@ -216,6 +295,12 @@ export function useGuardDashboard() {
     },
     [markBusy, refreshVisitors, toast]
   );
+
+  const handleDetailsSaved = useCallback(async () => {
+    setMissingDetails(null);
+    toast({ type: "success", title: "Details saved", description: "You can check the visitor in now." });
+    await refreshVisitors();
+  }, [refreshVisitors, toast]);
 
   const startVerification = useCallback((id: string | null) => {
     setVerifyingId(id);
@@ -240,7 +325,7 @@ export function useGuardDashboard() {
         const response = await authedFetch(`/api/visitors/${visitor.id}/code`, { method: "POST" });
         const result = await response.json().catch(() => ({}));
         // Set even when the SMS provider did not answer, as the text may still arrive.
-        if (result.resendAfter) awaitCode(visitor.id);
+        if (result.resendAfter || result.code === "code_recently_sent") awaitCode(visitor.id);
         if (!response.ok) throw new Error(result.error || "Please try again.");
         toast({ type: "success", title: `Code sent to ${visitor.phone}` });
       } catch (err) {
@@ -256,25 +341,30 @@ export function useGuardDashboard() {
     [awaitCode, toast]
   );
 
-  /** The server texts the code while registering, so the guard goes straight to typing it. */
+  /** Texts the visitor a code and opens the box to type it in. */
+  const handleVerify = useCallback(
+    (visitor: GateVisitor) => {
+      const readyAt = resendReadyAt[visitor.id];
+      // After Cancel, the code the visitor already has still works.
+      if (readyAt && Date.now() < readyAt + CODE_REUSE_MS) startVerification(visitor.id);
+      else void handleSendOTP(visitor);
+    },
+    [handleSendOTP, resendReadyAt, startVerification]
+  );
+
+  /** The visitor joins the same queue as those who registered on their own phone. */
   const handleVisitorAdded = useCallback(
-    (added: { id: string; codeSent: boolean | null }) => {
-      if (added.codeSent !== null) awaitCode(added.id);
-      if (added.codeSent === false) {
-        toast({
-          type: "warning",
-          title: "Visitor added, code not sent",
-          description: "Use Resend code to try again.",
-        });
-      } else {
-        toast({
-          type: "success",
-          title: added.codeSent ? "Visitor added, code sent" : "Visitor added",
-        });
-      }
+    (added: { id: string }) => {
+      // The guard has just typed the form, so this is not announced as a new arrival.
+      knownIdsRef.current?.add(added.id);
+      toast({
+        type: "success",
+        title: "Visitor added",
+        description: "Press Verify to let them in.",
+      });
       void refreshVisitors();
     },
-    [awaitCode, refreshVisitors, toast]
+    [refreshVisitors, toast]
   );
 
   const handleConfirmOTP = useCallback(
@@ -388,7 +478,9 @@ export function useGuardDashboard() {
     );
   }, [gateLink, toast]);
 
-  const totalToday = visitors.length;
+  // Visitors from earlier days who have not checked out are in the list too.
+  const dayStart = kenyaDayStart().getTime();
+  const totalToday = visitors.filter((v) => Date.parse(v.created_at) >= dayStart).length;
   const checkedInCount = visitors.filter((v) => v.status === "checked_in").length;
   const pendingCount = visitors.filter((v) => v.status !== "checked_in").length;
 
@@ -423,6 +515,7 @@ export function useGuardDashboard() {
     idleLock,
     handleUnlock,
     handleSendOTP,
+    handleVerify,
     handleVisitorAdded,
     handleConfirmOTP,
     handleCheckInWithoutCode,
@@ -430,5 +523,8 @@ export function useGuardDashboard() {
     handlePrintQr,
     handleCopyLink,
     handleDeleteVisitor,
+    missingDetails,
+    setMissingDetails,
+    handleDetailsSaved,
   };
 }

@@ -7,6 +7,7 @@ import { PageHeader } from "@/components/PageHeader";
 import { ActionButton } from "@/components/ui/action-button";
 import { ConfirmDialog } from "@/components/ui/dialogs";
 import { FilterButtons, Panel, SearchField } from "@/components/ui/list-tools";
+import { Modal } from "@/components/ui/modal";
 import { Stat } from "@/components/ui/stat";
 import { EmptyState, LoadError, SkeletonRows } from "@/components/ui/states";
 import { isDialogOpen } from "@/hooks/useDialogFocus";
@@ -14,8 +15,8 @@ import type { GateVisitor } from "@/lib/visitors/types";
 import { EnlargedPhoto } from "./_components/EnlargedPhoto";
 import { HeaderActions } from "./_components/HeaderActions";
 import { InfoModal } from "./_components/InfoModal";
+import { MissingDetailsForm } from "./_components/MissingDetailsForm";
 import { QrModal } from "./_components/QrModal";
-import { ScanPassModal } from "./_components/ScanPassModal";
 import { ShortcutsModal } from "./_components/ShortcutsModal";
 import { VisitorList } from "./_components/VisitorList";
 import { useGuardDashboard } from "./_hooks/useGuardDashboard";
@@ -26,7 +27,7 @@ const FILTERS = [
   { value: "checked_in", label: "Inside" },
 ] as const;
 
-type OpenWindow = "add" | "scan" | "qr" | "shortcuts" | null;
+type OpenWindow = "add" | "qr" | "shortcuts" | null;
 
 export default function GuardDashboard() {
   const {
@@ -57,6 +58,7 @@ export default function GuardDashboard() {
     checkedInCount,
     pendingCount,
     handleSendOTP,
+    handleVerify,
     handleVisitorAdded,
     handleConfirmOTP,
     handleCheckInWithoutCode,
@@ -67,6 +69,9 @@ export default function GuardDashboard() {
     refreshVisitors,
     idleLock,
     handleUnlock,
+    missingDetails,
+    setMissingDetails,
+    handleDetailsSaved,
   } = useGuardDashboard();
 
   const [openWindow, setOpenWindow] = useState<OpenWindow>(null);
@@ -87,7 +92,6 @@ export default function GuardDashboard() {
       const actions: Record<string, () => void> = {
         f: () => searchInputRef.current?.focus(),
         n: () => setOpenWindow("add"),
-        s: () => setOpenWindow("scan"),
         q: () => setOpenWindow("qr"),
         r: () => void refreshVisitors(),
         "1": () => setStatusFilter("all"),
@@ -147,7 +151,6 @@ export default function GuardDashboard() {
         actions={
           <HeaderActions
             onShowQr={() => setOpenWindow("qr")}
-            onScanPass={() => setOpenWindow("scan")}
             onAddVisitor={() => setOpenWindow("add")}
             onShowShortcuts={() => setOpenWindow("shortcuts")}
           />
@@ -170,7 +173,7 @@ export default function GuardDashboard() {
       )}
 
       <Panel
-        title="Today's visitors"
+        title="Waiting and inside"
         tools={
           <>
             <SearchField
@@ -227,7 +230,8 @@ export default function GuardDashboard() {
             resendReadyAt={resendReadyAt}
             otpInput={otpInput}
             setOtpInput={setOtpInput}
-            onVerify={startVerification}
+            onVerify={handleVerify}
+            onCancelVerify={() => startVerification(null)}
             onCheckInWithoutCode={handleCheckInWithoutCode}
             onDelete={setRemoveTarget}
           />
@@ -255,8 +259,20 @@ export default function GuardDashboard() {
           }}
         />
       )}
-      {openWindow === "scan" && (
-        <ScanPassModal onClose={closeWindow} onCheckedIn={refreshVisitors} />
+      {missingDetails && company?.id && (
+        <Modal
+          eyebrow={visitors.find((visitor) => visitor.id === missingDetails.visitorId)?.name}
+          title="Details are missing"
+          onClose={() => setMissingDetails(null)}
+          closeOnBackdrop={false}
+        >
+          <MissingDetailsForm
+            companyId={company.id}
+            {...missingDetails}
+            submitLabel="Save details"
+            onSaved={handleDetailsSaved}
+          />
+        </Modal>
       )}
       {openWindow === "qr" && gateLink && (
         <QrModal

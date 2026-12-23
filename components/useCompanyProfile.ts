@@ -2,7 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
-import { isCompanyLocked } from "@/lib/company-access";
+import { companyLock, type CompanyLock } from "@/lib/company-access";
 import { supabase } from "@/lib/supabase";
 import { isLockBrokenError } from "@/lib/supabase-error-handler";
 
@@ -46,7 +46,7 @@ export interface UseCompanyProfileResult {
   profile: UserProfile | null;
   company: CompanyRecord | null;
   companyId: string | null;
-  isLocked: boolean;
+  lock: CompanyLock;
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
@@ -182,14 +182,14 @@ export function useCompanyProfileState(): UseCompanyProfileResult {
   }, [loadProfileAndCompany]);
 
   const companyId = profile?.company_id ?? company?.id ?? null;
-  const isLocked = isCompanyLocked(company);
+  const lock = companyLock(company);
 
   return {
     user,
     profile,
     company,
     companyId,
-    isLocked,
+    lock,
     loading,
     error,
     refresh: loadProfileAndCompany,

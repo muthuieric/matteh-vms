@@ -11,11 +11,12 @@ Act 2019.
 | --- | --- | --- |
 | Minimisation | A form only stores the fields the company has switched on | `lib/visitors/service.ts` |
 | Security | Phone, ID and vehicle numbers are stored encrypted (AES-256-GCM), with a keyed hash for matching | `lib/crypto-fields.ts` |
+| Security | Answers to a building's own questions are stored encrypted. Labels that ask for ID, phone, health or bank details are refused | `lib/crypto-fields.ts`, `lib/visitors/sensitive-labels.ts` |
 | Security | Photos are private objects. Staff get a link that lasts 15 minutes | `lib/storage.ts` |
 | Security | Visitor and admin codes are stored as keyed hashes with limited attempts | `lib/visitors/codes.ts`, `lib/auth/otp.ts` |
 | Access | Every route checks the role and company. Admins also need an emailed code | `lib/api-auth.ts` |
 | Retention | Every visitor row has a deletion date (`delete_after`, 180 days by default). Photos go after `photo_delete_after` (7 days by default) | `supabase/migrations/0012_privacy.sql` |
-| Retention | A nightly job erases what is due, including photo files, expired codes and login history older than 90 days | `lib/retention-cleanup.ts`, `vercel.json` |
+| Retention | A nightly job erases what is due, including photo files, expired codes and login history older than 90 days. A visit that was never checked out is erased on its deletion date too, with its photo, and stays listed as "Erased visitor" until a guard checks it out | `lib/retention-cleanup.ts`, `vercel.json`, `0016` |
 | Accountability | `audit_logs` is append-only, holds ids and codes only, and survives deletion of the company | `lib/audit-log.ts`, `0012` |
 | Breach response | 72-hour runbook | `docs/runbooks/odpc-breach-72-hours.md` |
 
@@ -26,7 +27,7 @@ A company admin or super admin handles these. Confirm the person's identity firs
 | Right | Request |
 | --- | --- |
 | Access | `GET /api/data-subject/export?visitorId=…` returns the decrypted record, linked reports and restrictions, and the ids of other visits with the same phone or ID number |
-| Correction | `POST /api/data-subject/correct` with `visitorId` and the fields to change |
+| Correction | `POST /api/data-subject/correct` with `visitorId` and the fields to change; answers go in `customData` as `{ "fieldId": "answer" }` |
 | Erasure | `POST /api/data-subject/delete` with `visitorId` and an optional reason code |
 
 Erasure removes the name, host, purpose, answers, identifiers, codes, passes,
@@ -37,9 +38,13 @@ erased with a visit; an admin removes them separately.
 ## Open points
 
 - There is no screen for data-subject requests yet; the routes above are called directly.
-- Names, purposes, form answers and incident text are not encrypted.
-- ID photos for scanning are sent to OCR.space, outside Kenya. Counsel must review
-  the transfer, the processor contracts (OCR.space, Supabase, Cloudflare, Resend,
-  Onfon) and the retention periods.
+- Names, purposes and incident text are not encrypted.
+- Answers to custom questions from before encryption stay in plain text until
+  `scripts/backfill-custom-data.mjs --apply` has run.
+- ID photos for scanning are sent to Google Cloud Vision, outside Kenya, once the consent
+  box is ticked. The EU endpoint processes them in the European Union, in memory, and Google
+  does not use them for training. The app does not store them. Counsel must review the
+  transfer, the wording of the terms on the form, the processor contracts (Google, Supabase,
+  Cloudflare, Resend, Onfon) and the retention periods.
 - Confirm ODPC registration as controller, processor, or both.
 - Expired restricted-person entries become inactive but are kept until deleted.

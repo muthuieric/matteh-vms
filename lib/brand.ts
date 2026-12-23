@@ -1,7 +1,10 @@
 export const BRAND_NAME = "Matteh VMS";
 export const BRAND_TAGLINE = "Security & Visitor Management";
 export const BRAND_DOMAIN = "https://matteh-vms.co.ke";
-export const BRAND_SUPPORT_WHATSAPP = "254706123513";
+/** The one support number, for calls and WhatsApp. */
+export const BRAND_SUPPORT_PHONE = "+254717691117";
+export const BRAND_SUPPORT_PHONE_LABEL = "+254 717 691 117";
+export const BRAND_SUPPORT_WHATSAPP = BRAND_SUPPORT_PHONE.slice(1);
 
 export const PRICING_SUMMARY = {
   basic: {

@@ -7,6 +7,7 @@ import { VISIT_CODE_LENGTH } from "@/components/CodeField";
 import { ActionButton } from "@/components/ui/action-button";
 import { StatusBadge } from "@/components/ui/list-tools";
 import { EmptyState } from "@/components/ui/states";
+import { kenyaDayStart } from "@/lib/visitors/dates";
 import type { GateVisitor } from "@/lib/visitors/types";
 import { ResendCodeButton } from "./ResendCodeButton";
 
@@ -20,7 +21,9 @@ interface VisitorActions {
   onCheckOut: (visitor: GateVisitor) => void | Promise<unknown>;
   onDelete: (visitor: GateVisitor) => void;
   onEnlargePhoto: (photo: { url: string; name: string }) => void;
-  onVerify: (visitorId: string | null) => void;
+  /** Texts a code to the visitor and opens the code box. */
+  onVerify: (visitor: GateVisitor) => void;
+  onCancelVerify: () => void;
   verifyingId: string | null;
   sendingOtpId: string | null;
   /** The visitors with a check-in, check-out or removal under way. */
@@ -49,9 +52,20 @@ function matches(visitor: GateVisitor, searchTerm: string, statusFilter: StatusF
     visitor.phone,
     visitor.id_number,
     visitor.host_name,
+    visitor.gate_name,
     visitor.vehicle_reg,
     ...Object.values(visitor.custom_data ?? {}),
   ].some((value) => typeof value === "string" && value.toLowerCase().includes(query));
+}
+
+/** The time, with the date for a visitor who is still inside from an earlier day. */
+function registeredAt(value: string): string {
+  const date = new Date(value);
+  return date.toLocaleString("en-GB", {
+    ...(date < kenyaDayStart() ? { day: "numeric", month: "short" } : {}),
+    hour: "2-digit",
+    minute: "2-digit",
+  });
 }
 
 function hasDetails(visitor: GateVisitor): boolean {
@@ -75,8 +89,8 @@ export function VisitorList({
     return (
       <EmptyState
         icon={UserPlus}
-        title="No visitors yet today"
-        description="Register the first one, or let visitors scan the gate QR code."
+        title="Nobody is waiting or inside"
+        description="Register a visitor, or let visitors scan the gate QR code."
         action={<ActionButton onClick={onAddVisitor}>New visitor</ActionButton>}
       />
     );
@@ -117,6 +131,7 @@ function VisitorRow({
   onDelete,
   onEnlargePhoto,
   onVerify,
+  onCancelVerify,
   verifyingId,
   sendingOtpId,
   busyIds,
@@ -162,24 +177,22 @@ function VisitorRow({
               {visitor.name}
             </span>
             {waiting ? (
-              <StatusBadge tone="waiting">
-                {visitor.status === "pre_registered" ? "Expected today" : "Waiting"}
-              </StatusBadge>
+              <StatusBadge tone="waiting">Waiting</StatusBadge>
             ) : (
               <StatusBadge tone="good">Inside</StatusBadge>
             )}
           </p>
           <p className="m-0 mt-1 text-sm text-[#4A5B70]">
             {[
-              new Date(visitor.created_at).toLocaleTimeString("en-GB", {
-                hour: "2-digit",
-                minute: "2-digit",
-              }),
+              registeredAt(visitor.created_at),
               visitor.phone,
               visitor.id_number ? `ID ${visitor.id_number}` : null,
             ]
               .filter(Boolean)
               .join(" · ")}
+          </p>
+          <p className="m-0 mt-0.5 break-words text-sm text-[#4A5B70]">
+            Host: {visitor.host_name ?? "not given"} · Gate: {visitor.gate_name ?? "not set"}
           </p>
         </div>
         {hasDetails(visitor) && (
@@ -212,7 +225,7 @@ function VisitorRow({
           onCode={setOtpInput}
           busy={busy}
           onConfirm={() => void onConfirmOTP(visitor)}
-          onCancel={() => onVerify(null)}
+          onCancel={onCancelVerify}
           resend={
             visitor.can_receive_code ? (
               <ResendCodeButton
@@ -227,31 +240,23 @@ function VisitorRow({
         <div className="grid grid-cols-2 gap-2 sm:flex xl:shrink-0">
           {visitor.can_receive_code ? (
             <ActionButton
-              onClick={() => onSendOTP(visitor)}
+              onClick={() => onVerify(visitor)}
               busy={sending}
-              busyLabel="Sending..."
+              busyLabel="Sending code..."
               disabled={busy}
-              className="col-span-2"
+              aria-label={`Verify ${visitor.name}: send an SMS code`}
             >
-              Send SMS code
+              Verify
             </ActionButton>
           ) : (
             <ActionButton
               onClick={() => void onCheckInWithoutCode(visitor)}
               busy={busy}
               busyLabel="Checking in..."
-              className="col-span-2"
             >
               Check in without code
             </ActionButton>
           )}
-          <ActionButton
-            tone="secondary"
-            disabled={busy || sending}
-            onClick={() => onVerify(visitor.id)}
-          >
-            Enter code
-          </ActionButton>
           <ActionButton
             tone="dangerOutline"
             disabled={busy || sending}

@@ -31,6 +31,33 @@ const apiRatelimit = redis
     })
   : null;
 
+const LIMITER_ALERT_EVERY_MS = 60_000;
+let lastLimiterAlert = 0;
+
+/**
+ * Null when Upstash answers with an error (quota used up, token revoked). The request
+ * then goes on without this limit: a broken limiter must not close the gate or stop
+ * PayHero callbacks. Routes that need a limit also have their own (lib/rate-limit.ts).
+ */
+async function checkLimit(limiter: Ratelimit, scope: "auth" | "api", ip: string) {
+  try {
+    return await limiter.limit(`${scope}:${ip}`);
+  } catch (error) {
+    const now = Date.now();
+    if (now - lastLimiterAlert >= LIMITER_ALERT_EVERY_MS) {
+      lastLimiterAlert = now;
+      // Upstash repeats the command, which holds the caller's address. Leave that out.
+      const message = error instanceof Error ? error.message.split(", command was")[0] : "unknown";
+      console.error(
+        JSON.stringify({ level: "error", event: "rate_limiter_unavailable", scope, message })
+      );
+    }
+    return null;
+  }
+}
+
+// This counts loads of these pages, not password attempts: the browser signs in with
+// Supabase directly. See docs/runbooks/login-protection.md.
 const AUTH_ROUTES = ["/login", "/register", "/forgot-password", "/reset-password"];
 
 // Public API routes that do not require bearer-token auth (rate-limited/signature protected)
@@ -60,8 +87,10 @@ export async function proxy(request: NextRequest) {
   const response = NextResponse.next();
 
   // --- Auth route rate limiting ---
-  if (isAuthRoute(pathname) && ratelimit) {
-    const { success, limit, remaining, reset } = await ratelimit.limit(`auth:${ip}`);
+  const authLimit =
+    isAuthRoute(pathname) && ratelimit ? await checkLimit(ratelimit, "auth", ip) : null;
+  if (authLimit) {
+    const { success, limit, remaining, reset } = authLimit;
     response.headers.set("X-RateLimit-Limit", String(limit));
     response.headers.set("X-RateLimit-Remaining", String(remaining));
     response.headers.set("X-RateLimit-Reset", String(Math.ceil(reset / 1000)));
@@ -81,8 +110,10 @@ export async function proxy(request: NextRequest) {
   }
 
   // --- API route rate limiting ---
-  if (pathname.startsWith("/api/") && apiRatelimit) {
-    const { success, limit, remaining, reset } = await apiRatelimit.limit(`api:${ip}`);
+  const apiLimit =
+    pathname.startsWith("/api/") && apiRatelimit ? await checkLimit(apiRatelimit, "api", ip) : null;
+  if (apiLimit) {
+    const { success, limit, remaining, reset } = apiLimit;
     response.headers.set("X-RateLimit-Limit", String(limit));
     response.headers.set("X-RateLimit-Remaining", String(remaining));
     response.headers.set("X-RateLimit-Reset", String(Math.ceil(reset / 1000)));

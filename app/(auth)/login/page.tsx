@@ -6,6 +6,7 @@ import { useRouter } from "next/navigation";
 import { ArrowLeft, ArrowRight } from "lucide-react";
 import { AuthBrandAside } from "@/components/AuthBrandAside";
 import { AuthSplitLayout } from "@/components/AuthSplitLayout";
+import { useCaptcha } from "@/components/Captcha";
 import { PasswordInput } from "@/components/PasswordInput";
 import { ActionButton } from "@/components/ui/action-button";
 import { controlClass, Field, focusFirstInvalid } from "@/components/ui/field";
@@ -31,6 +32,7 @@ export default function LoginPage() {
   const [fieldErrors, setFieldErrors] = useState<{ email?: string; password?: string }>({});
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const captcha = useCaptcha();
 
   const handleLogin = async (event: React.FormEvent) => {
     event.preventDefault();
@@ -51,6 +53,11 @@ export default function LoginPage() {
       return;
     }
 
+    if (captcha.problem) {
+      setError(captcha.problem);
+      return;
+    }
+
     setLoading(true);
     // Stays true while the dashboard opens, so the form cannot be sent twice.
     let opening = false;
@@ -58,6 +65,7 @@ export default function LoginPage() {
       const { data, error: authError } = await supabase.auth.signInWithPassword({
         email: email.trim(),
         password,
+        options: { captchaToken: captcha.token },
       });
       if (authError) throw authError;
 
@@ -85,7 +93,10 @@ export default function LoginPage() {
         setError(userMessage(err, "Sign-in did not work. Try again in a moment."));
       }
     } finally {
-      if (!opening) setLoading(false);
+      if (!opening) {
+        setLoading(false);
+        captcha.reset();
+      }
     }
   };
 
@@ -146,6 +157,8 @@ export default function LoginPage() {
               />
             )}
           </Field>
+
+          {captcha.field}
 
           <ActionButton type="submit" size="lg" busy={loading} busyLabel="Signing in...">
             Sign in <ArrowRight aria-hidden="true" />

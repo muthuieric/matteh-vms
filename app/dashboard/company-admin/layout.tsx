@@ -28,28 +28,19 @@ import {
 } from "@/components/WorkspaceState";
 import { useToast } from "@/components/ui/toast";
 import { BRAND_NAME } from "@/lib/brand";
+import { SupportPhoneLink } from "@/components/SupportPhoneLink";
+import { isAdminPageOpen } from "@/lib/company-access";
 import { AdminOtpGate } from "@/components/AdminOtpGate";
 import { isSignedOutError, userMessage } from "@/lib/user-message";
 
 const BILLING_PATH = "/dashboard/company-admin/billing";
 const SUPPORT_PATH = "/dashboard/company-admin/support";
 
-// A locked company must still be able to pay and to ask for help.
-const LOCKED_PATHS = [
-  BILLING_PATH,
-  "/dashboard/company-admin/payment-success",
-  SUPPORT_PATH,
-];
-
-function isAllowedWhileLocked(path: string): boolean {
-  return LOCKED_PATHS.some((allowed) => path === allowed || path.startsWith(`${allowed}/`));
-}
-
 export default function CompanyAdminLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
   const pathname = usePathname();
   const { toast } = useToast();
-  const { user, company, isLocked, loading, error, refresh } = useCompanyProfile();
+  const { user, company, lock, loading, error, refresh } = useCompanyProfile();
 
   const navItems: DashboardNavItem[] = useMemo(
     () => [
@@ -125,70 +116,78 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
   if (error) return <WorkspaceError error={error} onRetry={refresh} onSignOut={handleSignOut} />;
 
   const companyName = company?.name || BRAND_NAME;
-  const heldByMatteh = Boolean(company?.hard_locked);
 
-  if (isLocked && !isAllowedWhileLocked(pathname)) {
+  if (!isAdminPageOpen(pathname, lock)) {
+    // Billing first: paying is how a soft lock ends.
+    const openPages = navItems
+      .filter((item) => isAdminPageOpen(item.href, lock))
+      .sort((a, b) => Number(b.href === BILLING_PATH) - Number(a.href === BILLING_PATH));
     return (
       <LockedWorkspace
         companyName={companyName}
         actions={
           <>
-            <Link
-              href={heldByMatteh ? SUPPORT_PATH : BILLING_PATH}
-              className={actionButtonClass("primary")}
-            >
-              {heldByMatteh ? (
-                "Contact support"
-              ) : (
-                <>
-                  <CreditCard aria-hidden="true" /> See what is due and pay
-                </>
-              )}
-            </Link>
-            <Link
-              href={heldByMatteh ? BILLING_PATH : SUPPORT_PATH}
-              className={actionButtonClass("secondary")}
-            >
-              {heldByMatteh ? "Open billing" : "Contact support"}
-            </Link>
+            {openPages.map((page, index) => (
+              <Link
+                key={page.href}
+                href={page.href}
+                className={actionButtonClass(index === 0 ? "primary" : "secondary")}
+              >
+                <page.icon aria-hidden="true" /> {page.label}
+              </Link>
+            ))}
+            <SupportPhoneLink button />
             <SignOutButton onSignOut={handleSignOut} />
           </>
         }
       >
-        <p className="m-0">Guards cannot check visitors in while the account is locked.</p>
-        {heldByMatteh ? (
-          <p className="m-0">
-            The {BRAND_NAME} team placed this hold, so a payment alone does not remove it. Contact
-            support to find out what is needed.
-          </p>
+        {lock === "soft" ? (
+          <>
+            <p className="m-0">
+              Your gates still work: guards can check visitors in and out. This page and the rest of
+              your dashboard are closed until the account is unlocked.
+            </p>
+            <p className="m-0">
+              To unlock it, open Billing and pay what is due. The account opens as soon as M-Pesa
+              confirms the payment. If nothing is due, contact us.
+            </p>
+          </>
         ) : (
-          <p className="m-0">
-            This usually means a payment is due. The account opens again as soon as M-Pesa confirms
-            it. If you have just registered, your account may still be waiting for approval.
-          </p>
+          <>
+            <p className="m-0">Guards cannot check visitors in while the account is locked.</p>
+            <p className="m-0">
+              Only the {BRAND_NAME} team can remove this lock; a payment alone does not. If you have
+              just registered, your account is waiting for approval. Contact us to find out what is
+              needed.
+            </p>
+          </>
         )}
       </LockedWorkspace>
     );
   }
 
-  const lockBanner = isLocked ? (
+  const lockBanner = lock ? (
     <Notice
       tone="error"
       title={`${companyName} is locked`}
       action={
-        pathname === BILLING_PATH && !heldByMatteh ? null : (
-          <Link
-            href={heldByMatteh ? SUPPORT_PATH : BILLING_PATH}
-            className={actionButtonClass("secondary", "sm")}
-          >
-            {heldByMatteh ? "Contact support" : "Go to billing"}
+        lock === "hard" || pathname === BILLING_PATH ? (
+          pathname === SUPPORT_PATH ? null : (
+            <Link href={SUPPORT_PATH} className={actionButtonClass("secondary", "sm")}>
+              Contact support
+            </Link>
+          )
+        ) : (
+          <Link href={BILLING_PATH} className={actionButtonClass("secondary", "sm")}>
+            Go to billing
           </Link>
         )
       }
     >
-      {heldByMatteh
-        ? `Visitor check-ins are paused by the ${BRAND_NAME} team. A payment alone does not remove this hold.`
-        : "Visitor check-ins are paused. If a payment is due, the account opens again as soon as M-Pesa confirms it."}
+      {lock === "soft"
+        ? "Your gates still work. You can open Billing, Support, Building Rules and Departments. To unlock the rest, pay what is due in Billing"
+        : `Visitor check-ins are paused by the ${BRAND_NAME} team. A payment alone does not remove this lock`}
+      . Help: <SupportPhoneLink />
     </Notice>
   ) : null;
 
@@ -206,7 +205,8 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
       <DashboardShell
         title={company?.name || BRAND_NAME}
         subtitle="Company Admin"
-        navItems={isLocked ? navItems.filter((item) => isAllowedWhileLocked(item.href)) : navItems}
+        company={company}
+        navItems={navItems.filter((item) => isAdminPageOpen(item.href, lock))}
         banner={lockBanner}
         sidebarFooter={sidebarFooter}
         onSignOut={handleSignOut}
