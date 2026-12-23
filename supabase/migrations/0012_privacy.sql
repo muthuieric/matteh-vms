@@ -206,3 +206,149 @@ REVOKE ALL ON FUNCTION public.unreferenced_photo_keys(text[]) FROM PUBLIC, anon,
 GRANT EXECUTE ON FUNCTION public.erase_visitor(uuid, text, uuid, text) TO service_role;
 GRANT EXECUTE ON FUNCTION public.visitor_photos_due(integer) TO service_role;
 GRANT EXECUTE ON FUNCTION public.unreferenced_photo_keys(text[]) TO service_role;
+
+-- ---------- Realtime signals ----------
+-- Dashboards listen to these two tables. They say that something changed and
+-- hold ids and a status only; the details come from the API, which checks the
+-- role and the admin code.
+CREATE TABLE IF NOT EXISTS public.visitor_status (
+  visitor_id uuid PRIMARY KEY,
+  company_id uuid NOT NULL REFERENCES public.companies(id) ON DELETE CASCADE,
+  gate_id uuid,
+  status text NOT NULL,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX IF NOT EXISTS idx_visitor_status_company ON public.visitor_status (company_id);
+CREATE INDEX IF NOT EXISTS idx_visitor_status_updated ON public.visitor_status (updated_at);
+
+CREATE TABLE IF NOT EXISTS public.company_activity (
+  company_id uuid PRIMARY KEY REFERENCES public.companies(id) ON DELETE CASCADE,
+  updated_at timestamptz NOT NULL DEFAULT now()
+);
+
+ALTER TABLE public.visitor_status ENABLE ROW LEVEL SECURITY;
+ALTER TABLE public.company_activity ENABLE ROW LEVEL SECURITY;
+REVOKE ALL ON public.visitor_status, public.company_activity FROM PUBLIC, anon, authenticated;
+GRANT SELECT ON public.visitor_status, public.company_activity TO authenticated;
+GRANT ALL ON public.visitor_status, public.company_activity TO service_role;
+
+DROP POLICY IF EXISTS "visitor_status_staff_select" ON public.visitor_status;
+CREATE POLICY "visitor_status_staff_select" ON public.visitor_status
+  FOR SELECT TO authenticated USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles p
+      WHERE p.id = (SELECT auth.uid())
+        AND p.company_id = visitor_status.company_id
+        AND p.role::text IN ('company_admin', 'guard')
+        AND p.is_archived IS NOT TRUE
+    )
+  );
+DROP POLICY IF EXISTS "company_activity_super_admin_select" ON public.company_activity;
+CREATE POLICY "company_activity_super_admin_select" ON public.company_activity
+  FOR SELECT TO authenticated USING (
+    EXISTS (
+      SELECT 1 FROM public.profiles p
+      WHERE p.id = (SELECT auth.uid())
+        AND p.role::text IN ('super_admin', 'superadmin')
+        AND p.is_archived IS NOT TRUE
+    )
+  );
+
+CREATE OR REPLACE FUNCTION public.signal_visitor_status()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+BEGIN
+  -- Realtime cannot filter deletions by company, so a deletion is a status.
+  IF TG_OP = 'DELETE' THEN
+    UPDATE public.visitor_status SET status = 'deleted', updated_at = now()
+     WHERE visitor_id = OLD.id;
+    RETURN NULL;
+  END IF;
+  INSERT INTO public.visitor_status (visitor_id, company_id, gate_id, status)
+  VALUES (NEW.id, NEW.company_id, NEW.gate_id, NEW.status::text)
+  ON CONFLICT (visitor_id) DO UPDATE
+    SET company_id = EXCLUDED.company_id, gate_id = EXCLUDED.gate_id,
+        status = EXCLUDED.status, updated_at = now();
+  RETURN NULL;
+END;
+$$;
+DROP TRIGGER IF EXISTS visitors_signal_status ON public.visitors;
+CREATE TRIGGER visitors_signal_status
+  AFTER INSERT OR DELETE OR UPDATE OF status, gate_id, host_confirmed ON public.visitors
+  FOR EACH ROW EXECUTE FUNCTION public.signal_visitor_status();
+
+CREATE OR REPLACE FUNCTION public.signal_company_activity()
+RETURNS trigger
+LANGUAGE plpgsql
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+DECLARE
+  v_company_id uuid := (to_jsonb(NEW) ->> TG_ARGV[0])::uuid;
+BEGIN
+  IF v_company_id IS NOT NULL THEN
+    INSERT INTO public.company_activity (company_id) VALUES (v_company_id)
+    ON CONFLICT (company_id) DO UPDATE SET updated_at = now();
+  END IF;
+  RETURN NULL;
+END;
+$$;
+DROP TRIGGER IF EXISTS companies_signal_activity ON public.companies;
+CREATE TRIGGER companies_signal_activity
+  AFTER INSERT OR UPDATE ON public.companies
+  FOR EACH ROW EXECUTE FUNCTION public.signal_company_activity('id');
+DROP TRIGGER IF EXISTS transactions_signal_activity ON public.transactions;
+CREATE TRIGGER transactions_signal_activity
+  AFTER INSERT OR UPDATE ON public.transactions
+  FOR EACH ROW EXECUTE FUNCTION public.signal_company_activity('company_id');
+
+DO $$
+DECLARE
+  t text;
+BEGIN
+  FOREACH t IN ARRAY ARRAY['visitor_status', 'company_activity'] LOOP
+    IF NOT EXISTS (SELECT 1 FROM pg_publication_tables
+                    WHERE pubname = 'supabase_realtime' AND schemaname = 'public' AND tablename = t) THEN
+      EXECUTE format('ALTER PUBLICATION supabase_realtime ADD TABLE public.%I', t);
+    END IF;
+  END LOOP;
+END $$;
+
+-- ---------- Platform totals ----------
+-- Counted in the database, so the API's 1,000-row limit cannot truncate them.
+CREATE OR REPLACE FUNCTION public.platform_stats(p_today timestamptz)
+RETURNS jsonb
+LANGUAGE sql
+STABLE
+SECURITY DEFINER
+SET search_path = ''
+AS $$
+  SELECT jsonb_build_object(
+    'totalCompanies', (SELECT count(*) FROM public.companies WHERE deleted_at IS NULL),
+    'activeCompanies', (SELECT count(*) FROM public.companies
+                         WHERE deleted_at IS NULL AND is_locked IS NOT TRUE AND hard_locked IS NOT TRUE),
+    'totalRevenue', (SELECT COALESCE(sum(amount), 0) FROM public.transactions WHERE status = 'paid'),
+    'totalVisitors', (SELECT count(*) FROM public.visitors),
+    'todayVisitors', (SELECT count(*) FROM public.visitors WHERE created_at >= p_today),
+    'pendingVisitors', (SELECT count(*) FROM public.visitors WHERE status = 'pending'),
+    'insideVisitors', (SELECT count(*) FROM public.visitors WHERE status = 'checked_in'),
+    'totalGuards', (SELECT count(*) FROM public.profiles WHERE role::text = 'guard'),
+    'topCompanies', (
+      SELECT COALESCE(jsonb_agg(to_jsonb(t) ORDER BY t.visitors DESC, t.name), '[]'::jsonb)
+        FROM (SELECT c.id, c.name, c.logo_url, count(v.id) AS visitors
+                FROM public.companies c
+                LEFT JOIN public.visitors v ON v.company_id = c.id
+               WHERE c.deleted_at IS NULL
+               GROUP BY c.id
+               ORDER BY count(v.id) DESC, c.name
+               LIMIT 6) t)
+  );
+$$;
+
+REVOKE ALL ON FUNCTION public.signal_visitor_status() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.signal_company_activity() FROM PUBLIC, anon, authenticated;
+REVOKE ALL ON FUNCTION public.platform_stats(timestamptz) FROM PUBLIC, anon, authenticated;
+GRANT EXECUTE ON FUNCTION public.platform_stats(timestamptz) TO service_role;

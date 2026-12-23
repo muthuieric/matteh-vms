@@ -1,6 +1,6 @@
 "use client";
 
-import { Fragment, useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useMemo, useState } from "react";
 import Link from "next/link";
 import {
   Eye,
@@ -60,7 +60,7 @@ function hasCustomData(visitor: VisitorRow): boolean {
 function getVisitorState(visitor: VisitorRow): VisitorState {
   const status = (visitor.status || "").toLowerCase().trim();
 
-  if (Boolean(visitor.checked_out_at) || status === "checked_out") {
+  if (Boolean(visitor.checked_out_at) || status === "checked_out" || status === "auto_checked_out") {
     return "checked_out";
   }
 
@@ -83,9 +83,9 @@ function getTimestampMs(value?: string | null): number {
   return Number.isNaN(ms) ? 0 : ms;
 }
 
-function maskValue(value?: string | null, last4Override?: string | null): string {
+function maskValue(value?: string | null): string {
   if (!value) return "—";
-  const digits = (last4Override || value).replace(/\D/g, "");
+  const digits = value.replace(/\D/g, "");
   const last4 = digits.slice(-4);
   if (last4) return `•••• ${last4}`;
   const trimmed = value.trim();
@@ -171,11 +171,11 @@ function VisitorDetailsPanel({
       <dl className="mt-4 grid gap-3 sm:grid-cols-2">
         <DetailField
           label="Phone"
-          value={revealed ? visitor.phone || "—" : maskValue(visitor.phone, visitor.phone_last4)}
+          value={revealed ? visitor.phone || "—" : maskValue(visitor.phone)}
         />
         <DetailField
           label="ID Number"
-          value={revealed ? visitor.id_number || "—" : maskValue(visitor.id_number, visitor.id_number_last4)}
+          value={revealed ? visitor.id_number || "—" : maskValue(visitor.id_number)}
         />
         <DetailField label="Host" value={visitor.host_name || "—"} />
         <DetailField label="Purpose" value={visitor.purpose || "—"} />
@@ -209,13 +209,8 @@ function VisitorDetailsPanel({
 export default function AdminDashboard() {
   const { company, companyId, isLocked, loading: profileLoading, error: profileError } = useCompanyProfile();
 
-  const isLockedRef = useRef(isLocked);
-  useEffect(() => {
-    isLockedRef.current = isLocked;
-  }, [isLocked]);
-
   const { visitors, activeInsideCount, lifetimeCount, loading, reload, error: metricsError } =
-    useVisitorMetrics(companyId);
+    useVisitorMetrics(companyId, isLocked);
 
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [revealedId, setRevealedId] = useState<string | null>(null);
@@ -236,10 +231,10 @@ export default function AdminDashboard() {
 
     const sorted = [...visitors].sort((a, b) => {
       const aTime = getTimestampMs(
-        a.checked_in_at || (a as VisitorRow & { created_at?: string | null }).created_at
+        a.checked_in_at || a.created_at
       );
       const bTime = getTimestampMs(
-        b.checked_in_at || (b as VisitorRow & { created_at?: string | null }).created_at
+        b.checked_in_at || b.created_at
       );
       return bTime - aTime;
     });
@@ -258,8 +253,8 @@ export default function AdminDashboard() {
         visitor.name,
         visitor.host_name,
         visitor.purpose,
-        visitor.phone_last4,
-        visitor.id_number_last4,
+        visitor.phone?.slice(-4),
+        visitor.id_number?.slice(-4),
       ]
         .filter(Boolean)
         .join(" ")
@@ -308,7 +303,7 @@ export default function AdminDashboard() {
             <Button
               type="button"
               variant="outline"
-              onClick={() => { if (companyId) void reload(companyId); }}
+              onClick={() => { void reload(); }}
               disabled={!companyId || loading}
               className="h-10 px-4 rounded-lg border-white/25 bg-white/10 text-white hover:bg-white/15 hover:text-white cursor-pointer"
             >
@@ -480,10 +475,10 @@ export default function AdminDashboard() {
                           {visitor.name || "Unnamed Visitor"}
                         </td>
                         <td className="py-3 pr-4 text-[#4A5B70]">
-                          {maskValue(visitor.phone, visitor.phone_last4)}
+                          {maskValue(visitor.phone)}
                         </td>
                         <td className="py-3 pr-4 text-[#4A5B70]">
-                          {maskValue(visitor.id_number, visitor.id_number_last4)}
+                          {maskValue(visitor.id_number)}
                         </td>
                         <td className="py-3 pr-4 text-[#4A5B70]">{visitor.host_name || "—"}</td>
                         <td className="py-3 pr-4 font-mono text-xs text-[#4A5B70]">

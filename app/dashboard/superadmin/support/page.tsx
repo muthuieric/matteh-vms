@@ -31,9 +31,6 @@ export default function SuperadminSupportPage() {
   const [updatingId, setUpdatingId] = useState<string | null>(null);
 
   const loadTickets = useCallback(async () => {
-    setLoading(true);
-    setError(null);
-
     const {
       data: { session },
     } = await supabase.auth.getSession();
@@ -59,6 +56,7 @@ export default function SuperadminSupportPage() {
         throw new Error(message);
       }
       setTickets(json.data || []);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "An error occurred while loading tickets.");
     } finally {
@@ -67,7 +65,8 @@ export default function SuperadminSupportPage() {
   }, [router]);
 
   useEffect(() => {
-    void loadTickets();
+    const timer = setTimeout(() => void loadTickets(), 0);
+    return () => clearTimeout(timer);
   }, [loadTickets]);
 
   const updateStatus = async (id: string, status: Ticket["status"]) => {

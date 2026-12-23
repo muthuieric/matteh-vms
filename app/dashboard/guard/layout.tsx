@@ -5,7 +5,6 @@ import { useRouter } from "next/navigation";
 import { signOut } from "@/lib/client-auth";
 import {
   LayoutDashboard,
-  ShieldCheck,
   Lock,
   AlertTriangle,
 } from "lucide-react";

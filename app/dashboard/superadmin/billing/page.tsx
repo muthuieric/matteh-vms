@@ -1,6 +1,7 @@
 "use client";
 
-import React, { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import React, { useCallback, useMemo, useState } from "react";
+import { CompanyLogo } from "@/components/CompanyLogo";
 import {
   Lock,
   Unlock,
@@ -17,7 +18,7 @@ import {
   ShieldAlert,
 } from "lucide-react";
 
-import { supabase } from "@/lib/supabase";
+import { useCompanyActivity } from "@/hooks/useCompanyActivity";
 import { authedFetch } from "@/lib/client-api";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useToast } from "@/components/ui/toast";
@@ -36,20 +37,9 @@ type Company = {
   is_locked: boolean;
   created_at?: string | null;
   subscription_ends_at: string | null;
-  deleted_at?: string | null;
 };
 
 type BillingState = "trial" | "paid" | "expired";
-
-function isSafeImageUrl(url?: string | null): boolean {
-  if (!url) return false;
-  try {
-    const parsed = new URL(url);
-    return parsed.protocol === "https:";
-  } catch {
-    return url.startsWith("/");
-  }
-}
 
 function getBillingState(company: Company, nowMs: number): BillingState {
   const endsMs = company.subscription_ends_at
@@ -117,28 +107,23 @@ export default function SuperadminBillingPage() {
   const [nowMs, setNowMs] = useState(() => Date.now());
   const [pendingLockCompany, setPendingLockCompany] = useState<Company | null>(null);
 
-  const reloadTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-
-  const fetchCompanies = useCallback(async (isManualRefresh = false) => {
+  const fetchCompanies = useCallback(async (isManualRefresh?: boolean) => {
     if (isManualRefresh) setRefreshing(true);
-    setErrorMsg(null);
 
-    const { data, error } = await supabase
-      .from("companies")
-      .select(
-        "id, name, logo_url, subscription_status, amount_paid, is_locked, created_at, subscription_ends_at, deleted_at"
-      )
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false });
-
-    if (error) {
-      setErrorMsg("Failed to load billing records.");
+    let data: Company[];
+    try {
+      const response = await authedFetch("/api/superadmin/companies");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error);
+      data = result.companies;
+    } catch (err) {
+      setErrorMsg((err instanceof Error && err.message) || "Failed to load billing records.");
       setLoading(false);
       setRefreshing(false);
       return;
     }
 
-    const formatted: Company[] = (data || []).map((raw) => {
+    const formatted: Company[] = data.map((raw) => {
       const rawStatus = (raw.subscription_status || "unpaid").toLowerCase();
       const normalizedStatus: Company["subscription_status"] =
         rawStatus === "paid" || rawStatus === "basic"
@@ -157,44 +142,17 @@ export default function SuperadminBillingPage() {
         is_locked: Boolean(raw.is_locked),
         created_at: raw.created_at ?? null,
         subscription_ends_at: raw.subscription_ends_at ?? null,
-        deleted_at: raw.deleted_at ?? null,
       };
     });
 
+    setErrorMsg(null);
     setNowMs(Date.now());
     setCompanies(formatted);
     setLoading(false);
     setRefreshing(false);
   }, []);
 
-  useEffect(() => {
-    if (profileLoading) return;
-    if (!isSuperAdmin) {
-      setLoading(false);
-      return;
-    }
-
-    void fetchCompanies(false);
-
-    const channel = supabase
-      .channel("companies_billing_changes")
-      .on(
-        "postgres_changes",
-        { event: "*", schema: "public", table: "companies" },
-        () => {
-          if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
-          reloadTimerRef.current = setTimeout(() => {
-            void fetchCompanies(false);
-          }, 400);
-        }
-      )
-      .subscribe();
-
-    return () => {
-      if (reloadTimerRef.current) clearTimeout(reloadTimerRef.current);
-      void supabase.removeChannel(channel);
-    };
-  }, [profileLoading, isSuperAdmin, fetchCompanies]);
+  useCompanyActivity(fetchCompanies, !profileLoading && isSuperAdmin);
 
   const handleToggleLock = (company: Company) => {
     setPendingLockCompany(company);
@@ -519,17 +477,7 @@ export default function SuperadminBillingPage() {
                           <TableRow key={company.id} className="hover:bg-[#F8FAFC] transition-colors">
                             <TableCell className="pl-6 py-4 font-semibold text-[#0D2842] whitespace-nowrap">
                               <div className="flex items-center gap-2.5">
-                                {isSafeImageUrl(company.logo_url) ? (
-                                  <img
-                                    src={company.logo_url!}
-                                    alt={`${company.name} logo`}
-                                    className="w-6 h-6 rounded-lg object-cover border border-[#DCE2EA] bg-white shrink-0"
-                                  />
-                                ) : (
-                                  <div className="w-6 h-6 bg-[#0D2842] rounded-lg flex items-center justify-center text-[#F68220] font-bold text-xs shrink-0">
-                                    {company.name?.[0] || "M"}
-                                  </div>
-                                )}
+                                <CompanyLogo src={company.logo_url} name={company.name} size={24} />
                                 <span className="truncate max-w-[240px]">{company.name}</span>
                                 {company.is_locked && (
                                   <Lock className="inline h-3.5 w-3.5 text-[#B4500A] shrink-0" />

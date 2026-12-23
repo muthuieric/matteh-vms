@@ -1,5 +1,6 @@
 "use client";
 
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { useEffect, useState } from "react";
 import { authedFetch } from "@/lib/client-api";
 import { PageHeader } from "@/components/PageHeader";
@@ -212,17 +213,7 @@ export default function SuperadminOverview() {
 
                           <div className="relative z-10 flex justify-between items-center gap-3">
                             <div className="flex items-center gap-3 min-w-0">
-                              {company.logo_url ? (
-                                <img
-                                  src={company.logo_url}
-                                  alt={`${company.name} logo`}
-                                  className="w-7 h-7 rounded-lg object-cover border border-[#DCE2EA] bg-white shrink-0"
-                                />
-                              ) : (
-                                <div className="w-7 h-7 bg-[#0D2842] rounded-lg flex items-center justify-center text-[#F68220] font-bold text-xs shrink-0">
-                                  {company.name?.[0] || "V"}
-                                </div>
-                              )}
+                              <CompanyLogo src={company.logo_url} name={company.name} size={28} />
                               {index === 0 ? (
                                 <Crown className="text-[#F68220] w-4 h-4 shrink-0" />
                               ) : (

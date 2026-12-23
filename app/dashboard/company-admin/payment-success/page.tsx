@@ -1,16 +1,17 @@
 "use client";
 
-import { useEffect, useState, Suspense } from "react";
-import { useSearchParams } from "next/navigation";
+import { Suspense, useCallback, useEffect, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { Loader2, CheckCircle2, XCircle, RefreshCcw, ArrowRight, ShieldCheck } from "lucide-react";
 import { authedFetch } from "@/lib/client-api";
 
 function VerifyContent() {
+  const router = useRouter();
   const searchParams = useSearchParams();
   const [status, setStatus] = useState<"loading" | "success" | "failed">("loading");
   const [message, setMessage] = useState("Checking your PayHero payment status...");
 
-  const verifyPayment = async () => {
+  const verifyPayment = useCallback(async () => {
     setStatus("loading");
     setMessage("Checking your PayHero payment status...");
 
@@ -46,16 +47,16 @@ function VerifyContent() {
         setStatus("failed");
         setMessage(`Verification failed: ${data.error || "Please contact support."}`);
       }
-    } catch (error) {
+    } catch {
       setStatus("failed");
       setMessage("A network error occurred while verifying the payment.");
     }
-  };
+  }, [searchParams]);
 
   useEffect(() => {
     const timer = setTimeout(() => verifyPayment(), 0);
     return () => clearTimeout(timer);
-  }, [searchParams]);
+  }, [verifyPayment]);
 
   const topBarColor =
     status === "success"
@@ -116,9 +117,7 @@ function VerifyContent() {
           <div className="mt-7">
             <button
               type="button"
-              onClick={() => {
-                window.location.href = "/dashboard/company-admin";
-              }}
+              onClick={() => router.push("/dashboard/company-admin")}
               className="w-full h-[50px] rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-[15px] font-semibold border-b-4 border-b-[#F68220] flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               Continue to Dashboard <ArrowRight className="w-4 h-4 text-[#F68220]" />
@@ -130,7 +129,7 @@ function VerifyContent() {
           <div className="space-y-3 mt-7">
             <button
               type="button"
-              onClick={verifyPayment}
+              onClick={() => void verifyPayment()}
               className="w-full h-[50px] rounded-lg bg-[#0D2842] hover:bg-[#0A7BA7] text-white text-[15px] font-semibold border-b-4 border-b-[#F68220] flex items-center justify-center gap-2 transition-colors cursor-pointer"
             >
               <RefreshCcw className="w-4 h-4 text-[#F68220]" /> Try Verifying Again
@@ -138,9 +137,7 @@ function VerifyContent() {
 
             <button
               type="button"
-              onClick={() => {
-                window.location.href = "/dashboard/company-admin";
-              }}
+              onClick={() => router.push("/dashboard/company-admin")}
               className="w-full h-[46px] rounded-lg border border-[#0D2842] bg-[#FFFFFF] hover:bg-[#F5F7FA] text-[#0D2842] text-sm font-semibold flex items-center justify-center transition-colors cursor-pointer"
             >
               Return to Dashboard

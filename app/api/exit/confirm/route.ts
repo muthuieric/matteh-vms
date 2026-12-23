@@ -1,4 +1,3 @@
-import { NextResponse } from "next/server";
 import { ApiAuthError, apiErrorResponse } from "@/lib/api-auth";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { verifyVisitorPassToken } from "@/lib/visitor-pass";

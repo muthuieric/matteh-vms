@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { signOut } from "@/lib/client-auth";
 import { supabase } from "@/lib/supabase";
 import { isLockBrokenError } from "@/lib/supabase-error-handler";
@@ -17,6 +18,7 @@ import { PasswordInput } from "@/components/PasswordInput";
 export default function LoginPage() {
   const { toast } = useToast();
   const [email, setEmail] = useState("");
+  const router = useRouter();
   const [password, setPassword] = useState("");
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -42,7 +44,8 @@ export default function LoginPage() {
           .maybeSingle();
 
         if (profileError) {
-          throw new Error(`Database error: ${profileError.message}`);
+          console.error("Profile lookup failed:", profileError);
+          throw new Error("Your profile could not be loaded. Please try again.");
         }
 
         if (!profile) {
@@ -53,11 +56,11 @@ export default function LoginPage() {
         const userRole = rawRole.trim().toLowerCase();
 
         if (userRole === "super_admin" || userRole === "superadmin") {
-          window.location.href = "/dashboard/superadmin";
+          router.replace("/dashboard/superadmin");
         } else if (userRole === "admin" || userRole === "company_admin") {
-          window.location.href = "/dashboard/company-admin";
+          router.replace("/dashboard/company-admin");
         } else if (userRole === "guard") {
-          window.location.href = "/dashboard/guard";
+          router.replace("/dashboard/guard");
         } else {
           setError(`Your account has an unsupported role: "${rawRole}"`);
           await signOut();

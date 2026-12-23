@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { useState } from "react";
+import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/PageHeader";
 import { PasswordRuleChecklist } from "@/components/PasswordRuleChecklist";
@@ -22,49 +22,15 @@ import {
 export default function SuperAdminSettingsPage() {
   const { toast } = useToast();
 
-  const [userName, setUserName] = useState("");
-  const [userEmail, setUserEmail] = useState("");
-  const [loadingProfile, setLoadingProfile] = useState(true);
+  const { user, profile, loading: loadingProfile } = useCompanyProfile();
+  const userName = profile?.full_name || "Super Admin";
+  const userEmail = profile?.email || user?.email || "";
 
   const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loadingPass, setLoadingPass] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
-
-  useEffect(() => {
-    const loadProfile = async () => {
-      try {
-        const { data: authData } = await supabase.auth.getUser();
-        if (!authData?.user) return;
-
-        setUserEmail(authData.user.email || "");
-
-        const { data: profileData } = await supabase
-          .from("profiles")
-          .select("full_name, email")
-          .eq("id", authData.user.id)
-          .single();
-
-        if (profileData) {
-          setUserName(profileData.full_name || "Super Admin");
-          if (profileData.email) setUserEmail(profileData.email);
-        } else {
-          setUserName("Super Admin");
-        }
-      } catch (err) {
-        toast({
-          type: "error",
-          title: "Profile load failed",
-          description: err instanceof Error ? err.message : "Could not load your profile.",
-        });
-      } finally {
-        setLoadingProfile(false);
-      }
-    };
-
-    void loadProfile();
-  }, [toast]);
 
   const passwordCheck = validatePassword(newPassword);
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;

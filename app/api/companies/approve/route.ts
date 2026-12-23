@@ -1,5 +1,5 @@
 import { NextResponse } from "next/server";
-import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
+import { ApiAuthError, requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
 import { requireAudit } from "@/lib/audit-log";
 import { isUuid } from "@/lib/validation";
 import { sendWelcomeEmail } from "@/lib/email";
@@ -21,11 +21,18 @@ export async function POST(request: Request) {
     // Tenant isolation: superadmin can approve any company; log the actor.
     const { data: company, error: fetchError } = await supabaseAdmin
       .from("companies")
-      .select("name, contact_email, contact_name")
+      .select("name, contact_email, contact_name, subscription_ends_at")
       .eq("id", companyId)
-      .single();
+      .is("deleted_at", null)
+      .maybeSingle();
 
-    if (fetchError || !company) throw new Error("Company not found");
+    if (fetchError) throw fetchError;
+    if (!company) throw new ApiAuthError("Company not found.", 404);
+    // Approval starts the one free trial. A company that has had any time does
+    // not get another one.
+    if (company.subscription_ends_at) {
+      throw new ApiAuthError("This company was already approved.", 409);
+    }
 
     const expiryDate = new Date();
     expiryDate.setMonth(expiryDate.getMonth() + 1);
@@ -44,9 +51,11 @@ export async function POST(request: Request) {
       .update({
         subscription_status: "trial",
         is_locked: false,
+        hard_locked: false,
         subscription_ends_at: expiryDate.toISOString(),
       })
-      .eq("id", companyId);
+      .eq("id", companyId)
+      .is("subscription_ends_at", null);
 
     if (updateError) throw updateError;
 

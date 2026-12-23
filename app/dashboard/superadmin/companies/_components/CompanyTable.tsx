@@ -1,5 +1,6 @@
 "use client";
 
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import {
   Lock,
@@ -205,17 +206,7 @@ function CompanyRow({
     <TableRow className="hover:bg-[#F8FAFC] transition-colors align-top">
       <TableCell className="pl-6 py-4 whitespace-nowrap">
         <div className="flex items-center gap-3">
-          {company.logo_url ? (
-            <img
-              src={company.logo_url}
-              alt={`${company.name} logo`}
-              className="w-9 h-9 rounded-lg object-cover border border-[#DCE2EA] bg-white shrink-0"
-            />
-          ) : (
-            <div className="w-9 h-9 bg-[#0D2842] rounded-lg flex items-center justify-center text-[#F68220] font-bold text-xs shrink-0">
-              {company.name?.[0] || "M"}
-            </div>
-          )}
+          <CompanyLogo src={company.logo_url} name={company.name} size={36} />
           <div>
             <div className="font-bold text-[#0D2842] flex items-center gap-2">
               <span className="truncate max-w-[200px]">{company.name}</span>
@@ -380,17 +371,7 @@ function CompanyMobileCard({
     <div className="p-4 space-y-4 hover:bg-[#F8FAFC] transition-colors">
       <div className="flex justify-between items-start gap-2">
         <div className="font-semibold text-[#0D2842] flex items-start gap-2.5 leading-tight">
-          {company.logo_url ? (
-            <img
-              src={company.logo_url}
-              alt={`${company.name} logo`}
-              className="w-6 h-6 rounded-lg object-cover border border-[#DCE2EA] bg-white shrink-0 mt-0.5"
-            />
-          ) : (
-            <div className="w-6 h-6 bg-[#0D2842] rounded-lg flex items-center justify-center text-[#F68220] font-bold text-xs shrink-0 mt-0.5">
-              {company.name?.[0] || "M"}
-            </div>
-          )}
+          <CompanyLogo src={company.logo_url} name={company.name} size={24} className="mt-0.5" />
           <div>
             <span className="line-clamp-2 font-bold">{company.name}</span>
             <span className="text-[11px] font-normal text-[#4A5B70] block mt-0.5 flex items-center gap-1">

@@ -117,6 +117,8 @@ const STEPS: Record<string, Step> = {
   // These hold an email address and an IP address.
   admin_codes: deleteOlderThan("admin_otp_challenges", "expires_at", DAY_MS),
   admin_sessions: deleteOlderThan("admin_otp_sessions", "expires_at", DAY_MS),
+  // Signals for open dashboards; they reload on their own anyway.
+  status_signals: deleteOlderThan("visitor_status", "updated_at", 2 * DAY_MS),
   login_history: deleteOlderThan("user_sessions", "created_at", SESSION_LOG_DAYS * DAY_MS),
 };
 

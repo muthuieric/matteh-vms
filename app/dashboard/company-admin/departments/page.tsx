@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useState, useEffect } from "react";
-import { supabase } from "@/lib/supabase";
+import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { authedFetch } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/dialogs";
@@ -34,7 +34,7 @@ export default function DepartmentsPage() {
   const { toast } = useToast();
   const [departments, setDepartments] = useState<Department[]>([]);
   const [hosts, setHosts] = useState<Host[]>([]);
-  const [companyId, setCompanyId] = useState<string | null>(null);
+  const { companyId } = useCompanyProfile();
   const [isLoading, setIsLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
@@ -63,71 +63,30 @@ export default function DepartmentsPage() {
   const [editingHostData, setEditingHostData] = useState({ name: "", phone: "", email: "" });
   const [isUpdatingHost, setIsUpdatingHost] = useState(false);
 
-  const loadDepartmentsAndHosts = useCallback(async (compId: string) => {
+  const loadDepartmentsAndHosts = useCallback(async (forCompany: string) => {
     try {
       const [deptsRes, hostsRes] = await Promise.all([
-        authedFetch(`/api/departments?company_id=${compId}`, {}, { cacheTtlMs: 30000 }),
-        authedFetch(`/api/hosts?company_id=${compId}`, {}, { cacheTtlMs: 30000 }),
+        authedFetch(`/api/departments?company_id=${forCompany}`, {}, { cacheTtlMs: 30000 }),
+        authedFetch(`/api/hosts?company_id=${forCompany}`, {}, { cacheTtlMs: 30000 }),
       ]);
-      if (deptsRes.ok) {
-        const deptsJson = await deptsRes.json();
-        if (deptsJson.data) setDepartments(deptsJson.data);
-      }
-      if (hostsRes.ok) {
-        const hostsJson = await hostsRes.json();
-        if (hostsJson.data) setHosts(hostsJson.data);
-      }
+      const [deptsJson, hostsJson] = await Promise.all([deptsRes.json(), hostsRes.json()]);
+      if (!deptsRes.ok) throw new Error(deptsJson.error);
+      if (!hostsRes.ok) throw new Error(hostsJson.error);
+      setDepartments(deptsJson.data);
+      setHosts(hostsJson.data);
+      setErrorMsg(null);
     } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to load departments and hosts.");
-    }
-  }, []);
-
-  const fetchCompanyData = useCallback(async () => {
-    setErrorMsg(null);
-    try {
-      const {
-        data: { session },
-        error: sessionError,
-      } = await supabase.auth.getSession();
-      if (sessionError || !session) {
-        setIsLoading(false);
-        return;
-      }
-
-      const { data: profile, error: profileError } = await supabase
-        .from("profiles")
-        .select("company_id")
-        .eq("id", session.user.id)
-        .single();
-
-      if (profileError) {
-        setErrorMsg(`Error fetching profile: ${profileError.message}`);
-        toast({ type: "error", title: "Profile error", description: profileError.message });
-        setIsLoading(false);
-        return;
-      }
-
-      if (profile?.company_id) {
-        setCompanyId(profile.company_id);
-        await loadDepartmentsAndHosts(profile.company_id);
-      } else {
-        setErrorMsg("Your profile does not have an assigned building.");
-        toast({
-          type: "error",
-          title: "Missing company",
-          description: "Your profile does not have an assigned company.",
-        });
-      }
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to load workspace.");
+      setErrorMsg((err instanceof Error && err.message) || "Failed to load departments and hosts.");
     } finally {
       setIsLoading(false);
     }
-  }, [loadDepartmentsAndHosts, toast]);
+  }, []);
 
   useEffect(() => {
-    void fetchCompanyData();
-  }, [fetchCompanyData]);
+    if (!companyId) return;
+    const timer = setTimeout(() => void loadDepartmentsAndHosts(companyId), 0);
+    return () => clearTimeout(timer);
+  }, [companyId, loadDepartmentsAndHosts]);
 
   // --- DEPARTMENT CRUD ---
   const handleAddDepartment = async (e: React.FormEvent) => {

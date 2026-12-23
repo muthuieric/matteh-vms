@@ -1,7 +1,7 @@
 "use client";
 
-import { useState, useEffect } from "react";
-import { supabase } from "@/lib/supabase";
+import { useState } from "react";
+import { authedFetch } from "@/lib/client-api";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -28,97 +28,50 @@ type CustomField = {
   active: boolean;
 };
 
+type ToggleRule = "require_photo" | "ask_host" | "ask_purpose" | "ask_vehicle";
+type Rules = Record<ToggleRule, boolean> & { custom_fields: CustomField[] };
+
 export default function BuildingRulesPage() {
   const { toast } = useToast();
-  const { companyId, company } = useCompanyProfile();
+  const { company, refresh } = useCompanyProfile();
 
-  // Standard Rule States
-  const [requirePhoto, setRequirePhoto] = useState(false);
-  const [askHost, setAskHost] = useState(false);
-  const [askPurpose, setAskPurpose] = useState(false);
-  const [askVehicle, setAskVehicle] = useState(false);
-
-  // Custom Form Fields State
-  const [customFields, setCustomFields] = useState<CustomField[]>([]);
+  // What this page has just changed, shown before the profile is reloaded.
+  const [edits, setEdits] = useState<Partial<Rules>>({});
+  const rule = (name: ToggleRule) => edits[name] ?? company?.[name] ?? false;
+  const customFields = edits.custom_fields ?? company?.custom_fields ?? [];
   const [newFieldName, setNewFieldName] = useState("");
 
   const [updatingRules, setUpdatingRules] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
 
-  useEffect(() => {
-    if (!companyId) return;
-    const fetchRules = async () => {
-      const { data: companyRow, error } = await supabase
-        .from("companies")
-        .select("require_photo, ask_host, ask_purpose, ask_vehicle, custom_fields")
-        .eq("id", companyId)
-        .maybeSingle();
-
-      if (error) {
-        toast({ type: "error", title: "Failed to load rules", description: error.message });
-        return;
-      }
-
-      const resolved = companyRow ?? null;
-      if (resolved) {
-        setRequirePhoto(resolved.require_photo || false);
-        setAskHost(resolved.ask_host || false);
-        setAskPurpose(resolved.ask_purpose || false);
-        setAskVehicle(resolved.ask_vehicle || false);
-        setCustomFields(resolved.custom_fields || []);
-      }
-    };
-    fetchRules();
-  }, [companyId, toast]);
-
-  // --- STANDARD RULES TOGGLE HANDLER ---
-  const handleToggleRule = async (
-    field: string,
-    checked: boolean,
-    setter: (val: boolean) => void
-  ) => {
-    if (!companyId) return;
-    setter(checked);
+  const saveRules = async (changes: Partial<Rules>, savedText: string) => {
+    setEdits(changes);
     setUpdatingRules(true);
     setMessage(null);
-
-    const { error } = await supabase
-      .from("companies")
-      .update({ [field]: checked })
-      .eq("id", companyId);
-
-    if (error) {
-      setMessage({ type: "error", text: "Failed to update the rule." });
-      setter(!checked);
-      toast({ type: "error", title: "Update failed", description: error.message });
-    } else {
-      setMessage({ type: "success", text: "Rules auto-saved successfully!" });
-      toast({ type: "success", title: "Saved", description: "Rules auto-saved successfully!" });
+    try {
+      const response = await authedFetch("/api/companies/rules", {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(changes),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "The rules were not saved.");
+      await refresh();
+      setMessage({ type: "success", text: savedText });
+      toast({ type: "success", title: "Saved", description: savedText });
       setTimeout(() => setMessage(null), 3000);
+    } catch (err) {
+      const text = err instanceof Error ? err.message : "The rules were not saved.";
+      setMessage({ type: "error", text });
+      toast({ type: "error", title: "Update failed", description: text });
+    } finally {
+      setEdits({});
+      setUpdatingRules(false);
     }
-    setUpdatingRules(false);
   };
 
-  // --- CUSTOM FIELDS HANDLERS ---
-  const saveCustomFields = async (updatedFields: CustomField[]) => {
-    if (!companyId) return;
-    setUpdatingRules(true);
-    setMessage(null);
-    const { error } = await supabase
-      .from("companies")
-      .update({ custom_fields: updatedFields })
-      .eq("id", companyId);
-
-    if (error) {
-      setMessage({ type: "error", text: "Failed to save custom fields." });
-      toast({ type: "error", title: "Save failed", description: error.message });
-    } else {
-      setMessage({ type: "success", text: "Custom fields updated!" });
-      toast({ type: "success", title: "Saved", description: "Custom fields updated!" });
-      setTimeout(() => setMessage(null), 3000);
-    }
-    setUpdatingRules(false);
-  };
+  const saveCustomFields = (custom_fields: CustomField[]) =>
+    saveRules({ custom_fields }, "Custom fields updated!");
 
   const handleAddCustomField = async () => {
     if (!newFieldName.trim()) return;
@@ -130,7 +83,6 @@ export default function BuildingRulesPage() {
     };
 
     const updatedFields = [...customFields, newField];
-    setCustomFields(updatedFields);
     setNewFieldName("");
     await saveCustomFields(updatedFields);
   };
@@ -139,51 +91,41 @@ export default function BuildingRulesPage() {
     const updatedFields = customFields.map((field) =>
       field.id === id ? { ...field, active } : field
     );
-    setCustomFields(updatedFields);
     await saveCustomFields(updatedFields);
   };
 
   const handleDeleteCustomField = async (id: string) => {
     const updatedFields = customFields.filter((field) => field.id !== id);
-    setCustomFields(updatedFields);
     await saveCustomFields(updatedFields);
   };
 
   const standardRules = [
     {
       id: "host-toggle",
-      field: "ask_host",
+      field: "ask_host" as const,
       label: "Host Name",
       description: "Ask visitors who they are here to see.",
-      checked: askHost,
-      setter: setAskHost,
       Icon: Users,
     },
     {
       id: "purpose-toggle",
-      field: "ask_purpose",
+      field: "ask_purpose" as const,
       label: "Purpose of Visit",
       description: "Log the reason for the visitor's entry.",
-      checked: askPurpose,
-      setter: setAskPurpose,
       Icon: Briefcase,
     },
     {
       id: "vehicle-toggle",
-      field: "ask_vehicle",
+      field: "ask_vehicle" as const,
       label: "Vehicle Reg",
       description: "Log the license plate if driving.",
-      checked: askVehicle,
-      setter: setAskVehicle,
       Icon: Car,
     },
     {
       id: "photo-toggle",
-      field: "require_photo",
+      field: "require_photo" as const,
       label: "Require Photo",
       description: "Guards must capture a selfie before entry.",
-      checked: requirePhoto,
-      setter: setRequirePhoto,
       Icon: Camera,
     },
   ];
@@ -240,7 +182,7 @@ export default function BuildingRulesPage() {
             </div>
 
             <div className="p-6 space-y-3.5">
-              {standardRules.map(({ id, field, label, description, checked, setter, Icon }) => (
+              {standardRules.map(({ id, field, label, description, Icon }) => (
                 <div
                   key={id}
                   className="flex items-center justify-between p-4 bg-[#F8FAFC] rounded-xl border border-[#DCE2EA] transition-colors"
@@ -260,8 +202,8 @@ export default function BuildingRulesPage() {
                       id={id}
                       type="checkbox"
                       className="sr-only peer"
-                      checked={checked}
-                      onChange={(e) => handleToggleRule(field, e.target.checked, setter)}
+                      checked={rule(field)}
+                      onChange={(e) => void saveRules({ [field]: e.target.checked }, "Rules auto-saved successfully!")}
                       disabled={updatingRules}
                     />
                     <div className="w-11 h-6 bg-[#C3CCD8] peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:start-[2px] after:bg-white after:border-[#DCE2EA] after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-[#0A6A90]" />

@@ -4,12 +4,7 @@ import {
   assertCompanyAccess,
   apiErrorResponse,
 } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { isUuid } from "@/lib/validation";
-
-function configError(message = "Server configuration error") {
-  return NextResponse.json({ error: message }, { status: 500 });
-}
 
 export async function POST(request: Request) {
   try {
@@ -43,9 +38,7 @@ export async function POST(request: Request) {
       .select("id, company_id, name, created_at")
       .single();
 
-    if (error) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
-    }
+    if (error) throw error;
 
     return NextResponse.json({ data });
   } catch (error) {
@@ -78,7 +71,7 @@ export async function GET(request: Request) {
       .select("id, company_id, name, created_at")
       .eq("company_id", companyId);
 
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) throw error;
 
     return NextResponse.json({ data });
   } catch (error) {
@@ -114,7 +107,7 @@ export async function DELETE(request: Request) {
     assertCompanyAccess(ctx, gate.company_id);
 
     const { error } = await supabaseAdmin.from("gates").delete().eq("id", id);
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) throw error;
 
     return NextResponse.json({ success: true });
   } catch (error) {
@@ -156,7 +149,7 @@ export async function PUT(request: Request) {
       .eq("company_id", gate.company_id)
       .select("id, company_id, name, created_at")
       .single();
-    if (error) return NextResponse.json({ error: error.message }, { status: 400 });
+    if (error) throw error;
 
     return NextResponse.json({ data });
   } catch (error) {

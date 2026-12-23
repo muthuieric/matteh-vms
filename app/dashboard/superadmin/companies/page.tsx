@@ -59,13 +59,11 @@ export default function ManageCompaniesPage() {
     const q = searchTerm.trim().toLowerCase();
 
     return companies.filter((company) => {
-      const record = company as unknown as Record<string, unknown>;
-      const name = String(record.name ?? "").toLowerCase();
-      const email = String(record.email ?? record.contact_email ?? "").toLowerCase();
-      const isHardLocked = Boolean(record.is_hard_locked ?? record.hard_locked);
-      const isLocked = Boolean(record.is_locked ?? record.locked);
-      const isApproved =
-        record.is_approved === undefined ? true : Boolean(record.is_approved);
+      const name = company.name.toLowerCase();
+      const email = (company.contact_email ?? "").toLowerCase();
+      const isHardLocked = company.hard_locked;
+      const isLocked = company.is_locked;
+      const isApproved = company.subscription_status !== "pending_approval";
 
       const matchesSearch = !q || name.includes(q) || email.includes(q);
 

@@ -24,7 +24,6 @@ export interface CompanyRecord {
   name: string;
   address?: string | null;
   logo_url?: string | null;
-  status?: string | null;
   is_locked?: boolean | null;
   hard_locked?: boolean | null;
   require_photo?: boolean | null;
@@ -34,9 +33,13 @@ export interface CompanyRecord {
   ask_purpose?: boolean | null;
   ask_vehicle?: boolean | null;
   custom_fields?: { id: string; label: string; active: boolean }[] | null;
-  subscription_status?: string | null;
-  trial_ends_at?: string | null;
 }
+
+const PROFILE_COLUMNS =
+  "id, role, company_id, gate_id, full_name, email, phone, is_archived, is_compromised, must_change_password";
+// The only company columns a browser may read; migration 0013 grants exactly these.
+const COMPANY_COLUMNS =
+  "id, name, address, logo_url, is_locked, hard_locked, require_photo, ask_phone, ask_id, ask_host, ask_purpose, ask_vehicle, custom_fields";
 
 export interface UseCompanyProfileResult {
   user: User | null;
@@ -70,11 +73,6 @@ export function useCompanyProfileState(): UseCompanyProfileResult {
   const loadProfileAndCompany = useCallback(async () => {
     const currentRequestId = ++requestIdRef.current;
 
-    if (mountedRef.current) {
-      setLoading(true);
-      setError(null);
-    }
-
     try {
       const {
         data: { user: authUser },
@@ -95,7 +93,7 @@ export function useCompanyProfileState(): UseCompanyProfileResult {
 
       const { data: profileRow, error: profileError } = await supabase
         .from("profiles")
-        .select("*")
+        .select(PROFILE_COLUMNS)
         .eq("id", authUser.id)
         .maybeSingle();
 
@@ -108,7 +106,7 @@ export function useCompanyProfileState(): UseCompanyProfileResult {
       if (resolvedCompanyId) {
         const { data: companyRow, error: companyError } = await supabase
           .from("companies")
-          .select("*")
+          .select(COMPANY_COLUMNS)
           .eq("id", resolvedCompanyId)
           .maybeSingle();
 
@@ -144,7 +142,7 @@ export function useCompanyProfileState(): UseCompanyProfileResult {
   }, []);
 
   useEffect(() => {
-    void loadProfileAndCompany();
+    const initialLoad = setTimeout(() => void loadProfileAndCompany(), 0);
 
     const {
       data: { subscription },
@@ -178,6 +176,7 @@ export function useCompanyProfileState(): UseCompanyProfileResult {
     });
 
     return () => {
+      clearTimeout(initialLoad);
       subscription.unsubscribe();
     };
   }, [loadProfileAndCompany]);

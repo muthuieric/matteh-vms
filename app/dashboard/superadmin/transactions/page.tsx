@@ -1,7 +1,8 @@
 "use client";
 
-import React, { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import React, { useCallback, useState } from "react";
+import { useCompanyActivity } from "@/hooks/useCompanyActivity";
+import { authedFetch } from "@/lib/client-api";
 import { PageHeader } from "@/components/PageHeader";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Input } from "@/components/ui/input";
@@ -11,7 +12,7 @@ type Transaction = {
   id: string;
   created_at: string;
   amount: number;
-  tracking_id: string;
+  tracking_id: string | null;
   provider: string | null;
   provider_reference: string | null;
   external_reference: string | null;
@@ -57,83 +58,26 @@ export default function SuperadminTransactionsPage() {
   const [startDate, setStartDate] = useState("");
   const [endDate, setEndDate] = useState("");
 
-  useEffect(() => {
-    fetchTransactions();
-
-    const channel = supabase
-      .channel("global_transactions_changes")
-      .on(
-        "postgres_changes",
-        {
-          event: "INSERT",
-          schema: "public",
-          table: "transactions",
-        },
-        () => {
-          fetchTransactions();
-        }
-      )
-      .subscribe();
-
-    return () => {
-      supabase.removeChannel(channel);
-    };
-  }, []);
-
-  const fetchTransactions = async () => {
-    setLoading(true);
-    setError(null);
-
+  const fetchTransactions = useCallback(async () => {
     try {
-      const { data: txData, error: txError } = await supabase
-        .from("transactions")
-        .select(
-          "id, created_at, amount, tracking_id, provider, provider_reference, external_reference, status, companies(name, subscription_status)"
-        )
-        .order("created_at", { ascending: false });
-
-      if (txError) throw txError;
-
-      const formattedData: Transaction[] = (txData || []).map((tx) => {
-        const row = tx as {
-          id: string;
-          created_at: string;
-          amount: number;
-          tracking_id: string;
-          provider: string | null;
-          provider_reference: string | null;
-          external_reference: string | null;
-          status: string;
-          companies: unknown;
-        };
-        return {
-          id: row.id,
-          created_at: row.created_at,
-          amount: row.amount,
-          tracking_id: row.tracking_id,
-          provider: row.provider ?? null,
-          provider_reference: row.provider_reference ?? null,
-          external_reference: row.external_reference ?? null,
-          status: row.status,
-          companies: (Array.isArray(row.companies)
-            ? row.companies[0]
-            : row.companies) as Transaction["companies"],
-        };
-      });
-
-      setTransactions(formattedData);
+      const response = await authedFetch("/api/superadmin/transactions");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Transactions could not be loaded.");
+      setTransactions(result.transactions);
+      setError(null);
     } catch (err) {
-      setError(err instanceof Error ? err.message : "An error occurred while loading the global transaction history.");
+      setError(err instanceof Error ? err.message : "Transactions could not be loaded.");
     } finally {
       setLoading(false);
     }
-  };
+  }, []);
+  useCompanyActivity(fetchTransactions);
 
   const filteredTransactions = transactions.filter((tx) => {
     const query = searchTerm.toLowerCase();
     const matchesSearch =
       (tx.companies?.name || "").toLowerCase().includes(query) ||
-      tx.tracking_id.toLowerCase().includes(query) ||
+      (tx.tracking_id || "").toLowerCase().includes(query) ||
       (tx.provider_reference || "").toLowerCase().includes(query) ||
       (tx.external_reference || "").toLowerCase().includes(query);
 

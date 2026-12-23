@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState, useCallback, useRef } from "react";
-import { supabase } from "@/lib/supabase";
+import { useCallback, useRef, useState } from "react";
+import { useCompanyActivity } from "@/hooks/useCompanyActivity";
 import { authedFetch } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
 
@@ -21,8 +21,6 @@ type Company = {
   current_balance?: number;
   amount_paid?: number;
   subscription_ends_at?: string | null;
-  deleted_at?: string | null;
-  deleted_by?: string | null;
   isExpired: boolean;
   account_status?: string;
 };
@@ -33,6 +31,27 @@ type VisitorStats = {
   departed: number;
   pending: number;
 };
+
+function withAccountStatus(company: Omit<Company, "isExpired">): Company {
+  const isExpired = company.subscription_ends_at
+    ? new Date(company.subscription_ends_at) < new Date()
+    : false;
+  let accountStatus = company.subscription_status || "unpaid";
+  if (company.hard_locked) accountStatus = "hardlocked";
+  else if (company.is_locked) accountStatus = "softlocked";
+  else if (isExpired && company.subscription_status !== "trial") accountStatus = "expired";
+
+  return {
+    ...company,
+    subscription_status: company.subscription_status || "unpaid",
+    is_locked: Boolean(company.is_locked),
+    hard_locked: Boolean(company.hard_locked),
+    current_balance: Number(company.current_balance || 0),
+    amount_paid: Number(company.amount_paid || 0),
+    account_status: accountStatus,
+    isExpired,
+  };
+}
 
 export function useCompanies() {
   const { toast } = useToast();
@@ -67,150 +86,39 @@ export function useCompanies() {
   const [promptAction, setPromptAction] = useState<((value: string) => Promise<void> | void) | null>(null);
 
   const fetchCompanies = useCallback(async () => {
-    setLoading(true);
-    const { data, error } = await supabase
-      .from("companies")
-      .select("*")
-      .is("deleted_at", null)
-      .order("created_at", { ascending: false });
+    try {
+      const response = await authedFetch("/api/superadmin/companies");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Companies could not be loaded.");
 
-    if (error) {
+      const loaded = (result.companies as Omit<Company, "isExpired">[]).map(withAccountStatus);
+      companiesRef.current = loaded;
+      setCompanies(loaded);
+    } catch (err) {
       toast({
         type: "error",
         title: "Load failed",
-        description: "Could not load companies. Please refresh and try again.",
+        description: err instanceof Error ? err.message : "Please refresh and try again.",
       });
+    } finally {
       setLoading(false);
-      return;
     }
-
-    const formattedCompanies = (data || []).map((c: Company) => {
-      const isExpired = c.subscription_ends_at
-        ? new Date(c.subscription_ends_at) < new Date()
-        : false;
-      let accountStatus = c.subscription_status || "unpaid";
-      if (c.hard_locked) accountStatus = "hardlocked";
-      else if (c.is_locked) accountStatus = "softlocked";
-      else if (isExpired && c.subscription_status !== "trial") accountStatus = "expired";
-
-      return {
-        ...c,
-        subscription_status: c.subscription_status || "unpaid",
-        plan_tier: c.plan_tier || undefined,
-        is_locked: c.is_locked || false,
-        hard_locked: c.hard_locked || false,
-        current_balance: c.current_balance || 0,
-        amount_paid: c.amount_paid || 0,
-        subscription_ends_at: c.subscription_ends_at || null,
-        account_status: accountStatus,
-        isExpired,
-      };
-    });
-
-    companiesRef.current = formattedCompanies;
-    setCompanies(formattedCompanies);
-    setLoading(false);
   }, [toast]);
-
-  useEffect(() => {
-    let active = true;
-    const init = async () => {
-      const { data, error } = await supabase
-        .from("companies")
-        .select("*")
-        .is("deleted_at", null)
-        .order("created_at", { ascending: false });
-
-      if (!active) return;
-
-      if (error) {
-        toast({
-          type: "error",
-          title: "Load failed",
-          description: "Could not load companies. Please refresh and try again.",
-        });
-        setLoading(false);
-        return;
-      }
-
-      const formattedCompanies = (data || []).map((c: Company) => {
-        const isExpired = c.subscription_ends_at
-          ? new Date(c.subscription_ends_at) < new Date()
-          : false;
-        let accountStatus = c.subscription_status || "unpaid";
-        if (c.hard_locked) accountStatus = "hardlocked";
-        else if (c.is_locked) accountStatus = "softlocked";
-        else if (isExpired && c.subscription_status !== "trial") accountStatus = "expired";
-
-        return {
-          ...c,
-          subscription_status: c.subscription_status || "unpaid",
-          plan_tier: c.plan_tier || undefined,
-          is_locked: c.is_locked || false,
-          hard_locked: c.hard_locked || false,
-          current_balance: c.current_balance || 0,
-          amount_paid: c.amount_paid || 0,
-          subscription_ends_at: c.subscription_ends_at || null,
-          account_status: accountStatus,
-          isExpired,
-        };
-      });
-
-      companiesRef.current = formattedCompanies;
-      setCompanies(formattedCompanies);
-      setLoading(false);
-    };
-
-    void init();
-    return () => {
-      active = false;
-    };
-  }, [toast]);
+  useCompanyActivity(fetchCompanies);
 
   const handleCreateCompany = async (e: React.FormEvent) => {
     e.preventDefault();
     setIsSubmitting(true);
 
-    let status = "unpaid";
-    let endsAt: string | null = null;
-    let startLocked = true;
-    let amountPaid = 0;
-
-    if (planType === "trial_1" || planType === "trial_2") {
-      status = "trial";
-      startLocked = false;
-      const expiryDate = new Date();
-      const monthsToAdd = planType === "trial_1" ? 1 : 2;
-      expiryDate.setMonth(expiryDate.getMonth() + monthsToAdd);
-      endsAt = expiryDate.toISOString();
-    } else if (planType === "basic") {
-      status = "paid";
-      startLocked = false;
-      const expiryDate = new Date();
-      expiryDate.setMonth(expiryDate.getMonth() + 1);
-      endsAt = expiryDate.toISOString();
-      amountPaid = 1500;
-    }
-
-    const { error } = await supabase.from("companies").insert([
-      {
-        name: newCompanyName,
-        subscription_status: status,
-        subscription_ends_at: endsAt,
-        is_locked: startLocked,
-        hard_locked: status === "unpaid",
-        plan_tier: planType === "basic" ? "basic" : undefined,
-        amount_paid: amountPaid,
-      },
-    ]);
-
-    if (error) {
-      toast({
-        type: "error",
-        title: "Create failed",
-        description: `Failed to create company: ${error.message}`,
+    try {
+      const response = await authedFetch("/api/superadmin/companies", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ name: newCompanyName, plan: planType }),
       });
-    } else {
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "The company could not be created.");
+
       setNewCompanyName("");
       setPlanType("trial_1");
       setShowAddModal(false);
@@ -220,8 +128,15 @@ export function useCompanies() {
         title: "Company created",
         description: "The new company workspace has been onboarded.",
       });
+    } catch (err) {
+      toast({
+        type: "error",
+        title: "Create failed",
+        description: err instanceof Error ? err.message : "The company could not be created.",
+      });
+    } finally {
+      setIsSubmitting(false);
     }
-    setIsSubmitting(false);
   };
 
   const viewCompanyVisitors = async (companyId: string, companyName: string) => {
@@ -229,27 +144,21 @@ export function useCompanies() {
     setShowVisitorsModal(true);
     setLoadingVisitors(true);
 
-    const { data, error } = await supabase
-      .from("visitors")
-      .select("status")
-      .eq("company_id", companyId);
-
-    if (error) {
+    try {
+      const response = await authedFetch(`/api/superadmin/companies/${companyId}/visitor-stats`);
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Visitor stats could not be loaded.");
+      setVisitorStats(result);
+    } catch (err) {
       toast({
         type: "error",
         title: "Visitor stats unavailable",
-        description: error.message,
+        description: err instanceof Error ? err.message : "Please try again.",
       });
       setVisitorStats({ total: 0, inside: 0, departed: 0, pending: 0 });
-    } else {
-      setVisitorStats({
-        total: data.length,
-        inside: data.filter((v) => v.status === "checked_in").length,
-        departed: data.filter((v) => v.status === "checked_out").length,
-        pending: data.filter((v) => v.status === "pending").length,
-      });
+    } finally {
+      setLoadingVisitors(false);
     }
-    setLoadingVisitors(false);
   };
 
   const toggleCompanyLock = (companyId: string, currentLockStatus: boolean) => {

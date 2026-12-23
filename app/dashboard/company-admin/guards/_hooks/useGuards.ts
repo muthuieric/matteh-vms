@@ -2,6 +2,7 @@
 
 import { useEffect, useState, useCallback } from "react";
 import { supabase } from "@/lib/supabase";
+import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { authedFetch } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
 import { validatePassword } from "@/lib/policy";
@@ -21,66 +22,39 @@ type ConfirmPrompt = {
 
 export function useGuards() {
   const { toast } = useToast();
-  const [companyId, setCompanyId] = useState<string | null>(null);
+  const { companyId } = useCompanyProfile();
   const [guards, setGuards] = useState<GuardProfile[]>([]);
   const [gates, setGates] = useState<Gate[]>([]);
   const [loading, setLoading] = useState(true);
   const [confirmState, setConfirmState] = useState<ConfirmPrompt | null>(null);
 
   const fetchData = useCallback(async () => {
-    const { data: authData } = await supabase.auth.getUser();
-
-    if (authData?.user) {
-      const { data: profileData } = await supabase
-        .from("profiles")
-        .select("company_id")
-        .eq("id", authData.user.id)
-        .single();
-
-      if (profileData?.company_id) {
-        setCompanyId(profileData.company_id);
-
-        const { data: guardsData } = await supabase
-          .from("profiles")
-          .select("id, full_name, email, phone, role, gate_id")
-          .eq("company_id", profileData.company_id)
-          .eq("role", "guard")
-          .order("created_at", { ascending: false });
-
-        setGuards(guardsData || []);
-
-        try {
-          const gatesRes = await authedFetch(
-            `/api/gates?company_id=${profileData.company_id}`,
-            {},
-            { cacheTtlMs: 30000 }
-          );
-          if (gatesRes.ok) {
-            const gatesJson = await gatesRes.json();
-            if (gatesJson.data) setGates(gatesJson.data);
-          }
-        } catch (error) {
-          toast({
-            type: "error",
-            title: "Unable to load gates",
-            description: error instanceof Error ? error.message : "Please refresh and try again.",
-          });
-        }
-      }
+    try {
+      const [guardsRes, gatesRes] = await Promise.all([
+        authedFetch("/api/guards"),
+        authedFetch("/api/gates", {}, { cacheTtlMs: 30000 }),
+      ]);
+      const [guardsJson, gatesJson] = await Promise.all([guardsRes.json(), gatesRes.json()]);
+      if (!guardsRes.ok) throw new Error(guardsJson.error);
+      if (!gatesRes.ok) throw new Error(gatesJson.error);
+      setGuards(guardsJson.data);
+      setGates(gatesJson.data);
+    } catch (error) {
+      toast({
+        type: "error",
+        title: "Unable to load guards and gates",
+        description: (error instanceof Error && error.message) || "Please refresh and try again.",
+      });
+    } finally {
+      setLoading(false);
     }
-    setLoading(false);
   }, [toast]);
 
   useEffect(() => {
-    let active = true;
-    const init = async () => {
-      if (active) await fetchData();
-    };
-    void init();
-    return () => {
-      active = false;
-    };
-  }, [fetchData]);
+    if (!companyId) return;
+    const timer = setTimeout(() => void fetchData(), 0);
+    return () => clearTimeout(timer);
+  }, [companyId, fetchData]);
 
   const handleCreateGate = async (name: string) => {
     if (!companyId || !name.trim()) return;

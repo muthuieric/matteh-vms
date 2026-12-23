@@ -3,23 +3,8 @@ import {
   requireRequestAuth,
   assertCompanyAccess,
   apiErrorResponse,
-  ApiAuthError,
 } from "@/lib/api-auth";
 import { isUuid } from "@/lib/validation";
-
-function describeUnknownError(error: unknown, fallback: string): string {
-  if (error instanceof Error && error.message.trim()) return error.message;
-  if (
-    error &&
-    typeof error === "object" &&
-    "message" in error &&
-    typeof (error as { message?: unknown }).message === "string" &&
-    (error as { message: string }).message.trim()
-  ) {
-    return (error as { message: string }).message;
-  }
-  return fallback;
-}
 
 export async function POST(request: Request) {
   try {
@@ -113,15 +98,7 @@ export async function GET(request: Request) {
 
     return NextResponse.json({ data });
   } catch (error) {
-    if (error instanceof ApiAuthError) {
-      return NextResponse.json({ error: error.message }, { status: error.status });
-    }
-
-    console.error("Failed to load support tickets:", error);
-    return NextResponse.json(
-      { error: describeUnknownError(error, "Support tickets could not be loaded.") },
-      { status: 500 }
-    );
+    return apiErrorResponse(error, "Support tickets could not be loaded.");
   }
 }
 
@@ -136,7 +113,7 @@ export async function PATCH(request: Request) {
     const body = await request.json().catch(() => ({}));
     const { id, status } = body;
 
-    if (!id || !status) {
+    if (!isUuid(id) || !status) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
 

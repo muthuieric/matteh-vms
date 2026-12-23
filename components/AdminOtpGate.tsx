@@ -36,8 +36,6 @@ export function AdminOtpGate({
   const [cooldown, setCooldown] = useState(0);
 
   const loadStatus = useCallback(async () => {
-    setLoading(true);
-    setError(null);
     try {
       const response = await authedFetch("/api/auth/otp/status");
       const result = (await response.json().catch(() => null)) as
@@ -47,6 +45,7 @@ export function AdminOtpGate({
         throw new Error(result?.error || "Could not check verification status.");
       }
       setStatus(result);
+      setError(null);
     } catch (err) {
       setError(err instanceof Error ? err.message : "Could not check verification status.");
     } finally {
@@ -55,7 +54,8 @@ export function AdminOtpGate({
   }, []);
 
   useEffect(() => {
-    void loadStatus();
+    const timer = window.setTimeout(() => void loadStatus(), 0);
+    return () => window.clearTimeout(timer);
   }, [loadStatus]);
 
   useEffect(() => {

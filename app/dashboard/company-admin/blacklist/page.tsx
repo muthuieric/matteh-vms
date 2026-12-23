@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { authedFetch } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
 import { ConfirmDialog } from "@/components/ui/dialogs";
@@ -23,7 +23,7 @@ type RedFlag = {
 
 export default function BlacklistPage() {
   const { toast } = useToast();
-  const [companyId, setCompanyId] = useState<string | null>(null);
+  const { companyId } = useCompanyProfile();
   const [redFlags, setRedFlags] = useState<RedFlag[]>([]);
   const [loading, setLoading] = useState(true);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
@@ -36,40 +36,24 @@ export default function BlacklistPage() {
   const [newRedFlag, setNewRedFlag] = useState({ name: "", id_number: "", phone: "", reason: "" });
 
   const fetchData = useCallback(async () => {
-    setLoading(true);
-    setErrorMsg(null);
     try {
-      const { data: authData } = await supabase.auth.getUser();
-
-      if (authData?.user) {
-        const { data: profileData } = await supabase
-          .from("profiles")
-          .select("company_id")
-          .eq("id", authData.user.id)
-          .single();
-
-        if (profileData?.company_id) {
-          setCompanyId(profileData.company_id);
-
-          const res = await authedFetch(`/api/red-flags?company_id=${profileData.company_id}`);
-          const json = await res.json().catch(() => ({}));
-          if (!res.ok) {
-            throw new Error(json.error || "Could not load restricted visitors.");
-          }
-          if (json.data) setRedFlags(json.data);
-        }
-      }
+      const res = await authedFetch("/api/red-flags");
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Could not load restricted visitors.");
+      setRedFlags(json.data);
+      setErrorMsg(null);
     } catch (err) {
-      const message = err instanceof Error ? err.message : "Error fetching red flags.";
-      setErrorMsg(message);
+      setErrorMsg(err instanceof Error ? err.message : "Could not load restricted visitors.");
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void fetchData();
-  }, [fetchData]);
+    if (!companyId) return;
+    const timer = setTimeout(() => void fetchData(), 0);
+    return () => clearTimeout(timer);
+  }, [companyId, fetchData]);
 
   const handleCreateRedFlag = async (e: React.FormEvent) => {
     e.preventDefault();

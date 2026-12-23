@@ -45,7 +45,7 @@ function TicketStatusBadge({ status }: { status: Ticket["status"] }) {
 
 export default function SupportPage() {
   const { toast } = useToast();
-  const { user, companyId } = useCompanyProfile();
+  const { user, companyId, loading: profileLoading } = useCompanyProfile();
 
   const [tickets, setTickets] = useState<Ticket[]>([]);
   const [loading, setLoading] = useState(true);
@@ -62,10 +62,9 @@ export default function SupportPage() {
         {},
         { cacheTtlMs: 30000 }
       );
-      if (res.ok) {
-        const json = await res.json();
-        if (json.data) setTickets(json.data);
-      }
+      const json = await res.json().catch(() => ({}));
+      if (!res.ok) throw new Error(json.error || "Please try again.");
+      setTickets(json.data);
     } catch (err) {
       toast({
         type: "error",
@@ -75,14 +74,12 @@ export default function SupportPage() {
     } finally {
       setLoading(false);
     }
-  }, [companyId]);
+  }, [companyId, toast]);
 
   useEffect(() => {
-    if (!companyId) {
-      setLoading(false);
-      return;
-    }
-    void fetchTickets();
+    if (!companyId) return;
+    const timer = setTimeout(() => void fetchTickets(), 0);
+    return () => clearTimeout(timer);
   }, [companyId, fetchTickets]);
 
   const handleSubmitTicket = async (e: React.FormEvent) => {
@@ -127,7 +124,7 @@ export default function SupportPage() {
     }
   };
 
-  if (!companyId && !loading) {
+  if (!companyId && !profileLoading) {
     return (
       <div className="min-h-screen bg-[#0D2842] p-6 flex items-center justify-center">
         <div className="bg-[#102A47] text-white p-8 rounded-[12px] border border-[#0A7BA7]/40 flex flex-col items-center max-w-md text-center shadow-2xl">

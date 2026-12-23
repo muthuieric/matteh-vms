@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { supabase } from "@/lib/supabase";
+import { useState } from "react";
+import { CompanyLogo } from "@/components/CompanyLogo";
 import { authedFetch } from "@/lib/client-api";
 import { Label } from "@/components/ui/label";
 import { PageHeader } from "@/components/PageHeader";
@@ -20,7 +20,6 @@ import {
   AlertCircle,
   ShieldCheck,
   Trash2,
-
   Image as ImageIcon,
 } from "lucide-react";
 
@@ -28,9 +27,9 @@ export default function SettingsPage() {
   const { toast } = useToast();
   const { user, profile, company, companyId, refresh } = useCompanyProfile();
 
-  const [userEmail, setUserEmail] = useState(profile?.email || "");
-  const [userName, setUserName] = useState(profile?.full_name || "");
-  const [logoUrl, setLogoUrl] = useState<string | null>(company?.logo_url ?? null);
+  const userEmail = profile?.email || user?.email || "";
+  const userName = profile?.full_name || "";
+  const logoUrl = company?.logo_url ?? null;
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [removingLogo, setRemovingLogo] = useState(false);
 
@@ -39,15 +38,6 @@ export default function SettingsPage() {
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loadingPass, setLoadingPass] = useState(false);
   const [message, setMessage] = useState<{ type: "success" | "error"; text: string } | null>(null);
-
-  useEffect(() => {
-    setUserEmail(profile?.email || user?.email || "");
-    setUserName(profile?.full_name || "");
-  }, [profile?.email, profile?.full_name, user?.email]);
-
-  useEffect(() => {
-    setLogoUrl(company?.logo_url ?? null);
-  }, [company?.logo_url]);
 
   const passwordCheck = validatePassword(newPassword);
   const passwordsMatch = newPassword.length > 0 && newPassword === confirmPassword;
@@ -81,7 +71,6 @@ export default function SettingsPage() {
         throw new Error(brandJson.error || `Failed to save logo (HTTP ${brandRes.status}).`);
       }
 
-      setLogoUrl(brandJson.logo_url);
       await refresh?.();
       setMessage({ type: "success", text: "Company logo updated successfully." });
       toast({
@@ -110,7 +99,6 @@ export default function SettingsPage() {
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `Failed to remove logo (HTTP ${res.status}).`);
 
-      setLogoUrl(null);
       await refresh?.();
       setMessage({ type: "success", text: "Company logo removed." });
       toast({ type: "success", title: "Logo removed", description: "Company logo removed." });
@@ -217,11 +205,7 @@ export default function SettingsPage() {
                 {/* Floating Avatar */}
                 <div className="h-20 w-20 rounded-xl bg-[#FFFFFF] border-4 border-[#FFFFFF] shadow-md flex items-center justify-center -mt-10 relative z-10 mx-auto md:mx-0 overflow-hidden">
                   {logoUrl ? (
-                    <img
-                      src={logoUrl}
-                      alt={`${userName || "Company"} Logo`}
-                      className="w-full h-full object-cover"
-                    />
+                    <CompanyLogo src={logoUrl} name={company?.name ?? ""} size={72} />
                   ) : (
                     <div className="w-full h-full bg-[#0D2842] flex items-center justify-center text-[#F68220] font-bold text-sm tracking-wider">
                       {userName ? getInitials(userName) : "VMS"}
@@ -282,11 +266,7 @@ export default function SettingsPage() {
 
                     <div className="flex items-center gap-3.5">
                       {logoUrl ? (
-                        <img
-                          src={logoUrl}
-                          alt="Company Logo"
-                          className="w-16 h-16 rounded-xl object-cover border border-[#DCE2EA] bg-[#FFFFFF] shrink-0"
-                        />
+                        <CompanyLogo src={logoUrl} name={company?.name ?? ""} size={64} className="rounded-xl" />
                       ) : (
                         <div className="w-16 h-16 rounded-xl bg-[#E8EEF4] flex items-center justify-center border border-[#DCE2EA] text-[#0A6A90] shrink-0">
                           <ImageIcon className="w-7 h-7" />

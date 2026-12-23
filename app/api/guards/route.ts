@@ -7,8 +7,31 @@ import {
 } from "@/lib/api-auth";
 import { assertBelongsToCompany } from "@/lib/api-resources";
 import { requireAudit } from "@/lib/audit-log";
-import { isUuid } from "@/lib/validation";
+import { clampText, isUuid } from "@/lib/validation";
 import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/policy";
+
+/** The company's guards, newest first. */
+export async function GET(request: Request) {
+  try {
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      roles: ["company_admin"],
+      requireCompany: true,
+    });
+    const { data, error } = await supabaseAdmin
+      .from("profiles")
+      .select("id, full_name, email, phone, role, gate_id")
+      .eq("company_id", ctx.companyId!)
+      .eq("role", "guard")
+      .order("created_at", { ascending: false });
+    if (error) throw error;
+    return NextResponse.json({ data });
+  } catch (error) {
+    return apiErrorResponse(error, "Guards could not be loaded.");
+  }
+}
+
+const phoneText = (value: unknown) =>
+  typeof value === "string" ? clampText(value.trim(), 32) || null : null;
 
 export async function POST(request: Request) {
   try {
@@ -18,7 +41,7 @@ export async function POST(request: Request) {
     });
 
     const body = await request.json().catch(() => ({}));
-    const { email, password, fullName, bodyCompanyId, gateId } = body;
+    const { email, password, fullName, phone, companyId: bodyCompanyId, gateId } = body;
 
     const companyId = ctx.companyId;
     if (!companyId) {
@@ -67,6 +90,8 @@ export async function POST(request: Request) {
         company_id: companyId,
         role: "guard",
         full_name: fullName,
+        email,
+        phone: phoneText(phone),
         gate_id: gateId || null,
       });
 
@@ -133,7 +158,7 @@ export async function PUT(request: Request) {
     });
 
     const body = await request.json().catch(() => ({}));
-    const { id, fullName, gateId } = body;
+    const { id, fullName, phone, gateId } = body;
 
     if (!id || !isUuid(id) || !fullName) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
@@ -165,7 +190,11 @@ export async function PUT(request: Request) {
 
     const { error } = await supabaseAdmin
       .from("profiles")
-      .update({ full_name: fullName, gate_id: gateId || null })
+      .update({
+        full_name: fullName,
+        gate_id: gateId || null,
+        ...(phone === undefined ? {} : { phone: phoneText(phone) }),
+      })
       .eq("id", id);
 
     if (error) throw error;

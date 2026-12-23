@@ -1,23 +1,11 @@
 "use client";
 
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useState } from "react";
+import { authedFetch } from "@/lib/client-api";
 import { supabase } from "@/lib/supabase";
+import type { GateVisitor } from "@/lib/visitors/types";
 
-export interface VisitorRow {
-  id: string;
-  company_id: string;
-  name?: string | null;
-  phone?: string | null;
-  id_number?: string | null;
-  host_name?: string | null;
-  phone_last4?: string | null;
-  id_number_last4?: string | null;
-  purpose?: string | null;
-  status?: string | null;
-  checked_in_at?: string | null;
-  checked_out_at?: string | null;
-  custom_data?: Record<string, unknown> | null;
-}
+export type VisitorRow = GateVisitor;
 
 export interface VisitorMetrics {
   visitors: VisitorRow[];
@@ -25,89 +13,44 @@ export interface VisitorMetrics {
   lifetimeCount: number;
   loading: boolean;
   error: string | null;
-  reload: (companyId: string) => Promise<void>;
+  reload: () => Promise<void>;
 }
 
-function hasNonEmptyCustomField(customFields: Record<string, unknown> | null | undefined): boolean {
-  if (!customFields || typeof customFields !== "object") return false;
-  return Object.values(customFields).some((value) =>
-    typeof value === "string"
-      ? value.trim() !== ""
-      : value != null && String(value).trim() !== ""
-  );
-}
+type Loaded = { visitors: VisitorRow[]; total: number; inside: number };
+const NONE: Loaded = { visitors: [], total: 0, inside: 0 };
 
 /**
- * Hook that loads recent visitors + lifetime count for a company and keeps them
- * in sync via a Supabase Realtime channel. Encapsulates the shared visitor-log
- * logic used by admin and guard dashboards.
+ * The admin dashboard's visitor log. Realtime only says that a visitor changed;
+ * the records come from the API.
  */
-export function useVisitorMetrics(companyId: string | null): VisitorMetrics {
-  const [visitors, setVisitors] = useState<VisitorRow[]>([]);
-  const [lifetimeCount, setLifetimeCount] = useState<number>(0);
-  const [loading, setLoading] = useState<boolean>(false);
+export function useVisitorMetrics(companyId: string | null, isLocked: boolean): VisitorMetrics {
+  const [data, setData] = useState<Loaded>(NONE);
+  const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
-  const isLockedRef = useRef(false);
-  const mountedRef = useRef(true);
-
-  useEffect(() => {
-    mountedRef.current = true;
-    return () => {
-      mountedRef.current = false;
-    };
-  }, []);
-
-  const loadVisitorMetrics = useCallback(async (targetCompanyId: string) => {
-    if (mountedRef.current) setLoading(true);
+  const load = useCallback(async () => {
     try {
-      const [visitorRes, lifetimeRes] = await Promise.all([
-        supabase
-          .from("visitors")
-          .select(
-            "id, company_id, name, phone, id_number, host_name, purpose, status, checked_in_at, checked_out_at, custom_data, phone_last4, id_number_last4"
-          )
-          .eq("company_id", targetCompanyId)
-          .order("checked_in_at", { ascending: false })
-          .limit(25),
-        supabase
-          .from("visitors")
-          .select("id", { count: "exact", head: true })
-          .eq("company_id", targetCompanyId),
-      ]);
-
-      if (visitorRes.error) throw visitorRes.error;
-      if (lifetimeRes.error) throw lifetimeRes.error;
-
-      if (mountedRef.current) {
-        setVisitors((visitorRes.data as VisitorRow[] | null) ?? []);
-        setLifetimeCount(lifetimeRes.count ?? 0);
-        setError(null);
-      }
-    } catch (err: unknown) {
-      const message = err instanceof Error ? err.message : "Failed to load visitor metrics.";
-      if (mountedRef.current) {
-        setError(message);
-        setVisitors([]);
-        setLifetimeCount(0);
-      }
+      const response = await authedFetch("/api/visitors");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Visitors could not be loaded.");
+      setData(result);
+      setError(null);
+    } catch (err) {
+      setError(err instanceof Error ? err.message : "Visitors could not be loaded.");
     } finally {
-      if (mountedRef.current) setLoading(false);
+      setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    if (!companyId) {
-      if (mountedRef.current) {
-        setVisitors([]);
-        setLifetimeCount(0);
-        setError(null);
-        setLoading(false);
-      }
-      return;
-    }
+    if (!companyId || isLocked) return;
 
-    void loadVisitorMetrics(companyId);
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const schedule = (delay: number) => {
+      clearTimeout(pending);
+      pending = setTimeout(() => void load(), delay);
+    };
+    schedule(0);
 
     const channel = supabase
       .channel(`company-visitors-${companyId}`)
@@ -116,33 +59,25 @@ export function useVisitorMetrics(companyId: string | null): VisitorMetrics {
         {
           event: "*",
           schema: "public",
-          table: "visitors",
+          table: "visitor_status",
           filter: `company_id=eq.${companyId}`,
         },
-        () => {
-          if (isLockedRef.current) return;
-          void loadVisitorMetrics(companyId);
-        }
+        () => schedule(300)
       )
       .subscribe();
 
     return () => {
+      clearTimeout(pending);
       void supabase.removeChannel(channel);
     };
-  }, [companyId, loadVisitorMetrics]);
-
-  const activeInsideCount = visitors.filter(
-    (v) => (v.status || "").toLowerCase() === "checked_in" || (!v.checked_out_at && v.checked_in_at)
-  ).length;
+  }, [companyId, isLocked, load]);
 
   return {
-    visitors,
-    activeInsideCount,
-    lifetimeCount,
-    loading,
+    visitors: data.visitors,
+    activeInsideCount: data.inside,
+    lifetimeCount: data.total,
+    loading: loading && Boolean(companyId) && !isLocked,
     error,
-    reload: loadVisitorMetrics,
+    reload: load,
   };
 }
-
-export { hasNonEmptyCustomField };

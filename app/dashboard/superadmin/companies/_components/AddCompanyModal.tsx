@@ -69,7 +69,7 @@ export function AddCompanyModal({
               >
                 <option value="trial_1">1 Month Free Trial</option>
                 <option value="trial_2">2 Months Free Trial</option>
-                <option value="basic">Basic Plan (KES 1,500/month)</option>
+                <option value="basic">Basic Plan (first month active, no payment recorded)</option>
                 <option value="none">No Trial (Starts Unpaid &amp; Locked)</option>
               </select>
             </div>
