@@ -8,7 +8,7 @@ import { authedFetch } from "@/lib/client-api";
 import { signOut } from "@/lib/client-auth";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useToast } from "@/components/ui/toast";
-import type { GateVisitor } from "@/lib/visitors/types";
+import { RESEND_COOLDOWN_SECONDS, type GateVisitor } from "@/lib/visitors/types";
 
 type Shortcut = { key: string; description: string };
 
@@ -46,6 +46,8 @@ export function useGuardDashboard() {
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [sendingOtpId, setSendingOtpId] = useState<string | null>(null);
   const [otpInput, setOtpInput] = useState("");
+  /** When each visitor can be sent another code. */
+  const [resendReadyAt, setResendReadyAt] = useState<Record<string, number>>({});
 
   const searchInputRef = useRef<HTMLInputElement>(null);
   const knownIdsRef = useRef<Set<string> | null>(null);
@@ -205,18 +207,59 @@ export function useGuardDashboard() {
     setOtpInput("");
   }, []);
 
+  /** Opens the code box for a visitor who was just texted. */
+  const awaitCode = useCallback(
+    (visitorId: string) => {
+      const readyAt = Date.now() + RESEND_COOLDOWN_SECONDS * 1000;
+      setResendReadyAt((current) => ({ ...current, [visitorId]: readyAt }));
+      startVerification(visitorId);
+    },
+    [startVerification]
+  );
+
+  /** Also used to resend: the new code replaces the earlier one. */
   const handleSendOTP = useCallback(
     async (visitor: GateVisitor) => {
       setSendingOtpId(visitor.id);
-      const sent = await runVisitorAction(
-        `${visitor.id}/code`,
-        { method: "POST" },
-        { success: `Code sent to ${visitor.phone}`, failure: "Code not sent" }
-      );
-      setSendingOtpId(null);
-      if (sent) startVerification(visitor.id);
+      try {
+        const response = await authedFetch(`/api/visitors/${visitor.id}/code`, { method: "POST" });
+        const result = await response.json().catch(() => ({}));
+        // Set even when the SMS provider did not answer, as the text may still arrive.
+        if (result.resendAfter) awaitCode(visitor.id);
+        if (!response.ok) throw new Error(result.error || "Please try again.");
+        toast({ type: "success", title: `Code sent to ${visitor.phone}` });
+      } catch (err) {
+        toast({
+          type: "error",
+          title: "Code not sent",
+          description: err instanceof Error ? err.message : "Please try again.",
+        });
+      } finally {
+        setSendingOtpId(null);
+      }
     },
-    [runVisitorAction, startVerification]
+    [awaitCode, toast]
+  );
+
+  /** The server texts the code while registering, so the guard goes straight to typing it. */
+  const handleVisitorAdded = useCallback(
+    (added: { id: string; codeSent: boolean | null }) => {
+      if (added.codeSent !== null) awaitCode(added.id);
+      if (added.codeSent === false) {
+        toast({
+          type: "warning",
+          title: "Visitor added, code not sent",
+          description: "Use Resend code to try again.",
+        });
+      } else {
+        toast({
+          type: "success",
+          title: added.codeSent ? "Visitor added, code sent" : "Visitor added",
+        });
+      }
+      void refreshVisitors();
+    },
+    [awaitCode, refreshVisitors, toast]
   );
 
   const handleConfirmOTP = useCallback(
@@ -319,6 +362,7 @@ export function useGuardDashboard() {
   const shortcuts: Shortcut[] = [
     { key: "F", description: "Focus search" },
     { key: "N", description: "Add new visitor" },
+    { key: "S", description: "Scan visitor pass" },
     { key: "Q", description: "Show QR code" },
     { key: "R", description: "Refresh dashboard" },
     { key: "1", description: "Filter: All" },
@@ -345,6 +389,7 @@ export function useGuardDashboard() {
     verifyingId,
     startVerification,
     sendingOtpId,
+    resendReadyAt,
     otpInput,
     setOtpInput,
     searchInputRef,
@@ -357,6 +402,7 @@ export function useGuardDashboard() {
     handleUnlock,
     handleLogout,
     handleSendOTP,
+    handleVisitorAdded,
     handleConfirmOTP,
     handleCheckInWithoutCode,
     handleCheckOut,

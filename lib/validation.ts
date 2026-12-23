@@ -25,14 +25,17 @@ export function assertUuid(value: unknown, field = "id"): string {
   return value;
 }
 
+/** Returns E.164 form (+2547... or +2541...) for every usual Kenyan spelling. */
 export function normalizeKenyanPhone(input: string): string {
-  let phone = input.trim().replace(/[\s\-()]/g, "");
-  if (phone.startsWith("0")) phone = "+254" + phone.slice(1);
+  let phone = input.trim().replace(/[\s\-().]/g, "");
+  if (phone.startsWith("00")) phone = "+" + phone.slice(2);
+  else if (phone.startsWith("0")) phone = "+254" + phone.slice(1);
   else if (phone.startsWith("7") || phone.startsWith("1"))
     phone = "+254" + phone;
   else if (phone.startsWith("254")) phone = "+" + phone;
   else if (!phone.startsWith("+")) phone = "+" + phone;
-  return phone;
+  // Phone inputs that add 254 themselves often receive the leading 0 as well.
+  return phone.replace(/^\+2540(?=[17]\d{8}$)/, "+254");
 }
 
 export function isValidKenyanPhone(input: string): boolean {

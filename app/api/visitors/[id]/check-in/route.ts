@@ -13,7 +13,7 @@ export async function POST(request: Request, { params }: Context) {
       supabaseAdmin,
       companyId,
       visitorId,
-      { code: body?.code, inPerson: body?.inPerson === true },
+      body?.inPerson === true ? { kind: "in_person" } : { kind: "code", code: body?.code },
       staff
     );
     return NextResponse.json({ success: true });

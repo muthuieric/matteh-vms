@@ -4,6 +4,7 @@ import Image from "next/image";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Info, UserCircle } from "lucide-react";
 import type { GateVisitor } from "@/lib/visitors/types";
+import { ResendCodeButton } from "./ResendCodeButton";
 
 interface VisitorActions {
   onViewInfo: (visitor: GateVisitor) => void;
@@ -16,6 +17,7 @@ interface VisitorActions {
   onVerify: (visitorId: string | null) => void;
   verifyingId: string | null;
   sendingOtpId: string | null;
+  resendReadyAt: Record<string, number>;
   otpInput: string;
   setOtpInput: (value: string) => void;
 }
@@ -126,6 +128,7 @@ function VisitorRow({
   onVerify,
   verifyingId,
   sendingOtpId,
+  resendReadyAt,
   otpInput,
   setOtpInput,
 }: VisitorActions & { visitor: GateVisitor; hasExtraInfo: boolean }) {
@@ -222,6 +225,14 @@ function VisitorRow({
               >
                 Confirm
               </button>
+              {visitor.can_receive_code && (
+                <ResendCodeButton
+                  readyAt={resendReadyAt[visitor.id] ?? 0}
+                  sending={sendingOtpId === visitor.id}
+                  onResend={() => onSendOTP(visitor)}
+                  className={secondaryButton}
+                />
+              )}
               <button
                 type="button"
                 onClick={() => onVerify(null)}

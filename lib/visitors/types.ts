@@ -6,6 +6,9 @@ export type VisitStatus =
   | "auto_checked_out"
   | "denied";
 
+/** Shortest time between two SMS codes for one visitor. */
+export const RESEND_COOLDOWN_SECONDS = 15;
+
 /** A visitor as signed-in staff see it. */
 export type GateVisitor = {
   id: string;

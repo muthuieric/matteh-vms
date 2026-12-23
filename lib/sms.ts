@@ -1,7 +1,11 @@
+import https from "node:https";
 import { requireKenyanPhoneNumber } from "@/lib/validation";
 
 const ONFON_SMS_URL = "https://api.onfonmedia.co.ke/v1/sms/SendBulkSMS";
-const SMS_TIMEOUT_MS = 10_000;
+const SMS_TIMEOUT_MS = 5_000;
+
+// Keeps the connection open between messages, which saves a new TLS handshake.
+const smsAgent = new https.Agent({ keepAlive: true, maxSockets: 20 });
 
 /** SMS provider is not configured on the server (missing env vars). */
 export class SmsConfigError extends Error {
@@ -19,8 +23,47 @@ export class SmsDeliveryError extends Error {
   }
 }
 
+/** Onfon takes the E.164 number without its plus sign: 2547XXXXXXXX. */
 export function formatKenyanMsisdn(rawPhone: string): string {
   return requireKenyanPhoneNumber(rawPhone);
+}
+
+function postOnce(
+  body: string,
+  accessKey: string,
+  signal: AbortSignal
+): Promise<{ status: number; body: string }> {
+  return new Promise((resolve, reject) => {
+    const request = https.request(
+      ONFON_SMS_URL,
+      {
+        method: "POST",
+        agent: smsAgent,
+        signal,
+        headers: {
+          "Content-Type": "application/json",
+          "Content-Length": Buffer.byteLength(body),
+          AccessKey: accessKey,
+        },
+      },
+      (response) => {
+        let text = "";
+        response.setEncoding("utf8");
+        response.on("data", (chunk: string) => (text += chunk));
+        response.on("end", () => resolve({ status: response.statusCode ?? 0, body: text }));
+        response.on("error", reject);
+      }
+    );
+    request.on("error", (error: NodeJS.ErrnoException) => {
+      // The gateway closed the idle connection just as it was reused.
+      if (request.reusedSocket && error.code === "ECONNRESET" && !signal.aborted) {
+        postOnce(body, accessKey, signal).then(resolve, reject);
+      } else {
+        reject(error);
+      }
+    });
+    request.end(body);
+  });
 }
 
 export async function sendSms(
@@ -57,36 +100,26 @@ export async function sendSms(
     ClientId: clientId,
   };
 
-  let res: Response;
+  const signal = AbortSignal.timeout(SMS_TIMEOUT_MS);
+  let res: { status: number; body: string };
   try {
-    res = await fetch(ONFON_SMS_URL, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        AccessKey: accessKey,
-      },
-      body: JSON.stringify(payload),
-      signal: AbortSignal.timeout(SMS_TIMEOUT_MS),
-    });
-  } catch (err) {
-    const timedOut =
-      err instanceof Error && (err.name === "TimeoutError" || err.name === "AbortError");
+    res = await postOnce(JSON.stringify(payload), accessKey, signal);
+  } catch {
     throw new SmsDeliveryError(
-      timedOut
+      signal.aborted
         ? "SMS gateway did not respond in time. Please try again."
         : "Could not reach the SMS gateway. Please try again."
     );
   }
 
-  const rawBody = await res.text();
   let data: Record<string, unknown> | null = null;
   try {
-    data = rawBody ? (JSON.parse(rawBody) as Record<string, unknown>) : null;
+    data = res.body ? (JSON.parse(res.body) as Record<string, unknown>) : null;
   } catch {
     data = null;
   }
 
-  if (!res.ok || data?.ErrorCode !== 0) {
+  if (res.status < 200 || res.status > 299 || data?.ErrorCode !== 0) {
     throw new SmsDeliveryError(
       (typeof data?.ErrorDescription === "string" && data.ErrorDescription) ||
         (typeof data?.Message === "string" && data.Message) ||

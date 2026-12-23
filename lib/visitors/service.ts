@@ -1,23 +1,34 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { runAfterResponse } from "@/lib/after-response";
 import { ApiAuthError, type AuthContext } from "@/lib/api-auth";
 import { assertBelongsToCompany } from "@/lib/api-resources";
 import { logAudit } from "@/lib/audit-log";
 import { decryptField, encryptField, hashField, last4 } from "@/lib/crypto-fields";
 import { sendHostArrivalEmail } from "@/lib/email";
+import { distributedRateLimit } from "@/lib/rate-limit";
 import { sendSms } from "@/lib/sms";
 import { deletePhotos, isVisitorPhotoKey } from "@/lib/storage";
-import { clampText, isValidKenyanPhone, isValidPhone, normalizeKenyanPhone } from "@/lib/validation";
+import {
+  clampText,
+  isUuid,
+  isValidKenyanPhone,
+  isValidPhone,
+  normalizeKenyanPhone,
+} from "@/lib/validation";
 import { createVisitorPassToken } from "@/lib/visitor-pass";
 import {
+  acceptCodeWithoutEntry,
   cleanVisitorCode,
   deleteVisitorCodes,
   issueVisitorCode,
+  lastSmsCodeAt,
   SMS_CODE_TTL_MS,
   verifyVisitorCode,
 } from "@/lib/visitors/codes";
 import { loadCompanyRules, type CompanyRules } from "@/lib/visitors/company-rules";
 import { kenyaDayEnd, kenyaDayStart, kenyaToday, parseVisitDate } from "@/lib/visitors/dates";
 import { blocksEntry, findRedFlags, queryRedFlags, type RedFlagMatch } from "@/lib/visitors/red-flags";
+import { RESEND_COOLDOWN_SECONDS } from "@/lib/visitors/types";
 
 const DOCUMENT_TYPES = ["National ID", "Passport", "Driver's License"];
 const RESTRICTED_MESSAGE = "Access is restricted by building security. Please speak to the guard.";
@@ -30,8 +41,8 @@ export type CreatedVisitor = {
   id: string;
   status: "pending" | "pre_registered";
   pass: VisitorPass | null;
-  /** Null when the visit has no host to tell. */
-  hostNotified: boolean | null;
+  /** Null when no code had to be texted. */
+  codeSent: boolean | null;
 };
 
 function text(value: unknown, max: number): string {
@@ -67,6 +78,24 @@ export function protectedColumns(
   };
 }
 
+async function requireHost(
+  supabase: SupabaseClient,
+  companyId: string,
+  hostId: unknown
+): Promise<{ id: string; name: string; email: string | null } | null> {
+  if (!hostId) return null;
+  if (!isUuid(hostId)) throw new ApiAuthError("Host not found.", 404);
+  const { data, error } = await supabase
+    .from("hosts")
+    .select("id, name, email")
+    .eq("id", hostId)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new ApiAuthError("Host not found.", 404);
+  return data;
+}
+
 async function requirePhotoKey(
   supabase: SupabaseClient,
   companyId: string,
@@ -89,14 +118,16 @@ async function requirePhotoKey(
 /**
  * The only way a visitor record is created. Applies the building's rules,
  * refuses restricted people and never stores identifiers as plain text.
- * A failed restriction check throws, which refuses the visit.
+ * A failed restriction check throws, which refuses the visit. With textCode the
+ * entry code is texted as soon as the visitor is saved; the host's email and the
+ * audit row follow after the response.
  */
 export async function createVisitor(
   supabase: SupabaseClient,
   companyId: string,
   body: Record<string, unknown>,
   actor: Actor,
-  options: { issuePass: boolean; preRegistration?: boolean }
+  options: { issuePass: boolean; textCode?: boolean; preRegistration?: boolean }
 ): Promise<CreatedVisitor> {
   const rules = await loadCompanyRules(supabase, companyId);
 
@@ -124,26 +155,17 @@ export async function createVisitor(
   const hostId = rules.askHost || visitDate ? body.hostId || null : null;
   if (rules.askHost && !hostId && !visitDate) throw new ApiAuthError("Choose a host.", 400);
   const gateId = body.gateId || null;
-  await assertBelongsToCompany(supabase, "hosts", hostId, companyId, "Host");
-  await assertBelongsToCompany(supabase, "gates", gateId, companyId, "Gate");
-
-  let host: { name: string; email: string | null } | null = null;
-  if (hostId) {
-    const { data, error } = await supabase
-      .from("hosts")
-      .select("name, email")
-      .eq("id", hostId)
-      .single();
-    if (error) throw error;
-    host = data;
-  }
-
-  const photoKey = await requirePhotoKey(supabase, companyId, body.photoKey);
-  if (rules.requirePhoto && !photoKey && !visitDate) {
+  if (rules.requirePhoto && !body.photoKey && !visitDate) {
     throw new ApiAuthError("A security photo is required by building management.", 400);
   }
 
-  const flags = await findRedFlags(supabase, companyId, { name, phone, idNumber, vehicleReg });
+  // Every check must pass before anything is saved or sent.
+  const [host, photoKey, flags] = await Promise.all([
+    requireHost(supabase, companyId, hostId),
+    requirePhotoKey(supabase, companyId, body.photoKey),
+    findRedFlags(supabase, companyId, { name, phone, idNumber, vehicleReg }),
+    assertBelongsToCompany(supabase, "gates", gateId, companyId, "Gate"),
+  ]);
   if (blocksEntry(flags)) {
     await logAudit(supabase, {
       company_id: companyId,
@@ -164,7 +186,7 @@ export async function createVisitor(
       company_id: companyId,
       name,
       document_type: idNumber && DOCUMENT_TYPES.includes(documentType) ? documentType : null,
-      host_id: hostId,
+      host_id: host?.id ?? null,
       host_name: host?.name ?? null,
       purpose: rules.askPurpose || visitDate ? text(body.purpose, 500) || null : null,
       gate_id: gateId,
@@ -198,20 +220,35 @@ export async function createVisitor(
     };
   }
 
-  await logAudit(supabase, {
-    company_id: companyId,
-    actor_id: actor?.userId,
-    actor_role: actor?.role ?? "visitor",
-    action: visitDate ? "VISITOR_PRE_REGISTERED" : "VISITOR_REGISTERED",
-    resource_type: "visitor",
-    resource_id: visitor.id,
-  });
+  let codeSent: boolean | null = null;
+  if (options.textCode && actor && status === "pending" && phone && canReceiveSms(phone)) {
+    // The visitor is saved, so a failed SMS must not make the guard register them twice.
+    codeSent = await textEntryCode(supabase, companyId, visitor.id, phone, actor).then(
+      () => true,
+      (smsError: unknown) => {
+        console.error(
+          "Entry code was not sent on registration:",
+          smsError instanceof Error ? smsError.message : smsError
+        );
+        return false;
+      }
+    );
+  }
 
-  const hostNotified =
-    status === "pending" && host?.email
-      ? await notifyHost(supabase, companyId, visitor.id, actor)
-      : null;
-  return { id: visitor.id, status, pass, hostNotified };
+  runAfterResponse("Registration follow-up", async () => {
+    await logAudit(supabase, {
+      company_id: companyId,
+      actor_id: actor?.userId,
+      actor_role: actor?.role ?? "visitor",
+      action: visitDate ? "VISITOR_PRE_REGISTERED" : "VISITOR_REGISTERED",
+      resource_type: "visitor",
+      resource_id: visitor.id,
+    });
+    if (status === "pending" && host?.email) {
+      await notifyHost(supabase, companyId, visitor.id, actor);
+    }
+  });
+  return { id: visitor.id, status, pass, codeSent };
 }
 
 /** Emails the visit's host. Recipients and content come only from the database. */
@@ -307,18 +344,23 @@ export function canReceiveSms(phone: string): boolean {
   return Boolean(phone) && isValidKenyanPhone(phone);
 }
 
-export async function sendVisitorCode(
+/**
+ * Texts a new code to a visitor who has passed the restriction check. Nothing but
+ * the send limits and saving the code comes before the SMS.
+ */
+async function textEntryCode(
   supabase: SupabaseClient,
   companyId: string,
   visitorId: string,
+  phone: string,
   actor: NonNullable<Actor>
-): Promise<{ phoneLast4: string; expiresAt: string }> {
-  const visitor = await loadVisitor(supabase, companyId, visitorId);
-  assertAwaitingEntry(visitor);
-
-  const phone = decryptField(visitor.phone_encrypted || "");
-  if (!canReceiveSms(phone)) {
-    throw new ApiAuthError("This visitor has no phone number that can receive SMS codes.", 400);
+): Promise<{ expiresAt: string }> {
+  const limits = await Promise.all([
+    distributedRateLimit(`visitor-code-phone:${hashField(normalizeKenyanPhone(phone))}`, 3, 5 * 60_000),
+    distributedRateLimit(`visitor-code-company:${companyId}`, 30, 60_000),
+  ]);
+  if (limits.some((limit) => !limit.allowed)) {
+    throw new ApiAuthError("Too many codes were sent. Wait a few minutes and try again.", 429);
   }
 
   const expiresAt = new Date(Date.now() + SMS_CODE_TTL_MS);
@@ -328,36 +370,63 @@ export async function sendVisitorCode(
     purpose: "sms",
     expiresAt,
   });
+  // Plain GSM-7 characters and under 160 of them, so it goes out as one SMS.
   await sendSms(
     phone,
-    `Your building entry code is ${code}. It is valid for 10 minutes. Keep it to check out.`
+    `Matteh VMS: Your entry code is ${code}. Expires in ${SMS_CODE_TTL_MS / 60_000} min. Keep it for check-out.`
   );
 
-  await logAudit(supabase, {
-    company_id: companyId,
-    actor_id: actor.userId,
-    actor_role: actor.role,
-    action: "VISITOR_CODE_SENT",
-    resource_type: "visitor",
-    resource_id: visitorId,
-  });
-  return { phoneLast4: last4(phone), expiresAt: expiresAt.toISOString() };
+  runAfterResponse("Code audit", () =>
+    logAudit(supabase, {
+      company_id: companyId,
+      actor_id: actor.userId,
+      actor_role: actor.role,
+      action: "VISITOR_CODE_SENT",
+      resource_type: "visitor",
+      resource_id: visitorId,
+    })
+  );
+  return { expiresAt: expiresAt.toISOString() };
 }
 
-/**
- * Lets a visitor in. A code is required unless the visitor has no phone that can
- * receive one; then the guard confirms in person and the audit row says so.
- */
-export async function checkInVisitor(
+/** Sends a code, or a new one that replaces it, to the phone on the visitor's record. */
+export async function sendVisitorCode(
   supabase: SupabaseClient,
   companyId: string,
   visitorId: string,
-  input: { code: unknown; inPerson: boolean },
-  actor: NonNullable<Actor> & { gateId: string | null }
-): Promise<void> {
-  const visitor = await loadVisitor(supabase, companyId, visitorId);
+  actor: NonNullable<Actor>
+): Promise<{ phoneLast4: string; expiresAt: string }> {
+  const [visitor, lastSentAt] = await Promise.all([
+    loadVisitor(supabase, companyId, visitorId),
+    lastSmsCodeAt(supabase, companyId, visitorId),
+  ]);
   assertAwaitingEntry(visitor);
 
+  const phone = decryptField(visitor.phone_encrypted || "");
+  if (!canReceiveSms(phone)) {
+    throw new ApiAuthError("This visitor has no phone number that can receive SMS codes.", 400);
+  }
+
+  const wait = lastSentAt === null ? 0 : lastSentAt + RESEND_COOLDOWN_SECONDS * 1000 - Date.now();
+  if (wait > 0) {
+    throw new ApiAuthError(
+      `A code was just sent. Try again in ${Math.ceil(wait / 1000)} seconds.`,
+      429
+    );
+  }
+
+  await assertNotRestricted(supabase, companyId, visitor, actor);
+  const sent = await textEntryCode(supabase, companyId, visitorId, phone, actor);
+  return { phoneLast4: last4(phone), ...sent };
+}
+
+/** Refuses a stored visitor who is on the restriction list, or cannot be checked. */
+async function assertNotRestricted(
+  supabase: SupabaseClient,
+  companyId: string,
+  visitor: StoredVisitor,
+  actor: Actor
+): Promise<void> {
   const flags = await queryRedFlags(supabase, companyId, {
     phones: visitor.phone_hash ? [visitor.phone_hash] : [],
     ids: visitor.id_number_hash ? [visitor.id_number_hash] : [],
@@ -365,13 +434,38 @@ export async function checkInVisitor(
     name: visitor.name,
   });
   if (blocksEntry(flags)) throw new ApiAuthError(restrictedMessage(flags, actor), 403);
+}
 
-  if (input.inPerson) {
+export type EntryProof =
+  | { kind: "code"; code: unknown }
+  /** The caller has verified the signature of the visitor's pass. */
+  | { kind: "pass" }
+  | { kind: "in_person" };
+
+/**
+ * Lets a visitor in on a code or a signed pass. A visitor whose phone cannot
+ * receive codes may be confirmed in person by the guard. The audit row says which.
+ */
+export async function checkInVisitor(
+  supabase: SupabaseClient,
+  companyId: string,
+  visitorId: string,
+  proof: EntryProof,
+  actor: NonNullable<Actor> & { gateId: string | null }
+): Promise<void> {
+  const visitor = await loadVisitor(supabase, companyId, visitorId);
+  assertAwaitingEntry(visitor);
+
+  await assertNotRestricted(supabase, companyId, visitor, actor);
+
+  if (proof.kind === "in_person") {
     if (canReceiveSms(decryptField(visitor.phone_encrypted || ""))) {
       throw new ApiAuthError("This visitor must enter a code.", 400);
     }
+  } else if (proof.kind === "pass") {
+    await acceptCodeWithoutEntry(supabase, companyId, visitorId);
   } else {
-    const code = cleanVisitorCode(input.code);
+    const code = cleanVisitorCode(proof.code);
     if (!code) throw new ApiAuthError("Enter the 6-digit code.", 400);
     const check = await verifyVisitorCode(supabase, { companyId, visitorId, code });
     if (!check.ok) throw new ApiAuthError(check.error, 400);
@@ -400,7 +494,7 @@ export async function checkInVisitor(
     action: "VISITOR_CHECKED_IN",
     resource_type: "visitor",
     resource_id: visitorId,
-    metadata: { verified_by: input.inPerson ? "in_person" : "code" },
+    metadata: { verified_by: proof.kind },
   });
 }
 

@@ -1,5 +1,6 @@
 import Link from "next/link";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { PassQr } from "@/components/PassQr";
 import { verifyVisitorPassToken } from "@/lib/visitor-pass";
 import { CheckCircle2, Clock, LogOut, AlertOctagon, ShieldCheck } from "lucide-react";
 
@@ -34,7 +35,7 @@ export default async function VisitorPassPage({
 
   const { data: visitor } = await getSupabaseAdmin()
     .from("visitors")
-    .select("name, status, host_name, purpose")
+    .select("name, status, host_name, purpose, visit_date")
     .eq("id", visitorId)
     .maybeSingle();
 
@@ -126,6 +127,7 @@ export default async function VisitorPassPage({
     },
   };
 
+  const awaitingEntry = status === "pending" || status === "pre_registered";
   const cfg = statusConfig[status] || statusConfig.pending;
   const StatusIcon = cfg.icon;
 
@@ -155,11 +157,20 @@ export default async function VisitorPassPage({
         </div>
 
         <div className="p-6 space-y-5">
+          {awaitingEntry && <PassQr token={token} />}
+
           <div className="bg-[#F5F7FA] rounded-xl border border-[#DCE2EA] p-4 space-y-3">
             <div className="flex justify-between items-center text-sm gap-4">
               <span className="text-[#4A5B70] font-medium">Name</span>
               <span className="font-bold text-[#0D2842] text-right">{visitor.name}</span>
             </div>
+
+            {visitor.visit_date && (
+              <div className="flex justify-between items-center text-sm gap-4">
+                <span className="text-[#4A5B70] font-medium">Visit date</span>
+                <span className="font-semibold text-[#0D2842] text-right">{visitor.visit_date}</span>
+              </div>
+            )}
 
             {visitor.host_name && (
               <div className="flex justify-between items-center text-sm gap-4">

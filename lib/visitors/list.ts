@@ -57,6 +57,21 @@ export async function toGateVisitor(row: VisitorRow): Promise<GateVisitor> {
   };
 }
 
+export async function getGateVisitor(
+  supabase: SupabaseClient,
+  companyId: string,
+  visitorId: string
+): Promise<GateVisitor> {
+  const { data, error } = await supabase
+    .from("visitors")
+    .select(VISITOR_COLUMNS)
+    .eq("id", visitorId)
+    .eq("company_id", companyId)
+    .single();
+  if (error) throw error;
+  return toGateVisitor(data as VisitorRow);
+}
+
 /**
  * Visitors a gate has to deal with today: waiting, inside, and booked for today.
  * A guard assigned to a gate sees that gate plus visits without a gate.

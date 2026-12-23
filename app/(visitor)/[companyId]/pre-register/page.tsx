@@ -1,13 +1,16 @@
 "use client";
 
 import { useMemo, useState } from "react";
+import Link from "next/link";
 import { useParams } from "next/navigation";
+import { PassQr } from "@/components/PassQr";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, CheckCircle2, CalendarCheck2, ShieldCheck } from "lucide-react";
 import { BRAND_NAME } from "@/lib/brand";
 import { VisitorClient } from "@/lib/visitor-client";
+import { passPath } from "@/lib/visitors/pass-link";
 
 export default function PreRegisterPage() {
   const params = useParams();
@@ -17,8 +20,7 @@ export default function PreRegisterPage() {
   const client = useMemo(() => new VisitorClient(companyId), [companyId]);
 
   const [loading, setLoading] = useState(false);
-  const [success, setSuccess] = useState(false);
-  const [passCode, setPassCode] = useState("");
+  const [pass, setPass] = useState<{ token: string; code: string } | null>(null);
   const [error, setError] = useState("");
   const [form, setForm] = useState({
     name: "",
@@ -32,13 +34,12 @@ export default function PreRegisterPage() {
     setLoading(true);
     setError("");
     try {
-      const result = await client.post<{ visitor: { pass: { code: string } } }>(
+      const result = await client.post<{ visitor: { pass: { token: string; code: string } } }>(
         "/api/visitors/register",
         { ...form, preRegistration: true },
         "Registration failed. Please try again."
       );
-      setPassCode(result.visitor.pass.code);
-      setSuccess(true);
+      setPass(result.visitor.pass);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Registration failed");
     } finally {
@@ -46,7 +47,7 @@ export default function PreRegisterPage() {
     }
   };
 
-  if (success) {
+  if (pass) {
     return (
       <div className="min-h-screen flex flex-col items-center justify-center bg-[#0D2842] p-4 relative overflow-hidden">
         <div
@@ -66,19 +67,26 @@ export default function PreRegisterPage() {
             Pre-Registered!
           </h1>
           <p className="m-0 mt-2 text-sm text-[#4A5B70] font-medium leading-relaxed">
-            Your visit has been scheduled. Show this pass code at reception upon arrival.
+            Your visit has been scheduled. Save your pass and show its QR code at the gate on the day of your visit. You will not need to wait for an SMS.
           </p>
 
-          {passCode && (
-            <div className="mt-6 rounded-xl bg-[#0D2842] text-white p-5 border-b-4 border-b-[#F68220]">
-              <p className="m-0 text-[10px] font-semibold text-[#F68220] uppercase tracking-[0.14em] mb-1.5">
-                Pass Code
-              </p>
-              <p className="m-0 text-3xl font-mono font-bold tracking-[0.3em] text-white">
-                {passCode}
-              </p>
-            </div>
-          )}
+          <div className="mt-6">
+            <PassQr token={pass.token} />
+          </div>
+          <div className="mt-5 rounded-xl bg-[#0D2842] text-white p-5 border-b-4 border-b-[#F68220]">
+            <p className="m-0 text-[10px] font-semibold text-[#F68220] uppercase tracking-[0.14em] mb-1.5">
+              Pass Code
+            </p>
+            <p className="m-0 text-3xl font-mono font-bold tracking-[0.3em] text-white">
+              {pass.code}
+            </p>
+          </div>
+          <Link
+            href={passPath(pass.token)}
+            className="mt-5 inline-block text-sm font-semibold text-[#0A6A90] hover:text-[#0A7BA7]"
+          >
+            Open my visitor pass
+          </Link>
         </div>
 
         <p className="relative z-10 text-[#C9D3DF] text-[11px] font-semibold uppercase tracking-[0.14em] mt-6 flex items-center gap-2">

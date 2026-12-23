@@ -14,7 +14,7 @@ import { useToast } from "@/components/ui/toast";
 export interface AddVisitorModalProps {
   isOpen: boolean;
   onClose: () => void;
-  onCreated?: () => void | Promise<void>;
+  onCreated?: (visitor: { id: string; codeSent: boolean | null }) => void;
   companyId: string | null;
   requirePhoto: boolean;
   askPhone: boolean;
@@ -243,13 +243,6 @@ export default function AddVisitorModal({
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) throw new Error(result.error || "Failed to add visitor.");
-      if (result.visitor?.hostNotified === false) {
-        toast({
-          type: "warning",
-          title: "Host not notified",
-          description: "The visitor was added, but the host could not be emailed.",
-        });
-      }
 
       setNewVisitor({
         name: "",
@@ -266,8 +259,8 @@ export default function AddVisitorModal({
       setSelfiePreview(null);
       setAgreedToTerms(false);
 
-      await onCreated?.();
       onClose();
+      onCreated?.(result.visitor);
     } catch (err) {
       const message = err instanceof Error ? err.message : "Failed to add visitor.";
       toast({

@@ -18,6 +18,7 @@ const ratelimit = redis
       redis,
       limiter: Ratelimit.slidingWindow(5, "1 m"),
       prefix: "karibu-vms:ratelimit",
+      timeout: 1000,
     })
   : null;
 
@@ -26,6 +27,7 @@ const apiRatelimit = redis
       redis,
       limiter: Ratelimit.slidingWindow(60, "1 m"),
       prefix: "karibu-vms:api-ratelimit",
+      timeout: 1000,
     })
   : null;
 

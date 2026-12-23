@@ -13,6 +13,7 @@ import { VisitorTable } from "./_components/VisitorTable";
 import { QrModal } from "./_components/QrModal";
 import { InfoModal } from "./_components/InfoModal";
 import { EnlargedPhoto } from "./_components/EnlargedPhoto";
+import { ScanPassModal } from "./_components/ScanPassModal";
 import { ShortcutsModal } from "./_components/ShortcutsModal";
 
 export default function GuardDashboard() {
@@ -31,6 +32,7 @@ export default function GuardDashboard() {
     customFieldLabels,
     verifyingId,
     sendingOtpId,
+    resendReadyAt,
     otpInput,
     setOtpInput,
     startVerification,
@@ -41,6 +43,7 @@ export default function GuardDashboard() {
     shortcuts,
     handleLogout,
     handleSendOTP,
+    handleVisitorAdded,
     handleConfirmOTP,
     handleCheckInWithoutCode,
     handleDeleteVisitor,
@@ -54,6 +57,7 @@ export default function GuardDashboard() {
 
   // Modal state
   const [showAddModal, setShowAddModal] = useState(false);
+  const [showScanModal, setShowScanModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [enlargedPhoto, setEnlargedPhoto] = useState<string | null>(null);
   const [infoModalVisitor, setInfoModalVisitor] = useState<GateVisitor | null>(null);
@@ -70,6 +74,7 @@ export default function GuardDashboard() {
           if (enlargedPhoto) setEnlargedPhoto(null);
           if (infoModalVisitor) setInfoModalVisitor(null);
           if (showShortcuts) setShowShortcuts(false);
+          setShowScanModal(false);
         }
         return;
       }
@@ -82,6 +87,10 @@ export default function GuardDashboard() {
         case "n":
           e.preventDefault();
           if (!isLocked) setShowAddModal(true);
+          break;
+        case "s":
+          e.preventDefault();
+          if (!isLocked) setShowScanModal(true);
           break;
         case "q":
           e.preventDefault();
@@ -113,6 +122,7 @@ export default function GuardDashboard() {
           if (enlargedPhoto) setEnlargedPhoto(null);
           if (infoModalVisitor) setInfoModalVisitor(null);
           if (showShortcuts) setShowShortcuts(false);
+          setShowScanModal(false);
           break;
       }
     };
@@ -135,6 +145,7 @@ export default function GuardDashboard() {
     <HeaderActions
       onLogout={handleLogout}
       onShowQr={() => setShowQrModal(true)}
+      onScanPass={() => setShowScanModal(true)}
       onAddVisitor={() => setShowAddModal(true)}
       onShowShortcuts={() => setShowShortcuts(true)}
       isLocked={isLocked}
@@ -261,6 +272,7 @@ export default function GuardDashboard() {
                   onEnlargePhoto={setEnlargedPhoto}
                   verifyingId={verifyingId}
                   sendingOtpId={sendingOtpId}
+                  resendReadyAt={resendReadyAt}
                   otpInput={otpInput}
                   setOtpInput={setOtpInput}
                   onVerify={startVerification}
@@ -274,7 +286,7 @@ export default function GuardDashboard() {
           <AddVisitorModal
             isOpen={showAddModal}
             onClose={() => setShowAddModal(false)}
-            onCreated={refreshVisitors}
+            onCreated={handleVisitorAdded}
             companyId={company?.id || ""}
             requirePhoto={company?.require_photo === true}
             askPhone={company?.ask_phone !== false}
@@ -285,6 +297,13 @@ export default function GuardDashboard() {
             customFields={customFields}
             guardGateId={guardGateId}
           />
+
+          {showScanModal && (
+            <ScanPassModal
+              onClose={() => setShowScanModal(false)}
+              onCheckedIn={refreshVisitors}
+            />
+          )}
 
           <QrModal
             isOpen={showQrModal}

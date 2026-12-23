@@ -20,6 +20,9 @@ const upstashRedis =
       })
     : null;
 
+// A slow Redis must not hold up a visitor at the gate.
+const REDIS_TIMEOUT_MS = 1000;
+
 const limiterCache = new Map<string, Ratelimit>();
 
 function getUpstashLimiter(limit: number, windowMs: number): Ratelimit | null {
@@ -32,6 +35,7 @@ function getUpstashLimiter(limit: number, windowMs: number): Ratelimit | null {
       redis: upstashRedis,
       limiter: Ratelimit.slidingWindow(limit, `${seconds} s`),
       prefix: "matteh-vms:rl",
+      timeout: REDIS_TIMEOUT_MS,
     });
     limiterCache.set(cacheKey, instance);
   }
@@ -81,11 +85,14 @@ export async function distributedRateLimit(
   if (upstash) {
     try {
       const res = await upstash.limit(key);
-      return {
-        allowed: res.success,
-        remaining: res.remaining,
-        resetAt: res.reset,
-      };
+      // On a timeout Upstash reports success; the local limit decides instead.
+      if (res.reason !== "timeout") {
+        return {
+          allowed: res.success,
+          remaining: res.remaining,
+          resetAt: res.reset,
+        };
+      }
     } catch {
       // Fallback to local memory rate limit if Redis is transiently unreachable
     }

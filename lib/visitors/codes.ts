@@ -1,7 +1,8 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import type { SupabaseClient } from "@supabase/supabase-js";
+import { runAfterResponse } from "@/lib/after-response";
 
-export const SMS_CODE_TTL_MS = 10 * 60 * 1000;
+export const SMS_CODE_TTL_MS = 5 * 60 * 1000;
 /** How long a verified code keeps working for host confirmation and check-out. */
 const VISIT_CODE_TTL_MS = 24 * 60 * 60 * 1000;
 
@@ -22,7 +23,8 @@ export function cleanVisitorCode(value: unknown): string {
 /**
  * Creates the visitor's single live code and returns it once. Only a keyed hash
  * is stored. The code is unique among the company's live codes so that it can
- * identify the visit at check-out.
+ * identify the visit at check-out. Earlier codes stop working at once, because
+ * only the newest one can be used; their rows are removed after the response.
  */
 export async function issueVisitorCode(
   supabase: SupabaseClient,
@@ -51,16 +53,18 @@ export async function issueVisitorCode(
         purpose: input.purpose,
         expires_at: input.expiresAt.toISOString(),
       })
-      .select("id")
+      .select("created_at")
       .single();
     if (insertError) throw insertError;
 
-    const { error: cleanupError } = await supabase
-      .from("otp_codes")
-      .delete()
-      .eq("visitor_id", input.visitorId)
-      .neq("id", created.id);
-    if (cleanupError) throw cleanupError;
+    runAfterResponse("Removal of replaced visitor codes", async () => {
+      const { error } = await supabase
+        .from("otp_codes")
+        .delete()
+        .eq("visitor_id", input.visitorId)
+        .lt("created_at", created.created_at);
+      if (error) throw error;
+    });
     return code;
   }
   throw new Error("No free visitor code could be generated.");
@@ -108,6 +112,51 @@ export async function verifyVisitorCode(
     .select("id");
   if (claimError) throw claimError;
   return claimed?.length ? { ok: true } : { ok: false, error: "This code was already used." };
+}
+
+async function newestCode(supabase: SupabaseClient, companyId: string, visitorId: string) {
+  const { data, error } = await supabase
+    .from("otp_codes")
+    .select("id, purpose, created_at, expires_at")
+    .eq("company_id", companyId)
+    .eq("visitor_id", visitorId)
+    .order("created_at", { ascending: false })
+    .limit(1)
+    .maybeSingle();
+  if (error) throw error;
+  return data as { id: string; purpose: string; created_at: string; expires_at: string } | null;
+}
+
+/** When the visitor was last sent a code by SMS, in milliseconds. */
+export async function lastSmsCodeAt(
+  supabase: SupabaseClient,
+  companyId: string,
+  visitorId: string
+): Promise<number | null> {
+  const newest = await newestCode(supabase, companyId, visitorId);
+  return newest?.purpose === "sms" ? Date.parse(newest.created_at) : null;
+}
+
+/**
+ * For a visitor admitted by a scanned pass: their code was not typed at the
+ * gate, but must still work for host confirmation and check-out.
+ */
+export async function acceptCodeWithoutEntry(
+  supabase: SupabaseClient,
+  companyId: string,
+  visitorId: string
+): Promise<void> {
+  const newest = await newestCode(supabase, companyId, visitorId);
+  if (!newest || Date.parse(newest.expires_at) <= Date.now()) return;
+  const { error } = await supabase
+    .from("otp_codes")
+    .update({
+      verified: true,
+      verified_at: new Date().toISOString(),
+      expires_at: new Date(Date.now() + VISIT_CODE_TTL_MS).toISOString(),
+    })
+    .eq("id", newest.id);
+  if (error) throw error;
 }
 
 /** Finds the checked-in visit a verified code belongs to. */

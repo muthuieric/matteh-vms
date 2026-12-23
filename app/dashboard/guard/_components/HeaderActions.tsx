@@ -1,11 +1,12 @@
 "use client";
 
 import { Button } from "@/components/ui/button";
-import { LogOut, QrCode, UserPlus, Keyboard } from "lucide-react";
+import { LogOut, QrCode, ScanLine, UserPlus, Keyboard } from "lucide-react";
 
 interface HeaderActionsProps {
   onLogout: () => void;
   onShowQr: () => void;
+  onScanPass: () => void;
   onAddVisitor: () => void;
   onShowShortcuts: () => void;
   isLocked: boolean;
@@ -14,6 +15,7 @@ interface HeaderActionsProps {
 export function HeaderActions({
   onLogout,
   onShowQr,
+  onScanPass,
   onAddVisitor,
   onShowShortcuts,
   isLocked,
@@ -34,6 +36,15 @@ export function HeaderActions({
       >
         <QrCode className="w-4 h-4 mr-2 text-[#0A6A90]" /> Show QR
       </Button>
+      {!isLocked && (
+        <Button
+          variant="outline"
+          onClick={onScanPass}
+          className="h-10 px-4 rounded-lg border-white/25 bg-[#FFFFFF] text-[#0D2842] font-semibold hover:bg-[#E8EEF4]"
+        >
+          <ScanLine className="w-4 h-4 mr-2 text-[#0A6A90]" /> Scan pass
+        </Button>
+      )}
       {!isLocked && (
         <button
           type="button"

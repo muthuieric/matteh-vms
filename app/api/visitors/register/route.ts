@@ -21,10 +21,11 @@ export async function POST(request: Request) {
       }
     }
 
-    // Guards send a code themselves. Visitors on their own phone, and visits
+    // A visitor registered at the gate is texted a code at once. Visitors on their own phone, and visits
     // booked ahead, get a pass to show at the gate.
     const visitor = await createVisitor(supabaseAdmin, companyId, body, staff, {
       issuePass: !staff || Boolean(body.visitDate),
+      textCode: staff?.role === "guard" || staff?.role === "company_admin",
       preRegistration: body.preRegistration === true,
     });
     return NextResponse.json({ success: true, visitor }, { status: 201 });
