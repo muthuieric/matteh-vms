@@ -1,8 +1,19 @@
 -- ============================================================
 -- Karibu VMS — Complete Schema Migration
--- Run this in Supabase Dashboard → SQL Editor
--- Idempotent: safe to run multiple times
+-- Run this ONCE, in order, as part of a new database build.
+-- NOT safe to re-run: it drops every policy in the public schema and recreates
+-- broad ones, which would undo 0002, 0005, 0008 and later migrations. The guard
+-- below stops it on a database that already has the 0008 lockdown.
 -- ============================================================
+
+DO $$ BEGIN
+  IF EXISTS (
+    SELECT 1 FROM pg_policies
+    WHERE schemaname = 'public' AND policyname = 'companies_admin_update_rules'
+  ) THEN
+    RAISE EXCEPTION '0001 must not be re-run after 0008: it would remove the security policies';
+  END IF;
+END $$;
 
 -- ---------- ENUMS ----------
 DO $$ BEGIN
@@ -281,8 +292,6 @@ CREATE INDEX IF NOT EXISTS idx_transactions_billing_period ON public.transaction
 
 -- ---------- RLS POLICIES ----------
 -- Enable RLS on ALL tables including core tables previously missing
--- NOTE: profiles has RLS DISABLED because other tables' policies query it in subqueries.
--- Enabling RLS on profiles causes infinite recursion when those subqueries are evaluated.
 -- FIRST: Drop ALL existing policies on ALL tables to prevent "Multiple Permissive Policies" warnings
 DO $$
 DECLARE
@@ -295,7 +304,7 @@ BEGIN
     END LOOP;
 END $$;
 
--- Ensure RLS is ON on companies (profiles RLS enabled separately above)
+-- Ensure RLS is ON on companies (profiles is handled separately below)
 ALTER TABLE public.companies ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.visitors ENABLE ROW LEVEL SECURITY;
 ALTER TABLE public.gates ENABLE ROW LEVEL SECURITY;
@@ -324,17 +333,13 @@ CREATE POLICY "companies_company" ON public.companies
     OR EXISTS (SELECT 1 FROM public.profiles WHERE id = (select auth.uid()) AND role = 'super_admin')
   );
 
--- profiles: RLS ENABLED with public read policy
--- Previously disabled to avoid recursion with subqueries like:
---   SELECT company_id FROM public.profiles WHERE id = auth.uid()
--- Now enabled with a simple read policy that doesn't cause recursion.
--- Access control for company-specific data is enforced via other tables' policies.
+-- profiles: scoped read-only policy, identical to 0002. The company lookup uses a
+-- SECURITY DEFINER function so the policy does not recurse into profiles.
 ALTER TABLE public.profiles ENABLE ROW LEVEL SECURITY;
 
--- Public read access to profiles (no company filtering - controlled at app level)
 DROP POLICY IF EXISTS "profiles_view" ON public.profiles;
 CREATE POLICY "profiles_view" ON public.profiles
-  FOR ALL USING (true);
+  FOR SELECT USING ((select auth.uid()) = id OR company_id = (select public.get_user_company_id()));
 
 -- visitors
 DROP POLICY IF EXISTS "visitors_company" ON public.visitors;
