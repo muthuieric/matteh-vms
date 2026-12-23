@@ -6,6 +6,7 @@ import {
   apiErrorResponse,
 } from "@/lib/api-auth";
 import { assertBelongsToCompany } from "@/lib/api-resources";
+import { requireAudit } from "@/lib/audit-log";
 import { isUuid } from "@/lib/validation";
 import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/policy";
 
@@ -45,6 +46,20 @@ export async function POST(request: Request) {
 
     if (authError) throw authError;
 
+    try {
+      await requireAudit(supabaseAdmin, {
+        company_id: companyId,
+        actor_id: ctx.userId,
+        actor_role: ctx.role,
+        action: "GUARD_CREATED",
+        resource_type: "profile",
+        resource_id: authData.user.id,
+      });
+    } catch (auditError) {
+      await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
+      throw auditError;
+    }
+
     const { error: profileError } = await supabaseAdmin
       .from("profiles")
       .insert({
@@ -59,17 +74,6 @@ export async function POST(request: Request) {
       await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
       throw profileError;
     }
-
-    await supabaseAdmin
-      .from("audit_logs")
-      .insert({
-        company_id: companyId,
-        actor_id: ctx.userId,
-        actor_role: ctx.role,
-        action: "GUARD_CREATED",
-        resource_type: "profile",
-        resource_id: authData.user.id,
-      });
 
     return NextResponse.json({ success: true, message: "Guard account created successfully." });
   } catch (error) {
@@ -103,19 +107,17 @@ export async function DELETE(request: Request) {
 
     assertCompanyAccess(ctx, guardProfile.company_id);
 
+    await requireAudit(supabaseAdmin, {
+      company_id: guardProfile.company_id,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "GUARD_DELETED",
+      resource_type: "profile",
+      resource_id: guardId,
+    });
+
     const { error } = await supabaseAdmin.auth.admin.deleteUser(guardId);
     if (error) throw error;
-
-    await supabaseAdmin
-      .from("audit_logs")
-      .insert({
-        company_id: guardProfile.company_id,
-        actor_id: ctx.userId,
-        actor_role: ctx.role,
-        action: "GUARD_DELETED",
-        resource_type: "profile",
-        resource_id: guardId,
-      });
 
     return NextResponse.json({ success: true, message: "Guard account permanently deleted." });
   } catch (error) {
@@ -150,6 +152,16 @@ export async function PUT(request: Request) {
     assertCompanyAccess(ctx, guardProfile.company_id);
 
     await assertBelongsToCompany(supabaseAdmin, "gates", gateId, guardProfile.company_id, "Gate");
+
+    await requireAudit(supabaseAdmin, {
+      company_id: guardProfile.company_id,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "GUARD_UPDATED",
+      resource_type: "profile",
+      resource_id: id,
+      metadata: { gate_id: gateId || null },
+    });
 
     const { error } = await supabaseAdmin
       .from("profiles")

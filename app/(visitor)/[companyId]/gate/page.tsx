@@ -17,42 +17,37 @@ function CheckInFormContent() {
   const urlGateId = searchParams.get("gateId");
 
   const {
-    loading,
-    companyName,
+    config,
     accessDenied,
-    submitted,
-    rules,
-    customFields,
+    pass,
+    error,
     customAnswers,
     setCustomAnswers,
     isSubmitting,
     newVisitor,
     setNewVisitor,
-    departments,
-    hosts,
     handleImageCapture,
     handleSubmit,
   } = useGateCheckIn({ companyId, urlGateId });
-
-  if (loading) {
-    return <GateLoadingState />;
-  }
 
   if (accessDenied) {
     return <GateAccessDenied />;
   }
 
-  if (submitted) {
-    return <GateSubmitted />;
+  if (!config) {
+    return <GateLoadingState />;
+  }
+
+  if (pass) {
+    return <GateSubmitted pass={pass} />;
   }
 
   return (
     <GateCheckInForm
-      companyName={companyName}
-      rules={rules}
-      customFields={customFields}
-      departments={departments}
-      hosts={hosts}
+      rules={config.rules}
+      departments={config.departments}
+      hosts={config.hosts}
+      error={error}
       newVisitor={newVisitor}
       setNewVisitor={setNewVisitor}
       customAnswers={customAnswers}

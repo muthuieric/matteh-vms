@@ -2,7 +2,6 @@
 
 import { useState, useRef, useEffect } from "react";
 import Image from "next/image";
-import { supabase } from "@/lib/supabase";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Camera, Loader2, X, UserCircle, ScanLine } from "lucide-react";
@@ -11,12 +10,6 @@ import "react-phone-input-2/lib/style.css";
 import { compressImage } from "@/lib/image-compression";
 import { authedFetch } from "@/lib/client-api";
 import { useToast } from "@/components/ui/toast";
-
-type CustomField = {
-  id: string;
-  label: string;
-  active: boolean;
-};
 
 export interface AddVisitorModalProps {
   isOpen: boolean;
@@ -29,6 +22,7 @@ export interface AddVisitorModalProps {
   askHost?: boolean;
   askPurpose?: boolean;
   askVehicle?: boolean;
+  customFields: { id: string; label: string }[];
   guardGateId?: string | null;
 }
 
@@ -43,6 +37,7 @@ export default function AddVisitorModal({
   askHost = false,
   askPurpose = false,
   askVehicle = false,
+  customFields,
   guardGateId = null,
 }: AddVisitorModalProps) {
   const { toast } = useToast();
@@ -57,7 +52,6 @@ export default function AddVisitorModal({
     vehicle_reg: "",
   });
 
-  const [customFields, setCustomFields] = useState<CustomField[]>([]);
   const [customAnswers, setCustomAnswers] = useState<Record<string, string>>({});
 
   const [departments, setDepartments] = useState<{ id: string; name: string }[]>([]);
@@ -87,22 +81,8 @@ export default function AddVisitorModal({
   }, []);
 
   useEffect(() => {
-    const fetchCustomFields = async () => {
-      if (!companyId || !isOpen) return;
-      const { data } = await supabase
-        .from("companies")
-        .select("custom_fields")
-        .eq("id", companyId)
-        .single();
-
-      if (data?.custom_fields) {
-        const activeFields = (data.custom_fields as CustomField[]).filter((f) => f.active);
-        setCustomFields(activeFields);
-      }
-    };
-
     const fetchDepartmentsAndHosts = async () => {
-      if (!companyId || !isOpen) return;
+      if (!companyId || !isOpen || !askHost) return;
       try {
         const deptsRes = await authedFetch(`/api/departments?company_id=${companyId}`);
         if (deptsRes.ok) {
@@ -124,9 +104,8 @@ export default function AddVisitorModal({
       }
     };
 
-    fetchCustomFields();
     fetchDepartmentsAndHosts();
-  }, [companyId, isOpen, toast]);
+  }, [companyId, isOpen, askHost, toast]);
 
   const filteredDepartments = departments
     .map((dept) => {
@@ -152,6 +131,7 @@ export default function AddVisitorModal({
 
       const formDataPayload = new FormData();
       formDataPayload.append("file", compressedFile);
+      formDataPayload.append("companyId", companyId ?? "");
 
       const response = await authedFetch("/api/ocr", {
         method: "POST",
@@ -225,83 +205,51 @@ export default function AddVisitorModal({
     }
 
     setIsSubmitting(true);
-    let uploadedPhotoUrl: string | null = null;
+    let photoKey: string | null = null;
 
     try {
-      let finalPhone: string | null = null;
-      if (askPhone && newVisitor.phone) {
-        finalPhone = newVisitor.phone.startsWith("+")
-          ? newVisitor.phone
-          : `+${newVisitor.phone}`;
-      }
-
-      // Server-side red-flag check: the blacklist itself (names, ID numbers,
-      // phones) is never sent to the browser.
-      const redFlagsRes = await authedFetch("/api/red-flags/check", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          companyId,
-          phone: askPhone ? finalPhone : undefined,
-          idNumber: askId ? newVisitor.id_number || undefined : undefined,
-          vehicleReg: newVisitor.vehicle_reg || undefined,
-        }),
-      });
-      if (redFlagsRes.ok) {
-        const check = await redFlagsRes.json();
-        if (check.matched) {
-          toast({
-            type: "error",
-            title: "Access denied",
-            description: `Visitor restricted: ${check.flags?.[0]?.reason ?? "Restricted by management"}`,
-          });
-          setIsSubmitting(false);
-          return;
-        }
-      }
-
       if (selfieFile) {
-        const compressedFile = await compressImage(selfieFile);
-
         const formDataPayload = new FormData();
-        formDataPayload.append("file", compressedFile);
+        formDataPayload.append("file", await compressImage(selfieFile));
         formDataPayload.append("companyId", companyId);
 
         const uploadRes = await authedFetch("/api/upload", {
           method: "POST",
           body: formDataPayload,
         });
-
         const uploadData = await uploadRes.json().catch(() => ({}));
-        if (uploadRes.ok && uploadData.success && uploadData.url) {
-          uploadedPhotoUrl = uploadData.url;
-        } else {
-          throw new Error(uploadData.error || "Failed to securely upload security photo.");
-        }
+        if (!uploadRes.ok) throw new Error(uploadData.error || "The photo could not be saved.");
+        photoKey = uploadData.photoKey;
       }
 
-      const finalGateId =
-        guardGateId && guardGateId !== "" && guardGateId !== "unassigned" ? guardGateId : null;
-
-      const { error } = await supabase.from("visitors").insert([
-        {
-          company_id: companyId,
+      // The server applies the building rules and the restriction list, and
+      // refuses the visit if either cannot be checked.
+      const response = await authedFetch("/api/visitors/register", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          companyId,
           name: newVisitor.name,
-          phone: finalPhone,
-          document_type: askId ? newVisitor.doc_type : null,
-          id_number: askId ? newVisitor.id_number : null,
-          host_id: askHost && newVisitor.host_id ? newVisitor.host_id : null,
-          host_name: askHost && newVisitor.host_id ? hostSearchQuery : null,
-          purpose: askPurpose ? newVisitor.purpose : null,
-          vehicle_reg: askVehicle ? newVisitor.vehicle_reg : null,
-          status: "pending",
-          photo_url: uploadedPhotoUrl,
-          custom_data: customAnswers,
-          gate_id: finalGateId,
-        },
-      ]);
-
-      if (error) throw error;
+          phone: newVisitor.phone ? `+${newVisitor.phone.replace(/^\+/, "")}` : "",
+          documentType: newVisitor.doc_type,
+          idNumber: newVisitor.id_number,
+          hostId: newVisitor.host_id || null,
+          purpose: newVisitor.purpose,
+          vehicleReg: newVisitor.vehicle_reg,
+          photoKey,
+          customData: customAnswers,
+          gateId: guardGateId || null,
+        }),
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Failed to add visitor.");
+      if (result.visitor?.hostNotified === false) {
+        toast({
+          type: "warning",
+          title: "Host not notified",
+          description: "The visitor was added, but the host could not be emailed.",
+        });
+      }
 
       setNewVisitor({
         name: "",

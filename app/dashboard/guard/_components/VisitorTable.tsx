@@ -3,23 +3,28 @@
 import Image from "next/image";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Info, UserCircle } from "lucide-react";
-import type { Visitor } from "../_hooks/useGuardDashboard";
+import type { GateVisitor } from "@/lib/visitors/types";
 
-interface VisitorTableProps {
-  visitors: Visitor[];
-  loading: boolean;
-  searchTerm: string;
-  statusFilter: "all" | "pending" | "checked_in";
-  onViewInfo: (visitor: Visitor) => void;
-  onSendOTP: (id: string, phone: string) => void;
-  onConfirmOTP: (visitor: Visitor) => void | Promise<void>;
-  onCheckOut: (id: string) => void;
+interface VisitorActions {
+  onViewInfo: (visitor: GateVisitor) => void;
+  onSendOTP: (visitor: GateVisitor) => void;
+  onConfirmOTP: (visitor: GateVisitor) => void | Promise<void>;
+  onCheckInWithoutCode: (visitor: GateVisitor) => void | Promise<unknown>;
+  onCheckOut: (visitor: GateVisitor) => void | Promise<unknown>;
+  onDelete: (visitor: GateVisitor) => void;
   onEnlargePhoto: (url: string) => void;
+  onVerify: (visitorId: string | null) => void;
   verifyingId: string | null;
   sendingOtpId: string | null;
   otpInput: string;
   setOtpInput: (value: string) => void;
-  setVerifyingId: (value: string | null) => void;
+}
+
+interface VisitorTableProps extends VisitorActions {
+  visitors: GateVisitor[];
+  loading: boolean;
+  searchTerm: string;
+  statusFilter: "all" | "pending" | "checked_in";
 }
 
 export function VisitorTable({
@@ -27,16 +32,7 @@ export function VisitorTable({
   loading,
   searchTerm,
   statusFilter,
-  onViewInfo,
-  onSendOTP,
-  onConfirmOTP,
-  onCheckOut,
-  onEnlargePhoto,
-  verifyingId,
-  sendingOtpId,
-  otpInput,
-  setOtpInput,
-  setVerifyingId,
+  ...actions
 }: VisitorTableProps) {
   if (loading) {
     return (
@@ -60,7 +56,10 @@ export function VisitorTable({
       );
     }
 
-    const matchesStatus = statusFilter === "all" || v.status === statusFilter;
+    const matchesStatus =
+      statusFilter === "all" ||
+      v.status === statusFilter ||
+      (statusFilter === "pending" && v.status === "pre_registered");
     return matchesSearch && matchesStatus;
   });
 
@@ -104,16 +103,7 @@ export function VisitorTable({
                 key={visitor.id}
                 visitor={visitor}
                 hasExtraInfo={hasExtraInfo}
-                onViewInfo={onViewInfo}
-                onSendOTP={onSendOTP}
-                onConfirmOTP={onConfirmOTP}
-                onCheckOut={onCheckOut}
-                onEnlargePhoto={onEnlargePhoto}
-                verifyingId={verifyingId}
-                sendingOtpId={sendingOtpId}
-                otpInput={otpInput}
-                setOtpInput={setOtpInput}
-                setVerifyingId={setVerifyingId}
+                {...actions}
               />
             );
           })}
@@ -129,27 +119,20 @@ function VisitorRow({
   onViewInfo,
   onSendOTP,
   onConfirmOTP,
+  onCheckInWithoutCode,
   onCheckOut,
+  onDelete,
   onEnlargePhoto,
+  onVerify,
   verifyingId,
   sendingOtpId,
   otpInput,
   setOtpInput,
-  setVerifyingId,
-}: {
-  visitor: Visitor;
-  hasExtraInfo: boolean;
-  onViewInfo: (visitor: Visitor) => void;
-  onSendOTP: (id: string, phone: string) => void;
-  onConfirmOTP: (visitor: Visitor) => void | Promise<void>;
-  onCheckOut: (id: string) => void;
-  onEnlargePhoto: (url: string) => void;
-  verifyingId: string | null;
-  sendingOtpId: string | null;
-  otpInput: string;
-  setOtpInput: (value: string) => void;
-  setVerifyingId: (value: string | null) => void;
-}) {
+}: VisitorActions & { visitor: GateVisitor; hasExtraInfo: boolean }) {
+  const waiting = visitor.status === "pending" || visitor.status === "pre_registered";
+  const secondaryButton =
+    "inline-flex items-center justify-center h-8 px-2.5 rounded-lg border border-[#C3CCD8] bg-[#FFFFFF] text-xs font-medium text-[#4A5B70] hover:text-[#0D2842] hover:bg-[#F5F7FA] whitespace-nowrap cursor-pointer";
+
   return (
     <TableRow className="border-[#DCE2EA] hover:bg-[#F5F7FA] align-middle">
       <TableCell className="font-medium text-[#4A5B70] whitespace-nowrap align-middle">
@@ -206,9 +189,9 @@ function VisitorRow({
       </TableCell>
 
       <TableCell className="align-middle">
-        {visitor.status === "pending" ? (
+        {waiting ? (
           <span className="inline-flex items-center rounded-md bg-[#FFF4EB] px-2.5 py-1 text-xs font-semibold text-[#B4500A] whitespace-nowrap border border-[#F68220]/30">
-            Pending
+            {visitor.status === "pre_registered" ? "Expected today" : "Pending"}
           </span>
         ) : (
           <span className="inline-flex items-center rounded-md bg-[#E8EEF4] px-2.5 py-1 text-xs font-semibold text-[#0A6A90] whitespace-nowrap border border-[#0A6A90]/20">
@@ -218,15 +201,15 @@ function VisitorRow({
       </TableCell>
 
       <TableCell className="text-right align-middle whitespace-nowrap">
-        {visitor.status === "pending" ? (
+        {waiting ? (
           verifyingId === visitor.id ? (
             <div className="inline-flex items-center justify-end gap-1.5 h-8">
               <input
                 type="text"
                 inputMode="numeric"
                 maxLength={6}
-                placeholder="OTP"
-                aria-label="OTP code"
+                placeholder="Code"
+                aria-label="Visit code"
                 className="h-8 w-20 rounded-lg border border-[#C3CCD8] px-2.5 text-center text-xs font-medium tabular-nums text-[#0D2842] bg-[#FFFFFF] focus:border-[#0A6A90] focus:outline-none"
                 value={otpInput}
                 onChange={(e) => setOtpInput(e.target.value.replace(/\D/g, ""))}
@@ -241,29 +224,48 @@ function VisitorRow({
               </button>
               <button
                 type="button"
-                onClick={() => {
-                  setVerifyingId(null);
-                  setOtpInput("");
-                }}
+                onClick={() => onVerify(null)}
                 className="inline-flex items-center justify-center h-8 px-2.5 rounded-lg border border-[#C3CCD8] bg-[#FFFFFF] text-xs font-medium text-[#4A5B70] hover:text-[#0D2842] hover:bg-[#F5F7FA] whitespace-nowrap cursor-pointer"
               >
                 Cancel
               </button>
             </div>
           ) : (
-            <button
-              type="button"
-              onClick={() => onSendOTP(visitor.id, visitor.phone)}
-              disabled={sendingOtpId === visitor.id}
-              className="inline-flex items-center justify-center h-8 px-3 text-xs whitespace-nowrap bg-[#FFFFFF] hover:bg-[#F5F7FA] text-[#0D2842] font-semibold border border-[#0D2842] rounded-lg disabled:opacity-50 cursor-pointer"
-            >
-              {sendingOtpId === visitor.id ? "Sending..." : "Verify & Send OTP"}
-            </button>
+            <div className="inline-flex items-center justify-end gap-1.5">
+              {visitor.can_receive_code ? (
+                <button
+                  type="button"
+                  onClick={() => onSendOTP(visitor)}
+                  disabled={sendingOtpId === visitor.id}
+                  className="inline-flex items-center justify-center h-8 px-3 text-xs whitespace-nowrap bg-[#FFFFFF] hover:bg-[#F5F7FA] text-[#0D2842] font-semibold border border-[#0D2842] rounded-lg disabled:opacity-50 cursor-pointer"
+                >
+                  {sendingOtpId === visitor.id ? "Sending..." : "Send SMS code"}
+                </button>
+              ) : (
+                <button
+                  type="button"
+                  onClick={() => void onCheckInWithoutCode(visitor)}
+                  className={secondaryButton}
+                >
+                  Check in without code
+                </button>
+              )}
+              <button type="button" onClick={() => onVerify(visitor.id)} className={secondaryButton}>
+                Enter code
+              </button>
+              <button
+                type="button"
+                onClick={() => onDelete(visitor)}
+                className={secondaryButton}
+              >
+                Remove
+              </button>
+            </div>
           )
         ) : (
           <button
             type="button"
-            onClick={() => onCheckOut(visitor.id)}
+            onClick={() => void onCheckOut(visitor)}
             className="inline-flex items-center justify-center h-8 px-3 text-xs whitespace-nowrap bg-[#F5F7FA] hover:bg-[#E8EEF4] text-[#0D2842] font-semibold border border-[#C3CCD8] rounded-lg cursor-pointer"
           >
             Check Out

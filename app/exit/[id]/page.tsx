@@ -1,5 +1,5 @@
 import { notFound } from "next/navigation";
-import Image from "next/image";
+import QRCode from "qrcode";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { verifyVisitorPassToken } from "@/lib/visitor-pass";
 
@@ -36,6 +36,9 @@ export default async function ExitPassPage({
     .single();
 
   const companyName = company?.name || "Building Security";
+
+  // Drawn here because the pass is a credential and must not go to another service.
+  const qrCode = isCheckedOut ? "" : await QRCode.toDataURL(token, { width: 250, margin: 1 });
 
   return (
     <div className="min-h-screen bg-[#0D2842] flex flex-col items-center justify-center p-4 relative overflow-hidden">
@@ -91,14 +94,8 @@ export default async function ExitPassPage({
               <input type="hidden" name="token" value={token} />
 
               <div className="p-4 bg-[#FFFFFF] border-2 border-[#DCE2EA] rounded-2xl flex items-center justify-center">
-                <Image
-                  src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(token)}`}
-                  alt="Exit Pass QR Code"
-                  width={220}
-                  height={220}
-                  className="rounded-lg"
-                  unoptimized
-                />
+                {/* eslint-disable-next-line @next/next/no-img-element -- data URL drawn on the server; nothing to optimise */}
+                <img src={qrCode} alt="Exit pass QR code" width={220} height={220} />
               </div>
 
               <div className="bg-[#E6F4F9] border border-[#0A7BA7]/30 rounded-xl p-3.5 w-full flex items-start gap-3">

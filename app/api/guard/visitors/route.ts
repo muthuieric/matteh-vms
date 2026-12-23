@@ -1,37 +1,28 @@
 import { NextResponse } from "next/server";
-import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { fetchGuardVisitors } from "@/lib/guard-dashboard";
-import { isUuid } from "@/lib/validation";
+import { apiErrorResponse, requireRequestAuth } from "@/lib/api-auth";
+import { listGateVisitors } from "@/lib/visitors/list";
+import { closeStaleVisits } from "@/lib/visitors/service";
 
+/** Today's visitors for the signed-in guard's gate, or for the whole company. */
 export async function GET(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
-      roles: ["guard", "company_admin", "super_admin"],
+      roles: ["guard", "company_admin"],
       requireCompany: true,
     });
+    const companyId = ctx.companyId!;
 
-    const { searchParams } = new URL(request.url);
-    const companyId = searchParams.get("companyId");
-    const gateId = searchParams.get("gateId");
-    const status = searchParams.get("status");
-    const search = searchParams.get("search");
+    await closeStaleVisits(supabaseAdmin, companyId);
+    const [visitors, gate] = await Promise.all([
+      listGateVisitors(supabaseAdmin, companyId, ctx.gateId),
+      ctx.gateId
+        ? supabaseAdmin.from("gates").select("id, name").eq("id", ctx.gateId).maybeSingle()
+        : null,
+    ]);
+    if (gate?.error) throw gate.error;
 
-    if (!companyId || !isUuid(companyId)) {
-      return NextResponse.json({ error: "companyId is required" }, { status: 400 });
-    }
-
-    assertCompanyAccess(ctx, companyId);
-
-    const visitors = await fetchGuardVisitors(supabaseAdmin, {
-      companyId,
-      gateId,
-      status,
-      search,
-    });
-
-    return NextResponse.json({ success: true, visitors });
+    return NextResponse.json({ visitors, gate: gate?.data ?? null });
   } catch (error) {
-    return apiErrorResponse(error, "Failed to fetch visitors");
+    return apiErrorResponse(error, "Today's visitors could not be loaded.");
   }
 }

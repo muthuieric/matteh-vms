@@ -1,209 +1,191 @@
 import { NextResponse } from "next/server";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { isValidKenyanPhone, requireKenyanPhoneNumber } from "@/lib/validation";
+import { apiErrorResponse } from "@/lib/api-auth";
+import { logAudit } from "@/lib/audit-log";
+import { ADMIN_NOTIFICATION_EMAIL, sendNewRegistrationAlert } from "@/lib/email";
 import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/policy";
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
-import { sendNewRegistrationAlert, ADMIN_NOTIFICATION_EMAIL } from "@/lib/email";
+import { distributedRateLimit, getClientIp } from "@/lib/rate-limit";
+import { MAX_IMAGE_BYTES, readImage, storeCompanyLogo } from "@/lib/storage";
+import { findAuthUserIdByEmail, getEmailsByUserIds, getSupabaseAdmin } from "@/lib/supabase-admin";
+import { clampText, isValidEmail, isValidKenyanPhone, requireKenyanPhoneNumber } from "@/lib/validation";
 
-// We MUST use the Service Role Key here to safely bypass RLS
-// and to be allowed to create Auth users on the backend.
-const supabaseAdmin = getSupabaseAdmin();
+function text(value: unknown, max: number): string {
+  return typeof value === "string" ? clampText(value.trim(), max) : "";
+}
 
-const EMAIL_REGEX = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
+/** The form sends the chosen logo inline. Links to other sites are not accepted. */
+function logoFromDataUrl(value: unknown): File | null {
+  const match =
+    typeof value === "string" && value.length <= MAX_IMAGE_BYTES * 1.4
+      ? /^data:(image\/(?:jpeg|png|webp));base64,([A-Za-z0-9+/=]+)$/.exec(value)
+      : null;
+  return match ? new File([Buffer.from(match[2], "base64")], "logo", { type: match[1] }) : null;
+}
 
 export async function POST(request: Request) {
   try {
-    // Rate limit per IP (5 registrations per minute)
-    const ip = getClientIp(request);
-    const rate = rateLimit(`register:${ip}`, 5, 60_000);
+    const rate = await distributedRateLimit(`register:${getClientIp(request)}`, 5, 60_000);
     if (!rate.allowed) {
-      return NextResponse.json({ error: "Too many registration attempts. Try again later." }, { status: 429 });
+      return NextResponse.json(
+        { error: "Too many registration attempts. Try again later." },
+        { status: 429 }
+      );
     }
 
-    const { companyName, address, fullName, email, phone, password, logoUrl } = await request.json();
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    const companyName = text(body?.companyName, 160);
+    const address = text(body?.address, 300);
+    const fullName = text(body?.fullName, 160);
+    const email = text(body?.email, 254).toLowerCase();
+    const phone = text(body?.phone, 32);
+    const password = typeof body?.password === "string" ? body.password : "";
 
     if (!companyName || !fullName || !email || !password) {
       return NextResponse.json({ error: "Missing required fields" }, { status: 400 });
     }
-
-    // Email format validation
-    if (!EMAIL_REGEX.test(String(email).trim())) {
+    if (!isValidEmail(email)) {
       return NextResponse.json({ error: "Invalid email address" }, { status: 400 });
     }
-
-    // Password strength validation
     if (!isStrongPassword(password)) {
       return NextResponse.json({ error: PASSWORD_REQUIREMENTS_MESSAGE }, { status: 400 });
     }
-
-    // Phone validation (optional but validated if provided)
     if (phone && !isValidKenyanPhone(phone)) {
       return NextResponse.json({ error: "Invalid phone number format" }, { status: 400 });
     }
 
-    const trimmedEmail = String(email).trim().toLowerCase();
+    const supabaseAdmin = getSupabaseAdmin();
 
-    // Check for duplicate email in auth
-    const { data: existingUsers } = await supabaseAdmin.auth.admin.listUsers({
-      page: 1,
-      perPage: 1000,
-    });
-    const existingUser = (existingUsers?.users || []).find(u => u.email?.toLowerCase() === trimmedEmail);
-    if (existingUser) {
-      const { data: prof } = await supabaseAdmin.from("profiles").select("id").eq("id", existingUser.id).maybeSingle();
-      if (prof) {
-        return NextResponse.json({ error: "Account already exists for this email" }, { status: 409 });
-      }
-      // Orphaned auth user with no profile - clean up so registration can proceed
-      await supabaseAdmin.auth.admin.deleteUser(existingUser.id);
-    }
-
-    // Check for duplicate company name
-    const { data: existingCompany } = await supabaseAdmin
+    const { data: existingCompany, error: companyLookupError } = await supabaseAdmin
       .from("companies")
       .select("id")
-      .eq("name", companyName.trim())
-      .maybeSingle();
-    if (existingCompany) {
+      .eq("name", companyName)
+      .limit(1);
+    if (companyLookupError) throw companyLookupError;
+    if (existingCompany.length) {
       return NextResponse.json({ error: "Company name already registered" }, { status: 409 });
     }
 
-    // 1. Create the Company (Locked & Pending, saving all contact info)
+    // A login without a profile is left over from a registration that failed
+    // half-way. It is removed first, so the steps below run exactly once.
+    const existingUser = await findAuthUserIdByEmail(supabaseAdmin, email);
+    if (existingUser) {
+      const { data: profile, error: profileLookupError } = await supabaseAdmin
+        .from("profiles")
+        .select("id")
+        .eq("id", existingUser.id)
+        .maybeSingle();
+      if (profileLookupError) throw profileLookupError;
+      if (profile) {
+        return NextResponse.json(
+          { error: "Account already exists for this email" },
+          { status: 409 }
+        );
+      }
+      const { error: orphanError } = await supabaseAdmin.auth.admin.deleteUser(existingUser.id);
+      if (orphanError) throw orphanError;
+    }
+
+    const contactPhone = phone ? requireKenyanPhoneNumber(phone) : null;
     const { data: company, error: companyError } = await supabaseAdmin
       .from("companies")
-      .insert([{
-        name: companyName.trim(),
-        address: address?.trim() || null,
-        contact_name: fullName.trim(),
-        contact_email: trimmedEmail,
-        contact_phone: phone ? requireKenyanPhoneNumber(phone) : null,
-        logo_url: logoUrl || null,
+      .insert({
+        name: companyName,
+        address: address || null,
+        contact_name: fullName,
+        contact_email: email,
+        contact_phone: contactPhone,
         is_locked: true,
         subscription_status: "pending_approval",
-        amount_paid: 0
-      }])
-      .select()
+        amount_paid: 0,
+      })
+      .select("id, name")
       .single();
-
     if (companyError) throw companyError;
 
-    // 2. Create the Admin User in Supabase Auth
-    const authResult = await supabaseAdmin.auth.admin.createUser({
-      email: trimmedEmail,
-      password: password,
-      email_confirm: true,
-    });
-
-    // If auth user already exists (e.g. orphaned from a prior partial registration),
-    // clean up the orphan and retry once.
-    if (
-      authResult.error &&
-      /already (been )?registered|already exists/i.test(authResult.error.message || "")
-    ) {
-      const { data: usersData } = await supabaseAdmin.auth.admin.listUsers({
-        page: 1,
-        perPage: 1000,
+    // Undo only what this request created.
+    let userId: string | null = null;
+    try {
+      const { data: created, error: authError } = await supabaseAdmin.auth.admin.createUser({
+        email,
+        password,
+        email_confirm: true,
       });
-      const orphan = (usersData?.users || []).find(
-        (u) => u.email?.toLowerCase() === trimmedEmail
-      );
-      if (orphan) {
-        const { data: prof } = await supabaseAdmin
-          .from("profiles")
-          .select("id")
-          .eq("id", orphan.id)
-          .maybeSingle();
-        if (!prof) {
-          await supabaseAdmin.auth.admin.deleteUser(orphan.id);
-          const retry = await supabaseAdmin.auth.admin.createUser({
-            email: trimmedEmail,
-            password: password,
-            email_confirm: true,
-          });
-          if (retry.error) throw retry.error;
-          if (!retry.data?.user) throw new Error("Auth user creation failed on retry");
-        }
-      }
-    }
+      if (authError) throw authError;
+      userId = created.user.id;
 
-    if (authResult.error) {
-      await supabaseAdmin.from("companies").delete().eq("id", company.id);
-      return NextResponse.json(
-        { error: authResult.error.message || "Failed to create account" },
-        { status: 500 }
-      );
-    }
-
-    const userId = authResult.data?.user?.id;
-    if (!userId) throw new Error("Auth user creation failed");
-
-    // 3. Create the Profile linking the User to the new Company
-    const { error: profileError } = await supabaseAdmin
-      .from("profiles")
-      .insert([{
+      const { error: profileError } = await supabaseAdmin.from("profiles").insert({
         id: userId,
         company_id: company.id,
-        full_name: fullName.trim(),
+        full_name: fullName,
         role: "company_admin",
-      }]);
-
-    if (profileError) {
-      // Rollback auth user and company
-      await supabaseAdmin.auth.admin.deleteUser(userId);
-      await supabaseAdmin.from("companies").delete().eq("id", company.id);
-      return NextResponse.json(
-        { error: profileError.message || "Failed to create profile" },
-        { status: 500 }
-      );
+      });
+      if (profileError) throw profileError;
+    } catch (setupError) {
+      const undo = [
+        userId ? await supabaseAdmin.auth.admin.deleteUser(userId) : null,
+        await supabaseAdmin.from("companies").delete().eq("id", company.id),
+      ];
+      if (undo.some((step) => step?.error)) {
+        console.error("Registration rollback incomplete", { companyId: company.id, userId });
+      }
+      throw setupError;
     }
 
-    // 4. Send emails (non-blocking: do not fail registration if email fails)
+    await logAudit(supabaseAdmin, {
+      company_id: company.id,
+      actor_id: userId,
+      actor_role: "company_admin",
+      action: "COMPANY_REGISTERED",
+      resource_type: "company",
+      resource_id: company.id,
+    });
+
+    // The logo is optional; it can be added later in the dashboard.
+    const logo = logoFromDataUrl(body?.logoUrl);
+    if (logo) {
+      try {
+        const logoUrl = await storeCompanyLogo(company.id, await readImage(logo));
+        const { error: logoError } = await supabaseAdmin
+          .from("companies")
+          .update({ logo_url: logoUrl })
+          .eq("id", company.id);
+        if (logoError) throw logoError;
+      } catch (logoError) {
+        console.error("Registration logo was not saved:", logoError);
+      }
+    }
+
+    // A failed alert does not undo the registration.
     try {
-      // Determine admin notification recipients
-      const adminEmails: string[] = [];
-      if (ADMIN_NOTIFICATION_EMAIL) {
-        adminEmails.push(ADMIN_NOTIFICATION_EMAIL);
-      } else {
-        // Fallback: query superadmin emails
-        const { data: superAdminProfiles } = await supabaseAdmin
+      let recipients = ADMIN_NOTIFICATION_EMAIL ? [ADMIN_NOTIFICATION_EMAIL] : [];
+      if (recipients.length === 0) {
+        const { data: superAdmins } = await supabaseAdmin
           .from("profiles")
           .select("id")
-          .or("role.eq.super_admin,role.eq.superadmin");
-
-        const superAdminIds = (superAdminProfiles || []).map(p => p.id);
-
-        if (superAdminIds.length > 0) {
-          const { data: superAdminUsers } = await supabaseAdmin.auth.admin.listUsers({
-            page: 1,
-            perPage: 1000,
-          });
-          const superAdminEmails = (superAdminUsers?.users || [])
-            .filter(u => superAdminIds.includes(u.id) && u.email)
-            .map(u => u.email!);
-          adminEmails.push(...superAdminEmails);
-        }
+          .eq("role", "super_admin");
+        recipients = await getEmailsByUserIds(
+          supabaseAdmin,
+          (superAdmins ?? []).map((profile) => profile.id)
+        );
       }
-
-      // Alert each admin
-      await Promise.all(adminEmails.map(adminEmail =>
-        sendNewRegistrationAlert({
-          to: adminEmail,
-          companyName: company.name,
-          contactName: fullName.trim(),
-          contactEmail: trimmedEmail,
-          contactPhone: phone ? requireKenyanPhoneNumber(phone) : undefined,
-          companyId: company.id,
-        })
-      ));
+      await Promise.all(
+        recipients.map((to) =>
+          sendNewRegistrationAlert({
+            to,
+            companyName: company.name,
+            contactName: fullName,
+            contactEmail: email,
+            contactPhone,
+            companyId: company.id,
+          })
+        )
+      );
     } catch (emailErr) {
       // Email failures should not block registration
       console.error("Registration email error:", emailErr);
     }
 
     return NextResponse.json({ success: true, companyId: company.id });
-
   } catch (error) {
-    console.error("Registration Error:", error);
-    return NextResponse.json({ error: error instanceof Error ? error.message : "Registration failed" }, { status: 500 });
+    return apiErrorResponse(error, "Registration failed. Please try again.");
   }
 }

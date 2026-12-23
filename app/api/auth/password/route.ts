@@ -6,7 +6,7 @@ import {
   getBearerToken,
   requireRequestAuth,
 } from "@/lib/api-auth";
-import { logAudit } from "@/lib/audit-log";
+import { requireAudit } from "@/lib/audit-log";
 import { revokeAdminOtpSessions } from "@/lib/auth/otp";
 import { validatePassword } from "@/lib/policy";
 import { distributedRateLimit, rateLimitHeaders } from "@/lib/rate-limit";
@@ -67,6 +67,15 @@ export async function POST(request: Request) {
       );
     }
 
+    await requireAudit(supabaseAdmin, {
+      company_id: ctx.companyId,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "PASSWORD_CHANGED",
+      resource_type: "profile",
+      resource_id: ctx.userId,
+    });
+
     const { error: passwordError } = await supabaseAdmin.auth.admin.updateUserById(ctx.userId, {
       password,
     });
@@ -85,15 +94,6 @@ export async function POST(request: Request) {
     );
     if (signOutError) throw signOutError;
     await revokeAdminOtpSessions(supabaseAdmin, ctx.userId, ctx.sessionId);
-
-    await logAudit(supabaseAdmin, {
-      company_id: ctx.companyId,
-      actor_id: ctx.userId,
-      actor_role: ctx.role,
-      action: "PASSWORD_CHANGED",
-      resource_type: "profile",
-      resource_id: ctx.userId,
-    });
 
     return NextResponse.json({ success: true });
   } catch (error) {

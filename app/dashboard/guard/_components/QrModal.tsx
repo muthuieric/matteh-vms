@@ -2,7 +2,7 @@
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
-import Image from "next/image";
+import { QrImage } from "@/components/QrImage";
 import { Printer, X } from "lucide-react";
 
 interface QrModalProps {
@@ -55,15 +55,11 @@ export function QrModal({
         </CardHeader>
         <CardContent className="flex flex-col items-center justify-center p-6 space-y-6">
           <div className="p-4 bg-[#FFFFFF] border border-[#DCE2EA] rounded-xl">
-            <Image
-              src={`https://api.qrserver.com/v1/create-qr-code/?size=250x250&data=${encodeURIComponent(
-                `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`
-              )}`}
+            <QrImage
+              value={`${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`}
               alt="Check-in QR Code"
-              width={250}
-              height={250}
-              className="rounded-lg"
-              unoptimized
+              size={250}
+              className="h-[250px] w-[250px] rounded-lg"
             />
           </div>
           <p className="text-sm text-[#4A5B70] text-center max-w-[260px]">

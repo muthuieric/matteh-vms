@@ -1,83 +1,54 @@
 "use client";
 
-import { useEffect, useState, useRef, useCallback } from "react";
+import { useEffect, useMemo, useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
+import QRCode from "qrcode";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/client-api";
 import { signOut } from "@/lib/client-auth";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useToast } from "@/components/ui/toast";
-
-export type Visitor = {
-  id: string;
-  name: string;
-  phone: string;
-  status: "pending" | "checked_in" | "checked_out" | "auto_checked_out";
-  created_at: string;
-  checked_in_at?: string;
-  document_type: string;
-  id_number?: string;
-  otp_code?: string;
-  company_id: string;
-  photo_url?: string;
-  host_name?: string;
-  host_confirmed?: boolean;
-  purpose?: string;
-  vehicle_reg?: string;
-  custom_data?: Record<string, string>;
-  gate_id?: string | null;
-};
+import type { GateVisitor } from "@/lib/visitors/types";
 
 type Shortcut = { key: string; description: string };
 
+// Photo links last 15 minutes, so the list is reloaded before they expire.
+const REFRESH_MS = 10 * 60 * 1000;
 const IDLE_LOCK_MS = 10 * 60 * 1000; // 10 minutes of inactivity
-
-function mergeUniqueVisitors(existing: Visitor[], incoming: Visitor[]): Visitor[] {
-  const byId = new Map<string, Visitor>();
-  for (const row of existing) byId.set(row.id, row);
-  for (const row of incoming) byId.set(row.id, row);
-
-  return Array.from(byId.values()).sort(
-    (a, b) => Date.parse(b.created_at) - Date.parse(a.created_at)
-  );
-}
 
 export function useGuardDashboard() {
   const router = useRouter();
   const { toast } = useToast();
   const { companyId, company, isLocked, loading: profileLoading } = useCompanyProfile();
 
-  const [visitors, setVisitors] = useState<Visitor[]>([]);
+  const [visitors, setVisitors] = useState<GateVisitor[]>([]);
   const [loading, setLoading] = useState(true);
   const [idleLock, setIdleLock] = useState(false);
 
   const idleTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
-  const [guardGateId, setGuardGateId] = useState<string | null>(null);
-  const [guardGateName, setGuardGateName] = useState<string>("All Gates");
+  const [gate, setGate] = useState<{ id: string; name: string } | null>(null);
+  const guardGateId = gate?.id ?? null;
+  const guardGateName = gate?.name ?? "All Gates";
 
-  const [customFieldLabels, setCustomFieldLabels] = useState<Record<string, string>>({});
   const [searchTerm, setSearchTerm] = useState("");
   const [statusFilter, setStatusFilter] = useState<"all" | "pending" | "checked_in">("all");
 
-  const [requirePhoto, setRequirePhoto] = useState<boolean>(false);
-  const [askPhone, setAskPhone] = useState<boolean>(true);
-  const [askId, setAskId] = useState<boolean>(true);
-  const [askHost, setAskHost] = useState<boolean>(false);
-  const [askPurpose, setAskPurpose] = useState<boolean>(false);
-  const [askVehicle, setAskVehicle] = useState<boolean>(false);
+  const customFields = useMemo(
+    () => (company?.custom_fields ?? []).filter((field) => field.active),
+    [company?.custom_fields]
+  );
+  const customFieldLabels = useMemo(
+    () => Object.fromEntries((company?.custom_fields ?? []).map((field) => [field.id, field.label])),
+    [company?.custom_fields]
+  );
 
   const [verifyingId, setVerifyingId] = useState<string | null>(null);
   const [sendingOtpId, setSendingOtpId] = useState<string | null>(null);
   const [otpInput, setOtpInput] = useState("");
 
   const searchInputRef = useRef<HTMLInputElement>(null);
-  const isLockedRef = useRef(isLocked);
-  const guardGateIdRef = useRef<string | null>(null);
-
-  useEffect(() => {
-    isLockedRef.current = isLocked;
-  }, [isLocked]);
+  const knownIdsRef = useRef<Set<string> | null>(null);
 
   // Idle auto-lock for shared guard tablets: lock after inactivity and require re-auth.
   const resetIdleTimer = useCallback(() => {
@@ -112,171 +83,74 @@ export function useGuardDashboard() {
   }, [idleLock, resetIdleTimer]);
 
   const refreshVisitors = useCallback(async () => {
-    if (!companyId) return;
-    const startOfToday = new Date();
-    startOfToday.setHours(0, 0, 0, 0);
-
-    let query = supabase
-      .from("visitors")
-      .select("*")
-      .eq("company_id", companyId)
-      .gte("created_at", startOfToday.toISOString())
-      .in("status", ["pending", "checked_in"])
-      .order("created_at", { ascending: false });
-
-    if (guardGateIdRef.current) {
-      query = query.eq("gate_id", guardGateIdRef.current);
-    }
-
-    const { data: visitorData, error: visitorError } = await query;
-    if (!visitorError) {
-      setVisitors(mergeUniqueVisitors([], (visitorData as Visitor[]) || []));
-    }
-  }, [companyId]);
-
-  useEffect(() => {
-    if (!companyId) {
+    if (!companyId || isLocked) {
       setLoading(false);
       return;
     }
+    try {
+      const response = await authedFetch("/api/guard/visitors");
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) throw new Error(result.error || "Today's visitors could not be loaded.");
 
-    const initializeDashboard = async () => {
-      const { data: authData, error: authError } = await supabase.auth.getUser();
-      if (authError || !authData.user) {
-        setLoading(false);
-        return;
-      }
-
-      const { data: profileData } = await supabase
-        .from("profiles")
-        .select("gate_id")
-        .eq("id", authData.user.id)
-        .single();
-
-      const currentGateId = profileData?.gate_id ?? null;
-      setGuardGateId(currentGateId);
-      guardGateIdRef.current = currentGateId;
-
-      if (currentGateId) {
-        const { data: gateData } = await supabase
-          .from("gates")
-          .select("name")
-          .eq("id", currentGateId)
-          .single();
-
-        if (gateData) setGuardGateName(gateData.name);
-      }
-
-      const { data: companyData } = await supabase
-        .from("companies")
-        .select(
-          "require_photo, ask_phone, ask_id, ask_host, ask_purpose, ask_vehicle, custom_fields, is_locked, subscription_ends_at"
-        )
-        .eq("id", companyId)
-        .maybeSingle();
-
-      if (companyData) {
-        setRequirePhoto(companyData.require_photo || false);
-        setAskPhone(companyData.ask_phone !== false);
-        setAskId(companyData.ask_id !== false);
-        setAskHost(companyData.ask_host || false);
-        setAskPurpose(companyData.ask_purpose || false);
-        setAskVehicle(companyData.ask_vehicle || false);
-
-        if (companyData.custom_fields) {
-          const labelMap: Record<string, string> = {};
-          companyData.custom_fields.forEach((f: { id: string; label: string }) => {
-            labelMap[f.id] = f.label;
-          });
-          setCustomFieldLabels(labelMap);
-        }
-      }
-
-      const startOfToday = new Date();
-      startOfToday.setHours(0, 0, 0, 0);
-
-      try {
-        const { error: autoCheckoutError } = await supabase
-          .from("visitors")
-          .update({
-            status: "auto_checked_out",
-            checked_out_at: new Date().toISOString(),
-            otp_code: null,
-          })
-          .eq("company_id", companyId)
-          .in("status", ["pending", "checked_in"])
-          .lt("created_at", startOfToday.toISOString());
-        if (autoCheckoutError) throw autoCheckoutError;
-      } catch (err) {
+      const loaded = result.visitors as GateVisitor[];
+      const known = knownIdsRef.current;
+      const arrived = known
+        ? loaded.filter((visitor) => visitor.status === "pending" && !known.has(visitor.id))
+        : [];
+      knownIdsRef.current = new Set(loaded.map((visitor) => visitor.id));
+      setVisitors(loaded);
+      setGate(result.gate);
+      for (const visitor of arrived) {
         toast({
-          type: "error",
-          title: "Auto-checkout failed",
-          description: err instanceof Error ? err.message : "Unable to close yesterday's visits.",
+          type: "info",
+          title: "New visitor arrived",
+          description: `${visitor.name} is waiting for verification`,
+          duration: 4000,
         });
       }
-
-      await refreshVisitors();
-
-      const channel = supabase
-        .channel(`guard-dashboard-${companyId}-${currentGateId ?? "all"}`)
-        .on(
-          "postgres_changes",
-          {
-            event: "*",
-            schema: "public",
-            table: "visitors",
-            filter: `company_id=eq.${companyId}`,
-          },
-          (payload) => {
-            if (isLockedRef.current) return;
-
-            if (payload.eventType === "INSERT") {
-              const newVisitor = payload.new as Visitor;
-              if (currentGateId && newVisitor.gate_id !== currentGateId) return;
-
-              let isNew = false;
-              setVisitors((prev) => {
-                isNew = !prev.some((v) => v.id === newVisitor.id);
-                return mergeUniqueVisitors(prev, [newVisitor]);
-              });
-
-              if (isNew) {
-                toast({
-                  type: "info",
-                  title: "New visitor arrived",
-                  description: `${newVisitor.name} is waiting for verification`,
-                  duration: 4000,
-                });
-              }
-            } else if (payload.eventType === "UPDATE") {
-              const updated = payload.new as Visitor;
-              if (
-                updated.status === "checked_out" ||
-                updated.status === "auto_checked_out"
-              ) {
-                setVisitors((prev) => prev.filter((v) => v.id !== updated.id));
-              } else {
-                setVisitors((prev) => mergeUniqueVisitors(prev, [updated]));
-              }
-            } else if (payload.eventType === "DELETE") {
-              setVisitors((prev) => prev.filter((v) => v.id !== payload.old.id));
-            }
-          }
-        )
-        .subscribe();
-
+    } catch (err) {
+      toast({
+        type: "error",
+        title: "Visitors not updated",
+        description: err instanceof Error ? err.message : "Check your connection and try again.",
+      });
+    } finally {
       setLoading(false);
+    }
+  }, [companyId, isLocked, toast]);
 
-      return () => {
-        supabase.removeChannel(channel);
-      };
+  // Realtime rows carry ids and a status only; the details come from the API.
+  useEffect(() => {
+    if (!companyId || isLocked) return;
+
+    let pending: ReturnType<typeof setTimeout> | undefined;
+    const scheduleRefresh = (delay: number) => {
+      clearTimeout(pending);
+      pending = setTimeout(() => void refreshVisitors(), delay);
     };
+    scheduleRefresh(0);
 
-    const cleanup = initializeDashboard();
+    const channel = supabase
+      .channel(`guard-dashboard-${companyId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "visitor_status",
+          filter: `company_id=eq.${companyId}`,
+        },
+        () => scheduleRefresh(300)
+      )
+      .subscribe();
+    const interval = setInterval(() => void refreshVisitors(), REFRESH_MS);
+
     return () => {
-      cleanup.then((fn) => fn && fn());
+      clearTimeout(pending);
+      clearInterval(interval);
+      void supabase.removeChannel(channel);
     };
-  }, [companyId, toast, refreshVisitors]);
+  }, [companyId, isLocked, refreshVisitors]);
 
   const handleLogout = async () => {
     try {
@@ -296,150 +170,102 @@ export function useGuardDashboard() {
     await handleLogout();
   };
 
-  const handleSendOTP = useCallback(
-    async (id: string, phone: string) => {
-      if (sendingOtpId === id) return;
-
-      setSendingOtpId(id);
-
+  /** Runs one action on a visitor, reports the result and reloads the list. */
+  const runVisitorAction = useCallback(
+    async (
+      path: string,
+      init: { method: "POST" | "DELETE"; body?: Record<string, unknown> },
+      messages: { success: string; failure: string }
+    ): Promise<boolean> => {
       try {
-        let code = "";
-        let isUnique = false;
-        while (!isUnique) {
-          code = Math.floor(1000 + Math.random() * 9000).toString();
-          const { data } = await supabase
-            .from("visitors")
-            .select("id")
-            .eq("otp_code", code)
-            .eq("company_id", companyId)
-            .in("status", ["pending", "checked_in"]);
-          if (!data || data.length === 0) isUnique = true;
-        }
-
-        await supabase
-          .from("visitors")
-          .update({ otp_code: code })
-          .eq("id", id)
-          .eq("company_id", companyId);
-        setVerifyingId(id);
-        setOtpInput("");
-
-        const response = await authedFetch("/api/sms", {
-          method: "POST",
+        const response = await authedFetch(`/api/visitors/${path}`, {
+          method: init.method,
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            phone: phone,
-            message: `Your building entry code is: ${code}`,
-          }),
+          body: init.body ? JSON.stringify(init.body) : undefined,
         });
-
-        if (!response.ok) {
-          throw new Error("Failed to send SMS");
-        }
-
-        toast({
-          type: "success",
-          title: "OTP sent",
-          description: `Verification code sent to ${phone}`,
-        });
+        const result = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(result.error || "Please try again.");
+        toast({ type: "success", title: messages.success });
+        await refreshVisitors();
+        return true;
       } catch (err) {
         toast({
           type: "error",
-          title: "SMS failed",
-          description:
-            err instanceof Error ? err.message : "Could not send verification code. Please try again.",
+          title: messages.failure,
+          description: err instanceof Error ? err.message : "Please try again.",
         });
-      } finally {
-        setSendingOtpId(null);
+        return false;
       }
     },
-    [sendingOtpId, toast, companyId]
+    [refreshVisitors, toast]
+  );
+
+  const startVerification = useCallback((id: string | null) => {
+    setVerifyingId(id);
+    setOtpInput("");
+  }, []);
+
+  const handleSendOTP = useCallback(
+    async (visitor: GateVisitor) => {
+      setSendingOtpId(visitor.id);
+      const sent = await runVisitorAction(
+        `${visitor.id}/code`,
+        { method: "POST" },
+        { success: `Code sent to ${visitor.phone}`, failure: "Code not sent" }
+      );
+      setSendingOtpId(null);
+      if (sent) startVerification(visitor.id);
+    },
+    [runVisitorAction, startVerification]
   );
 
   const handleConfirmOTP = useCallback(
-    async (visitor: Visitor) => {
-      const { data } = await supabase
-        .from("visitors")
-        .select("otp_code")
-        .eq("id", visitor.id)
-        .eq("company_id", companyId)
-        .single();
-      if (!data || data.otp_code !== otpInput.trim()) {
-        toast({
-          type: "error",
-          title: "Invalid OTP",
-          description: "The verification code is incorrect. Please try again.",
-        });
-        return;
-      }
-
-      try {
-        const { error } = await supabase
-          .from("visitors")
-          .update({
-            status: "checked_in",
-            checked_in_at: new Date().toISOString(),
-          })
-          .eq("id", visitor.id)
-          .eq("company_id", companyId);
-        if (error) throw error;
-
-        toast({
-          type: "success",
-          title: "Visitor checked in",
-          description: `${visitor.name} has been granted access`,
-        });
-
-        setVerifyingId(null);
-      } catch (err) {
-        toast({
-          type: "error",
-          title: "Check-in failed",
-          description:
-            err instanceof Error ? err.message : "Could not check in visitor. Please try again.",
-        });
-      }
+    async (visitor: GateVisitor) => {
+      const done = await runVisitorAction(
+        `${visitor.id}/check-in`,
+        { method: "POST", body: { code: otpInput } },
+        { success: `${visitor.name} checked in`, failure: "Check-in failed" }
+      );
+      if (done) startVerification(null);
     },
-    [otpInput, toast, companyId]
+    [otpInput, runVisitorAction, startVerification]
+  );
+
+  const handleCheckInWithoutCode = useCallback(
+    (visitor: GateVisitor) =>
+      runVisitorAction(
+        `${visitor.id}/check-in`,
+        { method: "POST", body: { inPerson: true } },
+        { success: `${visitor.name} checked in`, failure: "Check-in failed" }
+      ),
+    [runVisitorAction]
   );
 
   const handleCheckOut = useCallback(
-    async (id: string) => {
-      try {
-        const { error } = await supabase
-          .from("visitors")
-          .update({
-            status: "checked_out",
-            checked_out_at: new Date().toISOString(),
-            otp_code: null,
-          })
-          .eq("id", id)
-          .eq("company_id", companyId);
-        if (error) throw error;
-
-        toast({
-          type: "success",
-          title: "Visitor checked out",
-          description: "Visitor has been checked out successfully",
-        });
-      } catch (err) {
-        toast({
-          type: "error",
-          title: "Checkout failed",
-          description:
-            err instanceof Error ? err.message : "Could not check out visitor. Please try again.",
-        });
-      }
-    },
-    [toast, companyId]
+    (visitor: GateVisitor) =>
+      runVisitorAction(
+        `${visitor.id}/check-out`,
+        { method: "POST" },
+        { success: `${visitor.name} checked out`, failure: "Check-out failed" }
+      ),
+    [runVisitorAction]
   );
 
-  const handlePrintQr = useCallback(() => {
-    const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`;
-    const qrUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&data=${encodeURIComponent(url)}`;
+  const handleDeleteVisitor = useCallback(
+    (visitor: GateVisitor) =>
+      runVisitorAction(
+        visitor.id,
+        { method: "DELETE" },
+        { success: "Registration removed", failure: "Registration not removed" }
+      ),
+    [runVisitorAction]
+  );
 
+  const handlePrintQr = useCallback(async () => {
+    const url = `${window.location.origin}/${companyId}/gate${guardGateId ? `?gateId=${guardGateId}` : ""}`;
     const printWindow = window.open("", "", "width=800,height=800");
     if (printWindow) {
+      const qrUrl = await QRCode.toDataURL(url, { width: 500, margin: 2 });
       printWindow.document.write(`
         <html>
           <head>
@@ -460,13 +286,19 @@ export function useGuardDashboard() {
             <div class="container">
               <h1>Scan to Check In</h1>
               <p>Point your smartphone camera at this code to register your visit.</p>
-              <img src="${qrUrl}" onload="setTimeout(() => { window.print(); window.close(); }, 500);" />
-              <div class="footer">${guardGateName}</div>
+              <img src="${qrUrl}" alt="" />
+              <div class="footer"></div>
             </div>
           </body>
         </html>
       `);
+      // Set as text: a gate name must not be able to add markup to this window.
+      printWindow.document.querySelector(".footer")!.textContent = guardGateName;
       printWindow.document.close();
+      setTimeout(() => {
+        printWindow.print();
+        printWindow.close();
+      }, 500);
     }
   }, [companyId, guardGateId, guardGateName]);
 
@@ -480,52 +312,9 @@ export function useGuardDashboard() {
     });
   }, [companyId, guardGateId, toast]);
 
-  const handleDeleteVisitor = (id: string) => {
-    return {
-      title: "Delete Visitor",
-      description: "This will permanently remove the visitor record. This action cannot be undone.",
-      action: async () => {
-        try {
-          await supabase.from("visitors").delete().eq("id", id).eq("company_id", companyId);
-          toast({
-            type: "success",
-            title: "Visitor deleted",
-            description: "The visitor record has been removed.",
-          });
-        } catch {
-          toast({
-            type: "error",
-            title: "Delete failed",
-            description: "Could not delete the visitor record. Please try again.",
-          });
-        }
-      },
-    };
-  };
-
-  const filteredVisitors = visitors.filter((v) => {
-    const query = searchTerm.toLowerCase();
-
-    let matchesSearch =
-      v.name?.toLowerCase().includes(query) ||
-      v.phone?.includes(searchTerm) ||
-      v.id_number?.includes(searchTerm) ||
-      v.host_name?.toLowerCase().includes(query) ||
-      v.vehicle_reg?.toLowerCase().includes(query);
-
-    if (!matchesSearch && v.custom_data) {
-      matchesSearch = Object.values(v.custom_data).some(
-        (val) => val && typeof val === "string" && val.toLowerCase().includes(query)
-      );
-    }
-
-    const matchesStatus = statusFilter === "all" || v.status === statusFilter;
-    return matchesSearch && matchesStatus;
-  });
-
   const totalToday = visitors.length;
   const checkedInCount = visitors.filter((v) => v.status === "checked_in").length;
-  const pendingCount = visitors.filter((v) => v.status === "pending").length;
+  const pendingCount = visitors.filter((v) => v.status !== "checked_in").length;
 
   const shortcuts: Shortcut[] = [
     { key: "F", description: "Focus search" },
@@ -552,19 +341,13 @@ export function useGuardDashboard() {
     setSearchTerm,
     statusFilter,
     setStatusFilter,
-    requirePhoto,
-    askPhone,
-    askId,
-    askHost,
-    askPurpose,
-    askVehicle,
+    customFields,
     verifyingId,
-    setVerifyingId,
+    startVerification,
     sendingOtpId,
     otpInput,
     setOtpInput,
     searchInputRef,
-    filteredVisitors,
     totalToday,
     checkedInCount,
     pendingCount,
@@ -575,6 +358,7 @@ export function useGuardDashboard() {
     handleLogout,
     handleSendOTP,
     handleConfirmOTP,
+    handleCheckInWithoutCode,
     handleCheckOut,
     handlePrintQr,
     handleCopyLink,

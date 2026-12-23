@@ -1,17 +1,20 @@
 "use client";
 
-import { useState } from "react";
+import { useMemo, useState } from "react";
 import { useParams } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, CheckCircle2, CalendarCheck2, ShieldCheck } from "lucide-react";
 import { BRAND_NAME } from "@/lib/brand";
+import { VisitorClient } from "@/lib/visitor-client";
 
 export default function PreRegisterPage() {
   const params = useParams();
   const rawCompanyId = params?.companyId;
   const companyId = Array.isArray(rawCompanyId) ? rawCompanyId[0] : (rawCompanyId as string);
+
+  const client = useMemo(() => new VisitorClient(companyId), [companyId]);
 
   const [loading, setLoading] = useState(false);
   const [success, setSuccess] = useState(false);
@@ -29,20 +32,12 @@ export default function PreRegisterPage() {
     setLoading(true);
     setError("");
     try {
-      const res = await fetch("/api/visitors/register", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          companyId,
-          name: form.name,
-          phone: form.phone,
-          purpose: form.purpose,
-          visitDate: form.visitDate || null,
-        }),
-      });
-      const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Registration failed");
-      setPassCode(data.pass?.code || data.visitor?.pass_code || "");
+      const result = await client.post<{ visitor: { pass: { code: string } } }>(
+        "/api/visitors/register",
+        { ...form, preRegistration: true },
+        "Registration failed. Please try again."
+      );
+      setPassCode(result.visitor.pass.code);
       setSuccess(true);
     } catch (err: unknown) {
       setError(err instanceof Error ? err.message : "Registration failed");
@@ -173,11 +168,12 @@ export default function PreRegisterPage() {
 
             <div>
               <Label htmlFor="prereg-date" className="mb-1.5 block font-semibold text-[#0D2842]">
-                Visit Date
+                Visit Date <span className="text-[#B4500A]">*</span>
               </Label>
               <Input
                 id="prereg-date"
                 type="date"
+                required
                 value={form.visitDate}
                 onChange={(e) => setForm({ ...form, visitDate: e.target.value })}
                 className="h-12 rounded-lg border-[#C3CCD8] bg-[#F8FAFC] text-[#0D2842] focus:bg-white"

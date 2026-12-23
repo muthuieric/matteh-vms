@@ -2,11 +2,9 @@ import { NextResponse } from "next/server";
 import {
   apiErrorResponse,
   assertCompanyAccess,
-  getBearerToken,
   requireRequestAuth,
 } from "@/lib/api-auth";
 import { assertResourceCompanyAccess } from "@/lib/api-resources";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { clampText, isUuid } from "@/lib/validation";
 
 const ADMIN_ROLES = ["company_admin", "super_admin"] as const;
@@ -20,31 +18,15 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Missing or invalid company_id" }, { status: 400 });
     }
 
-    // Authenticated staff may read the full rows for their own company.
-    // The public visitor gate flow (no login) only needs id/name for its
-    // dropdown, so unauthenticated reads are limited to those columns.
-    const token = getBearerToken(request);
-    if (token) {
-      const { ctx, supabaseAdmin } = await requireRequestAuth(request);
-      assertCompanyAccess(ctx, companyId);
-      const { data, error } = await supabaseAdmin
-        .from("departments")
-        .select("id, company_id, name")
-        .eq("company_id", companyId)
-        .order("name", { ascending: true })
-        .limit(500);
-      if (error) throw error;
-      return NextResponse.json({ data: data ?? [] });
-    }
-
-    const supabaseAdmin = getSupabaseAdmin();
+    // The public gate page gets its host list from /api/public/company-config.
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request);
+    assertCompanyAccess(ctx, companyId);
     const { data, error } = await supabaseAdmin
       .from("departments")
       .select("id, company_id, name")
       .eq("company_id", companyId)
       .order("name", { ascending: true })
-      .limit(500);
-
+      .limit(1000);
     if (error) throw error;
     return NextResponse.json({ data: data ?? [] });
   } catch (error) {

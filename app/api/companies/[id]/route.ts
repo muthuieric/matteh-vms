@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { requireAudit } from "@/lib/audit-log";
 import {
   requireRequestAuth,
   apiErrorResponse,
@@ -33,6 +34,15 @@ export async function DELETE(
       );
     }
 
+    await requireAudit(supabaseAdmin, {
+      company_id: companyId,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "COMPANY_ARCHIVED",
+      resource_type: "company",
+      resource_id: companyId,
+    });
+
     const { error: archiveError } = await supabaseAdmin
       .from("companies")
       .update({
@@ -44,21 +54,6 @@ export async function DELETE(
       .is("deleted_at", null);
 
     if (archiveError) throw archiveError;
-
-    await supabaseAdmin
-      .from("audit_logs")
-      .insert({
-        company_id: companyId,
-        actor_id: ctx.userId,
-        actor_role: ctx.role,
-        action: "COMPANY_ARCHIVED",
-        resource_type: "company",
-        resource_id: companyId,
-        metadata: {
-          deleted_at: now,
-          previous_name: company.name,
-        },
-      });
 
     return NextResponse.json({
       success: true,

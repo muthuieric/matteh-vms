@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
 import { isUuid } from "@/lib/validation";
 import { generateTemporaryPassword } from "@/lib/policy";
-import { logAudit } from "@/lib/audit-log";
+import { requireAudit } from "@/lib/audit-log";
 
 /**
  * Issues a temporary password for a host.
@@ -36,6 +36,15 @@ export async function POST(request: Request) {
     if (!email) {
       return NextResponse.json({ error: "Host does not have an email address." }, { status: 400 });
     }
+
+    await requireAudit(supabaseAdmin, {
+      company_id: companyId,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "HOST_PASSWORD_RESET",
+      resource_type: "host",
+      resource_id: host.id,
+    });
 
     const tempPassword = generateTemporaryPassword();
 
@@ -119,15 +128,6 @@ export async function POST(request: Request) {
         throw setupError;
       }
     }
-
-    await logAudit(supabaseAdmin, {
-      company_id: companyId,
-      actor_id: ctx.userId,
-      actor_role: ctx.role,
-      action: "HOST_PASSWORD_RESET",
-      resource_type: "host",
-      resource_id: host.id,
-    });
 
     return NextResponse.json({
       success: true,

@@ -1,93 +1,52 @@
 "use client";
 
-import { useState, Suspense } from "react";
+import { useMemo, useState, Suspense } from "react";
 import { useParams } from "next/navigation";
-import Image from "next/image";
-import { supabase } from "@/lib/supabase";
+import { VisitorClient } from "@/lib/visitor-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, CheckCircle2, UserCircle, Search, ShieldCheck, ArrowLeft } from "lucide-react";
 
+type ConfirmVisitor = { name: string; purpose: string | null; confirmed: boolean };
+
 function HostConfirmContent() {
   const params = useParams();
   const companyId = params.companyId as string;
 
+  const client = useMemo(() => new VisitorClient(companyId), [companyId]);
+
   const [step, setStep] = useState<1 | 2 | 3>(1);
   const [otpInput, setOtpInput] = useState("");
-  const [visitor, setVisitor] = useState<{
-    name: string;
-    id: string;
-    company_id: string;
-    photo_url?: string | null;
-    phone?: string | null;
-    purpose?: string | null;
-  } | null>(null);
+  const [visitor, setVisitor] = useState<ConfirmVisitor | null>(null);
 
   const [isLoading, setIsLoading] = useState(false);
   const [errorMsg, setErrorMsg] = useState("");
 
-  const handleSearchVisitor = async (e: React.FormEvent) => {
-    e.preventDefault();
-    if (!otpInput || otpInput.trim().length < 4) return;
-
-    setErrorMsg("");
-    setIsLoading(true);
-
-    const { data, error } = await supabase
-      .from("visitors")
-      .select("*")
-      .eq("company_id", companyId)
-      .eq("otp_code", otpInput.trim())
-      .order("created_at", { ascending: false })
-      .limit(1)
-      .single();
-
-    setIsLoading(false);
-
-    if (error || !data) {
-      setErrorMsg("No active visitor found with this OTP code.");
-      return;
-    }
-
-    setVisitor(data);
-
-    if (data.host_confirmed === true || data.status === "approved" || data.status === "visited") {
-      setStep(3);
-    } else {
-      setStep(2);
-    }
-  };
-
-  const handleConfirmVisit = async () => {
+  const submitCode = async (action: "verify" | "confirm") => {
     setIsLoading(true);
     setErrorMsg("");
-
     try {
-      if (!visitor) {
-        setErrorMsg("No visitor selected.");
-        setIsLoading(false);
-        return;
-      }
-      const response = await fetch("/api/host-confirm", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ visitorId: visitor.id, companyId }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to confirm visitor.");
-      }
-
-      setStep(3);
-    } catch {
-      setErrorMsg("Failed to confirm visit. Please try again.");
+      const result = await client.post<{ visitor: ConfirmVisitor }>(
+        "/api/host-confirm",
+        { code: otpInput, action },
+        "The visit could not be confirmed. Please try again."
+      );
+      setVisitor(result.visitor);
+      setStep(result.visitor.confirmed ? 3 : 2);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "The visit could not be confirmed.");
     } finally {
       setIsLoading(false);
     }
   };
+
+  const handleSearchVisitor = (e: React.FormEvent) => {
+    e.preventDefault();
+    void submitCode("verify");
+  };
+
+  const handleConfirmVisit = () => void submitCode("confirm");
 
   if (step === 3) {
     return (
@@ -137,24 +96,10 @@ function HostConfirmContent() {
 
         <div className="p-6">
           <div className="bg-[#F5F7FA] rounded-xl p-6 border border-[#DCE2EA] mb-5 flex flex-col items-center text-center">
-            {visitor.photo_url ? (
-              <Image
-                src={visitor.photo_url}
-                alt="Visitor"
-                width={80}
-                height={80}
-                className="rounded-full object-cover border-2 border-[#0A7BA7] bg-white mb-4 h-20 w-20"
-                unoptimized
-              />
-            ) : (
-              <div className="w-20 h-20 rounded-full bg-[#FFFFFF] border border-[#DCE2EA] flex items-center justify-center mb-4">
-                <UserCircle className="w-12 h-12 text-[#4A5B70]" />
-              </div>
-            )}
+            <div className="w-20 h-20 rounded-full bg-[#FFFFFF] border border-[#DCE2EA] flex items-center justify-center mb-4">
+              <UserCircle className="w-12 h-12 text-[#4A5B70]" />
+            </div>
             <h2 className="m-0 text-xl font-bold text-[#0D2842]">{visitor.name}</h2>
-            <p className="m-0 text-sm font-medium text-[#4A5B70] mt-1">
-              Phone: <span className="font-mono text-[#0D2842]">{visitor.phone}</span>
-            </p>
             <p className="m-0 text-sm text-[#4A5B70] mt-1">
               Purpose: <span className="text-[#26384D]">{visitor.purpose || "No stated purpose"}</span>
             </p>
@@ -210,7 +155,7 @@ function HostConfirmContent() {
           Lookup Visitor
         </h1>
         <p className="m-0 text-sm text-[#4A5B70] mt-1.5">
-          Enter the gate code the visitor received via SMS to verify their identity.
+          Enter the visit code the visitor used at the gate.
         </p>
       </div>
 
@@ -221,7 +166,7 @@ function HostConfirmContent() {
               htmlFor="host-otp-code"
               className="mb-2 block font-semibold text-[#0D2842] text-center text-sm"
             >
-              Visitor OTP Code <span className="text-[#B4500A]">*</span>
+              Visit Code <span className="text-[#B4500A]">*</span>
             </Label>
             <Input
               id="host-otp-code"

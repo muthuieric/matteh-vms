@@ -10,6 +10,7 @@ export interface UserProfile {
   id: string;
   role: string | null;
   company_id: string | null;
+  gate_id?: string | null;
   full_name?: string | null;
   email?: string | null;
   phone?: string | null;
@@ -26,6 +27,13 @@ export interface CompanyRecord {
   status?: string | null;
   is_locked?: boolean | null;
   hard_locked?: boolean | null;
+  require_photo?: boolean | null;
+  ask_phone?: boolean | null;
+  ask_id?: boolean | null;
+  ask_host?: boolean | null;
+  ask_purpose?: boolean | null;
+  ask_vehicle?: boolean | null;
+  custom_fields?: { id: string; label: string; active: boolean }[] | null;
   subscription_status?: string | null;
   trial_ends_at?: string | null;
 }

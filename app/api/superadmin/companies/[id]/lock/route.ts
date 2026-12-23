@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
-import { logAudit } from "@/lib/audit-log";
+import { requireAudit } from "@/lib/audit-log";
 import { isUuid } from "@/lib/validation";
 
 export async function PATCH(
@@ -42,6 +42,25 @@ export async function PATCH(
       );
     }
 
+    const { data: company, error: lookupError } = await supabaseAdmin
+      .from("companies")
+      .select("id")
+      .eq("id", id)
+      .is("deleted_at", null)
+      .maybeSingle();
+    if (lookupError) throw lookupError;
+    if (!company) return NextResponse.json({ error: "Company not found." }, { status: 404 });
+
+    await requireAudit(supabaseAdmin, {
+      company_id: id,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "SUPERADMIN_COMPANY_LOCK_UPDATED",
+      resource_type: "company",
+      resource_id: id,
+      metadata: { ...updates },
+    });
+
     updates.updated_at = new Date().toISOString();
 
     const { data: updated, error } = await supabaseAdmin
@@ -56,19 +75,6 @@ export async function PATCH(
     if (!updated) {
       return NextResponse.json({ error: "Company not found." }, { status: 404 });
     }
-
-    await logAudit(supabaseAdmin, {
-      company_id: updated.id,
-      actor_id: ctx.userId,
-      actor_role: ctx.role,
-      action: "SUPERADMIN_COMPANY_LOCK_UPDATED",
-      resource_type: "company",
-      resource_id: updated.id,
-      metadata: {
-        is_locked: updated.is_locked,
-        hard_locked: updated.hard_locked,
-      },
-    });
 
     return NextResponse.json({ success: true, company: updated });
   } catch (error) {

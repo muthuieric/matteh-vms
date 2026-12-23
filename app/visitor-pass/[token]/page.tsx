@@ -1,6 +1,6 @@
-import { createClient } from "@supabase/supabase-js";
+import Link from "next/link";
+import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { verifyVisitorPassToken } from "@/lib/visitor-pass";
-import { decryptField } from "@/lib/crypto-fields";
 import { CheckCircle2, Clock, LogOut, AlertOctagon, ShieldCheck } from "lucide-react";
 
 export const dynamic = "force-dynamic";
@@ -32,16 +32,11 @@ export default async function VisitorPassPage({
     );
   }
 
-  const supabaseAdmin = createClient(
-    process.env.NEXT_PUBLIC_SUPABASE_URL!,
-    process.env.SUPABASE_SERVICE_ROLE_KEY!
-  );
-
-  const { data: visitor } = await supabaseAdmin
+  const { data: visitor } = await getSupabaseAdmin()
     .from("visitors")
-    .select("*")
+    .select("name, status, host_name, purpose")
     .eq("id", visitorId)
-    .single();
+    .maybeSingle();
 
   if (!visitor) {
     return (
@@ -134,10 +129,6 @@ export default async function VisitorPassPage({
   const cfg = statusConfig[status] || statusConfig.pending;
   const StatusIcon = cfg.icon;
 
-  const phone = visitor.phone_encrypted
-    ? decryptField(visitor.phone_encrypted)
-    : visitor.phone;
-
   return (
     <div className="min-h-screen flex flex-col items-center justify-center bg-[#0D2842] p-4 relative overflow-hidden">
       <div
@@ -170,13 +161,6 @@ export default async function VisitorPassPage({
               <span className="font-bold text-[#0D2842] text-right">{visitor.name}</span>
             </div>
 
-            {phone && (
-              <div className="flex justify-between items-center text-sm gap-4">
-                <span className="text-[#4A5B70] font-medium">Phone</span>
-                <span className="font-semibold text-[#0D2842] font-mono text-right">{phone}</span>
-              </div>
-            )}
-
             {visitor.host_name && (
               <div className="flex justify-between items-center text-sm gap-4">
                 <span className="text-[#4A5B70] font-medium">Host</span>
@@ -194,18 +178,13 @@ export default async function VisitorPassPage({
             )}
           </div>
 
-          {visitor.pass_code && (
-            <div className="rounded-xl bg-[#0D2842] text-white p-4 border-b-4 border-b-[#F68220] flex items-center justify-between gap-4">
-              <div>
-                <p className="m-0 text-[10px] font-semibold tracking-[0.14em] text-[#F68220] uppercase">
-                  ACCESS PASS CODE
-                </p>
-                <p className="m-0 text-xs text-[#C9D3DF] mt-0.5">Present at reception gate</p>
-              </div>
-              <span className="font-mono font-bold text-xl tracking-[0.2em] text-white">
-                {visitor.pass_code}
-              </span>
-            </div>
+          {status === "checked_in" && (
+            <Link
+              href={`/exit/${token}`}
+              className="block rounded-xl bg-[#0D2842] p-4 text-center text-sm font-semibold text-white border-b-4 border-b-[#F68220]"
+            >
+              Leaving? Open your exit pass
+            </Link>
           )}
 
           <p className="m-0 text-xs text-center text-[#4A5B70] font-medium">

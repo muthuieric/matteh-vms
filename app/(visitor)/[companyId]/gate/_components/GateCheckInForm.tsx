@@ -8,63 +8,33 @@ import { Camera, Loader2, UserCircle, ScanLine } from "lucide-react";
 import Image from "next/image";
 import PhoneInput from "react-phone-input-2";
 import "react-phone-input-2/lib/style.css";
+import type { PublicCompanyConfig } from "@/lib/visitors/types";
+import type { NewVisitor } from "../_hooks/useGateCheckIn";
 import { GateCheckInHeader } from "./GateCheckInHeader";
 
-type CustomField = {
-  id: string;
-  label: string;
-  active: boolean;
-};
-
-type Department = { id: string; name: string };
-type Host = { id: string; name: string; phone: string; email: string; department_id: string };
-
-type Rules = {
-  requirePhoto: boolean;
-  askPhone: boolean;
-  askId: boolean;
-  askHost: boolean;
-  askPurpose: boolean;
-  askVehicle: boolean;
-};
-
-type NewVisitor = {
-  name: string;
-  phone: string;
-  id_number: string;
-  doc_type: string;
-  host_id: string;
-  purpose: string;
-  vehicle_reg: string;
-};
-
 interface GateCheckInFormProps {
-  companyName: string;
-  rules: Rules;
-  customFields: CustomField[];
-  departments: Department[];
-  hosts: Host[];
+  rules: PublicCompanyConfig["rules"];
+  departments: PublicCompanyConfig["departments"];
+  hosts: PublicCompanyConfig["hosts"];
+  error: string | null;
   newVisitor: NewVisitor;
   setNewVisitor: (v: NewVisitor | ((prev: NewVisitor) => NewVisitor)) => void;
   customAnswers: Record<string, string>;
   setCustomAnswers: (v: Record<string, string> | ((prev: Record<string, string>) => Record<string, string>)) => void;
   isSubmitting: boolean;
-  handleImageCapture: (file: File) => void;
+  handleImageCapture: (file: File) => Promise<void>;
   handleSubmit: (
     visitor: NewVisitor,
     agreedToTerms: boolean,
-    selfieFile: File | null,
-    hostSearchQuery: string,
-    customAnswers: Record<string, string>
+    selfieFile: File | null
   ) => Promise<void>;
 }
 
 export function GateCheckInForm({
-  companyName,
   rules,
-  customFields,
   departments,
   hosts,
+  error,
   newVisitor,
   setNewVisitor,
   customAnswers,
@@ -107,14 +77,13 @@ export function GateCheckInForm({
     return () => document.removeEventListener("mousedown", handleClickOutside);
   }, []);
 
-  const handleImageFileChange = (e: React.ChangeEvent<HTMLInputElement>) => {
-    setIsScanning(true);
+  const handleImageFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
-    if (!file) {
-      setIsScanning(false);
-      return;
-    }
-    handleImageCapture(file);
+    e.target.value = "";
+    if (!file) return;
+    setIsScanning(true);
+    await handleImageCapture(file);
+    setIsScanning(false);
   };
 
   const handleSelfieChange = (e: React.ChangeEvent<HTMLInputElement>) => {
@@ -127,14 +96,14 @@ export function GateCheckInForm({
 
   const handleFormSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
-    await handleSubmit(newVisitor, agreedToTerms, selfieFile, hostSearchQuery, customAnswers);
+    await handleSubmit(newVisitor, agreedToTerms, selfieFile);
   };
 
   return (
     <div className="w-full max-w-md rounded-[16px] border border-white/15 bg-[#FFFFFF] text-[#26384D] relative z-10 overflow-hidden">
       <div className="h-2.5 w-full bg-[#F68220]" />
 
-      <GateCheckInHeader companyName={companyName} />
+      <GateCheckInHeader companyName={rules.name} />
 
       <div className="p-6">
         <input
@@ -174,6 +143,15 @@ export function GateCheckInForm({
         </div>
 
         <form onSubmit={handleFormSubmit} className="space-y-4">
+          {error && (
+            <div
+              role="alert"
+              className="bg-[#FFF4EB] text-[#B4500A] border border-[#F68220]/40 p-3.5 rounded-lg text-sm font-medium"
+            >
+              {error}
+            </div>
+          )}
+
           <div>
             <Label htmlFor="visitor-name" className="mb-1.5 block font-semibold text-[#0D2842]">
               Full Name <span className="text-[#B4500A]">*</span>
@@ -280,7 +258,7 @@ export function GateCheckInForm({
                         <div className="px-3.5 py-2 text-[10px] font-semibold bg-[#F8FAFC] text-[#0A6A90] uppercase tracking-[0.12em] sticky top-0 border-b border-[#DCE2EA]">
                           {dept.name}
                         </div>
-                        {dept.hosts.map((host: Host) => (
+                        {dept.hosts.map((host) => (
                           <div
                             key={host.id}
                             className="px-4 py-3 text-sm text-[#0D2842] hover:bg-[#E6F4F9] cursor-pointer border-b border-[#DCE2EA]/60 last:border-0 transition-colors"
@@ -331,7 +309,7 @@ export function GateCheckInForm({
             </div>
           )}
 
-          {customFields.map((field) => (
+          {rules.customFields.map((field) => (
             <div key={field.id}>
               <Label
                 htmlFor={`custom-${field.id}`}

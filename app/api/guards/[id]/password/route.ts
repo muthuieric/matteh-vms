@@ -4,7 +4,7 @@ import {
   assertCompanyAccess,
   apiErrorResponse,
 } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { requireAudit } from "@/lib/audit-log";
 import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/policy";
 import { isUuid } from "@/lib/validation";
 
@@ -43,6 +43,15 @@ export async function PATCH(
 
     assertCompanyAccess(ctx, guardProfile.company_id);
 
+    await requireAudit(supabaseAdmin, {
+      company_id: guardProfile.company_id,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "GUARD_PASSWORD_RESET",
+      resource_type: "profile",
+      resource_id: guardId,
+    });
+
     const { error: updateError } = await supabaseAdmin.auth.admin.updateUserById(
       guardId,
       { password }
@@ -54,17 +63,6 @@ export async function PATCH(
         { status: 500 }
       );
     }
-
-    await supabaseAdmin
-      .from("audit_logs")
-      .insert({
-        company_id: guardProfile.company_id,
-        actor_id: ctx.userId,
-        actor_role: ctx.role,
-        action: "GUARD_PASSWORD_RESET",
-        resource_type: "profile",
-        resource_id: guardId,
-      });
 
     return NextResponse.json({ success: true, message: "Password updated successfully." });
   } catch (error) {

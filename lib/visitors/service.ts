@@ -1,0 +1,491 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
+import { ApiAuthError, type AuthContext } from "@/lib/api-auth";
+import { assertBelongsToCompany } from "@/lib/api-resources";
+import { logAudit } from "@/lib/audit-log";
+import { decryptField, encryptField, hashField, last4 } from "@/lib/crypto-fields";
+import { sendHostArrivalEmail } from "@/lib/email";
+import { sendSms } from "@/lib/sms";
+import { deletePhotos, isVisitorPhotoKey } from "@/lib/storage";
+import { clampText, isValidKenyanPhone, isValidPhone, normalizeKenyanPhone } from "@/lib/validation";
+import { createVisitorPassToken } from "@/lib/visitor-pass";
+import {
+  cleanVisitorCode,
+  deleteVisitorCodes,
+  issueVisitorCode,
+  SMS_CODE_TTL_MS,
+  verifyVisitorCode,
+} from "@/lib/visitors/codes";
+import { loadCompanyRules, type CompanyRules } from "@/lib/visitors/company-rules";
+import { kenyaDayEnd, kenyaDayStart, kenyaToday, parseVisitDate } from "@/lib/visitors/dates";
+import { blocksEntry, findRedFlags, queryRedFlags, type RedFlagMatch } from "@/lib/visitors/red-flags";
+
+const DOCUMENT_TYPES = ["National ID", "Passport", "Driver's License"];
+const RESTRICTED_MESSAGE = "Access is restricted by building security. Please speak to the guard.";
+
+type Actor = Pick<AuthContext, "userId" | "role"> | null;
+
+export type VisitorPass = { token: string; code: string };
+
+export type CreatedVisitor = {
+  id: string;
+  status: "pending" | "pre_registered";
+  pass: VisitorPass | null;
+  /** Null when the visit has no host to tell. */
+  hostNotified: boolean | null;
+};
+
+function text(value: unknown, max: number): string {
+  return typeof value === "string" ? clampText(value.trim(), max) : "";
+}
+
+/** Staff are told why; the visitor is only sent to the guard. */
+function restrictedMessage(flags: RedFlagMatch[], actor: Actor): string {
+  return actor
+    ? `Visitor restricted: ${flags[0]?.reason || "restricted by management"}.`
+    : RESTRICTED_MESSAGE;
+}
+
+function customAnswers(value: unknown, rules: CompanyRules): Record<string, string> {
+  if (!value || typeof value !== "object") return {};
+  const answers = value as Record<string, unknown>;
+  return Object.fromEntries(
+    rules.customFields
+      .map((field) => [field.id, text(answers[field.id], 500)] as const)
+      .filter(([, answer]) => answer !== "")
+  );
+}
+
+/** Encrypted copy, search hash and last four digits for one identifier. */
+export function protectedColumns(
+  column: "phone" | "id_number" | "vehicle_reg",
+  value: string | null
+): Record<string, string | null> {
+  return {
+    [`${column}_encrypted`]: value ? encryptField(value) : null,
+    [`${column}_hash`]: value ? hashField(value) : null,
+    [`${column}_last4`]: value ? last4(value) : null,
+  };
+}
+
+async function requirePhotoKey(
+  supabase: SupabaseClient,
+  companyId: string,
+  value: unknown
+): Promise<string | null> {
+  if (value === null || value === undefined || value === "") return null;
+  if (typeof value !== "string" || !isVisitorPhotoKey(value, companyId)) {
+    throw new ApiAuthError("The photo is not valid. Please take it again.", 400);
+  }
+  const { data, error } = await supabase
+    .from("visitors")
+    .select("id")
+    .eq("photo_key", value)
+    .limit(1);
+  if (error) throw error;
+  if (data?.length) throw new ApiAuthError("The photo is not valid. Please take it again.", 400);
+  return value;
+}
+
+/**
+ * The only way a visitor record is created. Applies the building's rules,
+ * refuses restricted people and never stores identifiers as plain text.
+ * A failed restriction check throws, which refuses the visit.
+ */
+export async function createVisitor(
+  supabase: SupabaseClient,
+  companyId: string,
+  body: Record<string, unknown>,
+  actor: Actor,
+  options: { issuePass: boolean; preRegistration?: boolean }
+): Promise<CreatedVisitor> {
+  const rules = await loadCompanyRules(supabase, companyId);
+
+  const visitDate = body.visitDate ? parseVisitDate(body.visitDate) : null;
+  if ((body.visitDate || options.preRegistration) && !visitDate) {
+    throw new ApiAuthError("Choose a visit date from today up to 90 days ahead.", 400);
+  }
+
+  const name = text(body.name, 160);
+  if (name.length < 2) throw new ApiAuthError("Enter the visitor's full name.", 400);
+
+  const typedPhone = rules.askPhone || visitDate ? text(body.phone, 32) : "";
+  const phone = typedPhone ? normalizeKenyanPhone(typedPhone) : null;
+  if (rules.askPhone && !phone) throw new ApiAuthError("Phone number is required.", 400);
+  if (phone && !isValidPhone(phone)) throw new ApiAuthError("Enter a valid phone number.", 400);
+
+  const idNumber = rules.askId ? text(body.idNumber, 64) || null : null;
+  if (rules.askId && !idNumber && !visitDate) {
+    throw new ApiAuthError("ID number is required.", 400);
+  }
+  const vehicleReg = rules.askVehicle
+    ? text(body.vehicleReg, 32).toUpperCase().replace(/\s+/g, "") || null
+    : null;
+
+  const hostId = rules.askHost || visitDate ? body.hostId || null : null;
+  if (rules.askHost && !hostId && !visitDate) throw new ApiAuthError("Choose a host.", 400);
+  const gateId = body.gateId || null;
+  await assertBelongsToCompany(supabase, "hosts", hostId, companyId, "Host");
+  await assertBelongsToCompany(supabase, "gates", gateId, companyId, "Gate");
+
+  let host: { name: string; email: string | null } | null = null;
+  if (hostId) {
+    const { data, error } = await supabase
+      .from("hosts")
+      .select("name, email")
+      .eq("id", hostId)
+      .single();
+    if (error) throw error;
+    host = data;
+  }
+
+  const photoKey = await requirePhotoKey(supabase, companyId, body.photoKey);
+  if (rules.requirePhoto && !photoKey && !visitDate) {
+    throw new ApiAuthError("A security photo is required by building management.", 400);
+  }
+
+  const flags = await findRedFlags(supabase, companyId, { name, phone, idNumber, vehicleReg });
+  if (blocksEntry(flags)) {
+    await logAudit(supabase, {
+      company_id: companyId,
+      actor_id: actor?.userId,
+      actor_role: actor?.role ?? "visitor",
+      action: "VISITOR_REFUSED_RESTRICTED",
+      resource_type: "red_flag",
+      resource_id: flags[0].id,
+    });
+    throw new ApiAuthError(restrictedMessage(flags, actor), 403);
+  }
+
+  const documentType = text(body.documentType, 32);
+  const status = visitDate ? "pre_registered" : "pending";
+  const { data: visitor, error } = await supabase
+    .from("visitors")
+    .insert({
+      company_id: companyId,
+      name,
+      document_type: idNumber && DOCUMENT_TYPES.includes(documentType) ? documentType : null,
+      host_id: hostId,
+      host_name: host?.name ?? null,
+      purpose: rules.askPurpose || visitDate ? text(body.purpose, 500) || null : null,
+      gate_id: gateId,
+      photo_key: photoKey,
+      custom_data: customAnswers(body.customData, rules),
+      status,
+      visit_date: visitDate,
+      verification_method: options.issuePass ? "qr_pass" : "sms_otp",
+      ...protectedColumns("phone", phone),
+      ...protectedColumns("id_number", idNumber),
+      ...protectedColumns("vehicle_reg", vehicleReg),
+    })
+    .select("id")
+    .single();
+  if (error) throw error;
+
+  let pass: VisitorPass | null = null;
+  if (options.issuePass) {
+    const expiresAt = kenyaDayEnd(visitDate ?? kenyaToday());
+    // Late-evening visitors keep a working pass past midnight.
+    const minimum = new Date(Date.now() + 12 * 60 * 60 * 1000);
+    const validUntil = expiresAt > minimum ? expiresAt : minimum;
+    pass = {
+      code: await issueVisitorCode(supabase, {
+        companyId,
+        visitorId: visitor.id,
+        purpose: "pass",
+        expiresAt: validUntil,
+      }),
+      token: createVisitorPassToken(visitor.id, validUntil),
+    };
+  }
+
+  await logAudit(supabase, {
+    company_id: companyId,
+    actor_id: actor?.userId,
+    actor_role: actor?.role ?? "visitor",
+    action: visitDate ? "VISITOR_PRE_REGISTERED" : "VISITOR_REGISTERED",
+    resource_type: "visitor",
+    resource_id: visitor.id,
+  });
+
+  const hostNotified =
+    status === "pending" && host?.email
+      ? await notifyHost(supabase, companyId, visitor.id, actor)
+      : null;
+  return { id: visitor.id, status, pass, hostNotified };
+}
+
+/** Emails the visit's host. Recipients and content come only from the database. */
+export async function notifyHost(
+  supabase: SupabaseClient,
+  companyId: string,
+  visitorId: string,
+  actor: Actor
+): Promise<boolean> {
+  const { data, error } = await supabase
+    .from("visitors")
+    .select("id, name, purpose, phone_encrypted, host:hosts(id, name, email), company:companies(name)")
+    .eq("id", visitorId)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new ApiAuthError("Visitor not found.", 404);
+
+  const host = data.host as unknown as { id: string; name: string; email: string | null } | null;
+  const company = data.company as unknown as { name: string } | null;
+  if (!host?.email) return false;
+
+  const appUrl = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/+$/, "");
+  if (!appUrl) {
+    console.error("NEXT_PUBLIC_APP_URL is not set; the host email was not sent.");
+    return false;
+  }
+
+  const result = await sendHostArrivalEmail({
+    to: host.email,
+    hostName: host.name,
+    visitorName: data.name,
+    visitorPhone: decryptField(data.phone_encrypted || "") || null,
+    companyName: company?.name ?? "",
+    purpose: data.purpose,
+    confirmLink: `${appUrl}/${companyId}/host-confirm`,
+  });
+  await logAudit(supabase, {
+    company_id: companyId,
+    actor_id: actor?.userId,
+    actor_role: actor?.role ?? "visitor",
+    action: result.success ? "HOST_NOTIFIED" : "HOST_NOTIFICATION_FAILED",
+    resource_type: "visitor",
+    resource_id: visitorId,
+    metadata: { host_id: host.id, channel: "email" },
+  });
+  return result.success;
+}
+
+type StoredVisitor = {
+  id: string;
+  name: string;
+  status: string;
+  gate_id: string | null;
+  visit_date: string | null;
+  checked_in_at: string | null;
+  photo_key: string | null;
+  phone_encrypted: string | null;
+  phone_hash: string | null;
+  id_number_hash: string | null;
+  vehicle_reg_hash: string | null;
+};
+
+async function loadVisitor(
+  supabase: SupabaseClient,
+  companyId: string,
+  visitorId: string
+): Promise<StoredVisitor> {
+  const { data, error } = await supabase
+    .from("visitors")
+    .select(
+      "id, name, status, gate_id, visit_date, checked_in_at, photo_key, phone_encrypted, phone_hash, id_number_hash, vehicle_reg_hash"
+    )
+    .eq("id", visitorId)
+    .eq("company_id", companyId)
+    .maybeSingle();
+  if (error) throw error;
+  if (!data) throw new ApiAuthError("Visitor not found.", 404);
+  return data as StoredVisitor;
+}
+
+function assertAwaitingEntry(visitor: StoredVisitor): void {
+  if (visitor.status !== "pending" && visitor.status !== "pre_registered") {
+    throw new ApiAuthError("This visitor is not waiting for entry.", 409);
+  }
+  if (visitor.visit_date && visitor.visit_date !== kenyaToday()) {
+    throw new ApiAuthError(`This visit is booked for ${visitor.visit_date}.`, 409);
+  }
+}
+
+/** True when the visitor's phone can receive our SMS codes. */
+export function canReceiveSms(phone: string): boolean {
+  return Boolean(phone) && isValidKenyanPhone(phone);
+}
+
+export async function sendVisitorCode(
+  supabase: SupabaseClient,
+  companyId: string,
+  visitorId: string,
+  actor: NonNullable<Actor>
+): Promise<{ phoneLast4: string; expiresAt: string }> {
+  const visitor = await loadVisitor(supabase, companyId, visitorId);
+  assertAwaitingEntry(visitor);
+
+  const phone = decryptField(visitor.phone_encrypted || "");
+  if (!canReceiveSms(phone)) {
+    throw new ApiAuthError("This visitor has no phone number that can receive SMS codes.", 400);
+  }
+
+  const expiresAt = new Date(Date.now() + SMS_CODE_TTL_MS);
+  const code = await issueVisitorCode(supabase, {
+    companyId,
+    visitorId,
+    purpose: "sms",
+    expiresAt,
+  });
+  await sendSms(
+    phone,
+    `Your building entry code is ${code}. It is valid for 10 minutes. Keep it to check out.`
+  );
+
+  await logAudit(supabase, {
+    company_id: companyId,
+    actor_id: actor.userId,
+    actor_role: actor.role,
+    action: "VISITOR_CODE_SENT",
+    resource_type: "visitor",
+    resource_id: visitorId,
+  });
+  return { phoneLast4: last4(phone), expiresAt: expiresAt.toISOString() };
+}
+
+/**
+ * Lets a visitor in. A code is required unless the visitor has no phone that can
+ * receive one; then the guard confirms in person and the audit row says so.
+ */
+export async function checkInVisitor(
+  supabase: SupabaseClient,
+  companyId: string,
+  visitorId: string,
+  input: { code: unknown; inPerson: boolean },
+  actor: NonNullable<Actor> & { gateId: string | null }
+): Promise<void> {
+  const visitor = await loadVisitor(supabase, companyId, visitorId);
+  assertAwaitingEntry(visitor);
+
+  const flags = await queryRedFlags(supabase, companyId, {
+    phones: visitor.phone_hash ? [visitor.phone_hash] : [],
+    ids: visitor.id_number_hash ? [visitor.id_number_hash] : [],
+    vehicles: visitor.vehicle_reg_hash ? [visitor.vehicle_reg_hash] : [],
+    name: visitor.name,
+  });
+  if (blocksEntry(flags)) throw new ApiAuthError(restrictedMessage(flags, actor), 403);
+
+  if (input.inPerson) {
+    if (canReceiveSms(decryptField(visitor.phone_encrypted || ""))) {
+      throw new ApiAuthError("This visitor must enter a code.", 400);
+    }
+  } else {
+    const code = cleanVisitorCode(input.code);
+    if (!code) throw new ApiAuthError("Enter the 6-digit code.", 400);
+    const check = await verifyVisitorCode(supabase, { companyId, visitorId, code });
+    if (!check.ok) throw new ApiAuthError(check.error, 400);
+  }
+
+  const now = new Date().toISOString();
+  const { data: updated, error } = await supabase
+    .from("visitors")
+    .update({
+      status: "checked_in",
+      checked_in_at: now,
+      check_in_time: now,
+      gate_id: visitor.gate_id ?? actor.gateId,
+    })
+    .eq("id", visitorId)
+    .eq("company_id", companyId)
+    .in("status", ["pending", "pre_registered"])
+    .select("id");
+  if (error) throw error;
+  if (!updated?.length) throw new ApiAuthError("This visitor is not waiting for entry.", 409);
+
+  await logAudit(supabase, {
+    company_id: companyId,
+    actor_id: actor.userId,
+    actor_role: actor.role,
+    action: "VISITOR_CHECKED_IN",
+    resource_type: "visitor",
+    resource_id: visitorId,
+    metadata: { verified_by: input.inPerson ? "in_person" : "code" },
+  });
+}
+
+export async function checkOutVisitor(
+  supabase: SupabaseClient,
+  companyId: string,
+  visitorId: string,
+  actor: Actor
+): Promise<void> {
+  const { data, error } = await supabase
+    .from("visitors")
+    .update({ status: "checked_out", checked_out_at: new Date().toISOString() })
+    .eq("id", visitorId)
+    .eq("company_id", companyId)
+    .eq("status", "checked_in")
+    .select("id");
+  if (error) throw error;
+  if (!data?.length) throw new ApiAuthError("This visitor is not checked in.", 409);
+
+  await deleteVisitorCodes(supabase, visitorId);
+  await logAudit(supabase, {
+    company_id: companyId,
+    actor_id: actor?.userId,
+    actor_role: actor?.role ?? "visitor",
+    action: "VISITOR_CHECKED_OUT",
+    resource_type: "visitor",
+    resource_id: visitorId,
+  });
+}
+
+/**
+ * Deletes a registration that never led to entry. A completed visit is part of
+ * the security log and the bill; it can only be erased as a data-subject request.
+ */
+export async function deleteUnusedVisitor(
+  supabase: SupabaseClient,
+  companyId: string,
+  visitorId: string,
+  actor: NonNullable<Actor>
+): Promise<void> {
+  const visitor = await loadVisitor(supabase, companyId, visitorId);
+  const { data, error } = await supabase
+    .from("visitors")
+    .delete()
+    .eq("id", visitorId)
+    .eq("company_id", companyId)
+    .is("checked_in_at", null)
+    .select("id");
+  if (error) throw error;
+  if (!data?.length) {
+    throw new ApiAuthError("A visitor who has entered the building cannot be deleted.", 409);
+  }
+
+  await logAudit(supabase, {
+    company_id: companyId,
+    actor_id: actor.userId,
+    actor_role: actor.role,
+    action: "VISITOR_DELETED",
+    resource_type: "visitor",
+    resource_id: visitorId,
+  });
+  // The nightly cleanup removes the file if storage is unavailable now.
+  await deletePhotos([visitor.photo_key]).catch((storageError: unknown) => {
+    console.error("Photo of a deleted visitor was not removed yet:", storageError);
+  });
+}
+
+/** Closes visits left open on earlier days. */
+export async function closeStaleVisits(supabase: SupabaseClient, companyId?: string): Promise<number> {
+  const today = kenyaDayStart().toISOString();
+  const closed = { status: "auto_checked_out", checked_out_at: new Date().toISOString() };
+  const stale = () => {
+    const query = supabase.from("visitors").update(closed);
+    return companyId ? query.eq("company_id", companyId) : query;
+  };
+
+  const results = await Promise.all([
+    stale().eq("status", "checked_in").lt("checked_in_at", today).select("id"),
+    stale().eq("status", "pending").lt("created_at", today).select("id"),
+    stale().eq("status", "pre_registered").lt("visit_date", kenyaToday()).select("id"),
+  ]);
+  let count = 0;
+  for (const { data, error } of results) {
+    if (error) throw error;
+    count += data?.length ?? 0;
+  }
+  return count;
+}

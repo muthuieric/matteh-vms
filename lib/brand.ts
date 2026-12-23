@@ -1,6 +1,5 @@
 export const BRAND_NAME = "matteh-vms";
 export const BRAND_TAGLINE = "Security & Visitor Management";
-export const BRAND_EMAIL_FROM = "matteh-vms <onboarding@resend.dev>";
 export const BRAND_DOMAIN = "https://matteh-vms.co.ke";
 export const BRAND_SUPPORT_WHATSAPP = "254706123513";
 

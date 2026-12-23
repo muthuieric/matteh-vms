@@ -1,61 +1,28 @@
 import { NextResponse } from "next/server";
-import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { rateLimit, getClientIp } from "@/lib/rate-limit";
-import { isUuid } from "@/lib/validation";
+import { apiErrorResponse } from "@/lib/api-auth";
+import { logAudit } from "@/lib/audit-log";
+import { readImage } from "@/lib/storage";
+import { requireVisitorActor } from "@/lib/visitors/access";
 
 const OCR_SPACE_URL = "https://api.ocr.space/parse/image";
 
-export async function POST(req: Request) {
+/** Reads the name and number from an ID photo. The image is not stored here. */
+export async function POST(request: Request) {
   try {
-    // Rate limit OCR (expensive external call) per IP.
-    const ip = getClientIp(req);
-    const ocrRate = rateLimit(`ocr:${ip}`, 20, 60_000);
-    if (!ocrRate.allowed) {
-      return NextResponse.json({ error: "Too many OCR requests. Try again later." }, { status: 429 });
-    }
-
-    // Require authenticated staff for ID scanning (collects PII).
-    const { ctx, supabaseAdmin } = await requireRequestAuth(req, {
-      roles: ["guard", "company_admin", "super_admin", "host"],
-      requireCompany: true,
-    });
+    const formData = await request.formData();
+    const { supabaseAdmin, companyId, staff } = await requireVisitorActor(
+      request,
+      formData.get("companyId"),
+      { scope: "ocr", perMinute: 5 }
+    );
 
     const ocrApiKey = process.env.OCR_SPACE_API_KEY;
     if (!ocrApiKey || ocrApiKey === "helloworld") {
-      return NextResponse.json({ error: "OCR service is not configured." }, { status: 500 });
+      return NextResponse.json({ error: "ID scanning is not configured." }, { status: 503 });
     }
 
-    const formData = await req.formData();
-    const file = formData.get("file") as File;
-    const bodyCompanyId = formData.get("companyId") as string;
-
-    if (!file) {
-      return NextResponse.json({ error: "No image file provided" }, { status: 400 });
-    }
-
-    const MAX_FILE_SIZE = 5 * 1024 * 1024;
-    if (file.size > MAX_FILE_SIZE) {
-      return NextResponse.json({ error: "File too large. Maximum size is 5MB." }, { status: 413 });
-    }
-
-    const ALLOWED_MIME_TYPES = ["image/jpeg", "image/png", "image/webp"];
-    if (!ALLOWED_MIME_TYPES.includes(file.type)) {
-      return NextResponse.json({ error: "Invalid file type. Only JPG, PNG, and WebP are allowed." }, { status: 415 });
-    }
-
-    // Never trust client-supplied companyId; use the caller's own company.
-    const companyId = ctx.companyId;
-    if (!companyId || !isUuid(companyId)) {
-      return NextResponse.json({ error: "Company context required" }, { status: 403 });
-    }
-    if (bodyCompanyId && bodyCompanyId !== companyId) {
-      return NextResponse.json({ error: "companyId does not match your company" }, { status: 403 });
-    }
-
-    const arrayBuffer = await file.arrayBuffer();
-    const base64Image = Buffer.from(arrayBuffer).toString("base64");
-    const dataUrl = `data:${file.type};base64,${base64Image}`;
+    const image = await readImage(formData.get("file"));
+    const dataUrl = `data:${image.mime};base64,${image.bytes.toString("base64")}`;
 
     const ocrFormData = new FormData();
     ocrFormData.append("base64Image", dataUrl);
@@ -67,7 +34,8 @@ export async function POST(req: Request) {
       headers: {
         apikey: ocrApiKey,
       },
-      body: ocrFormData as unknown as BodyInit,
+      body: ocrFormData,
+      signal: AbortSignal.timeout(20_000),
     });
 
     const result = await response.json();
@@ -101,16 +69,14 @@ export async function POST(req: Request) {
     }
 
     // Audit the OCR event without logging the extracted PII values.
-    await supabaseAdmin
-      .from("audit_logs")
-      .insert({
-        company_id: companyId,
-        actor_id: ctx.userId,
-        actor_role: ctx.role,
-        action: "ID_SCANNED",
-        resource_type: "ocr",
-        metadata: { has_id: Boolean(extractedId), has_name: Boolean(extractedName) },
-      });
+    await logAudit(supabaseAdmin, {
+      company_id: companyId,
+      actor_id: staff?.userId,
+      actor_role: staff?.role ?? "visitor",
+      action: "ID_SCANNED",
+      resource_type: "ocr",
+      metadata: { has_id: Boolean(extractedId), has_name: Boolean(extractedName) },
+    });
 
     return NextResponse.json({
       success: true,

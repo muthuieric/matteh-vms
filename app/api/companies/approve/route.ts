@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { requireAudit } from "@/lib/audit-log";
 import { isUuid } from "@/lib/validation";
 import { sendWelcomeEmail } from "@/lib/email";
 
@@ -30,6 +30,15 @@ export async function POST(request: Request) {
     const expiryDate = new Date();
     expiryDate.setMonth(expiryDate.getMonth() + 1);
 
+    await requireAudit(supabaseAdmin, {
+      company_id: companyId,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "COMPANY_APPROVED",
+      resource_type: "company",
+      resource_id: companyId,
+    });
+
     const { error: updateError } = await supabaseAdmin
       .from("companies")
       .update({
@@ -40,17 +49,6 @@ export async function POST(request: Request) {
       .eq("id", companyId);
 
     if (updateError) throw updateError;
-
-    await getSupabaseAdmin()
-      .from("audit_logs")
-      .insert({
-        company_id: companyId,
-        actor_id: ctx.userId,
-        actor_role: ctx.role,
-        action: "COMPANY_APPROVED",
-        resource_type: "company",
-        resource_id: companyId,
-      });
 
     if (company.contact_email) {
       await sendWelcomeEmail({

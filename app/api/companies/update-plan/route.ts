@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
-import { logAudit } from "@/lib/audit-log";
+import { requireAudit } from "@/lib/audit-log";
 import { computeBillingQuote } from "@/lib/billing/server";
 import { addMonths, canChooseVerificationMethod, getPlan, isPlanTier, isTrialPlan } from "@/lib/billing/pricing";
 import { isUuid } from "@/lib/validation";
@@ -70,10 +70,7 @@ export async function POST(request: Request) {
     update.subscription_status = subscriptionStatus;
     update.current_balance = currentBalance;
 
-    const { error: updateError } = await supabaseAdmin.from("companies").update(update).eq("id", companyId);
-    if (updateError) throw updateError;
-
-    await logAudit(supabaseAdmin, {
+    await requireAudit(supabaseAdmin, {
       company_id: companyId,
       actor_id: ctx.userId,
       actor_role: ctx.role,
@@ -82,6 +79,9 @@ export async function POST(request: Request) {
       resource_id: companyId,
       metadata: { from: company.plan_tier, to: planTier },
     });
+
+    const { error: updateError } = await supabaseAdmin.from("companies").update(update).eq("id", companyId);
+    if (updateError) throw updateError;
 
     return NextResponse.json({ success: true, newTier: planTier, subscriptionStatus, currentBalance });
   } catch (error) {

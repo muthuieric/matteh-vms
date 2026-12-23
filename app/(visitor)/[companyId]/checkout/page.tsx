@@ -1,16 +1,20 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useParams } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import { VisitorClient } from "@/lib/visitor-client";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Loader2, AlertOctagon, CheckCircle2, LogOut, KeyRound } from "lucide-react";
 
+type CheckoutVisitor = { name: string; checkedInAt: string | null };
+
 export default function PublicGateCheckOut() {
   const params = useParams();
   const companyId = params.companyId as string;
+
+  const client = useMemo(() => new VisitorClient(companyId), [companyId]);
 
   const [loading, setLoading] = useState(true);
   const [companyName, setCompanyName] = useState("");
@@ -20,92 +24,45 @@ export default function PublicGateCheckOut() {
   const [isSubmitting, setIsSubmitting] = useState(false);
   const [errorMsg, setErrorMsg] = useState<string | null>(null);
 
-  const [visitorDetails, setVisitorDetails] = useState<{
-    name: string;
-    phone?: string | null;
-    photo_url?: string | null;
-    created_at?: string | null;
-    visitorName?: string;
-  } | null>(null);
+  const [visitorDetails, setVisitorDetails] = useState<CheckoutVisitor | null>(null);
   const [checkedOutName, setCheckedOutName] = useState<string | null>(null);
 
   useEffect(() => {
-    const fetchCompanyData = async () => {
-      if (!companyId) return;
-
-      const { data: company, error } = await supabase
-        .from("companies")
-        .select("name, is_locked, subscription_ends_at")
-        .eq("id", companyId)
-        .single();
-
-      if (error || !company) {
-        setAccessDenied(true);
-        setLoading(false);
-        return;
-      }
-
-      setCompanyName(company.name);
-      setLoading(false);
+    let active = true;
+    client
+      .loadConfig()
+      .then((config) => active && setCompanyName(config.rules.name))
+      .catch(() => active && setAccessDenied(true))
+      .finally(() => active && setLoading(false));
+    return () => {
+      active = false;
     };
+  }, [client]);
 
-    fetchCompanyData();
-  }, [companyId]);
+  const submitCode = async (action: "verify" | "checkout") => {
+    setIsSubmitting(true);
+    setErrorMsg(null);
+    try {
+      const result = await client.post<{ visitor: CheckoutVisitor }>(
+        "/api/visitors/checkout",
+        { code: otp, action },
+        "Check-out failed. Please speak to the guard."
+      );
+      if (action === "verify") setVisitorDetails(result.visitor);
+      else setCheckedOutName(result.visitor.name);
+    } catch (err) {
+      setErrorMsg(err instanceof Error ? err.message : "Check-out failed.");
+    } finally {
+      setIsSubmitting(false);
+    }
+  };
 
-  const handleSearch = async (e: React.FormEvent) => {
+  const handleSearch = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!otp.trim()) return;
-
-    setIsSubmitting(true);
-    setErrorMsg(null);
-
-    try {
-      const response = await fetch("/api/visitors/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyId, otp: otp.trim(), action: "verify" }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to find visit.");
-      }
-
-      setVisitorDetails(result.visitor);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to find visit.");
-    } finally {
-      setIsSubmitting(false);
-    }
+    if (otp.trim()) void submitCode("verify");
   };
 
-  const handleCheckout = async () => {
-    if (!visitorDetails) return;
-
-    setIsSubmitting(true);
-    setErrorMsg(null);
-
-    try {
-      const response = await fetch("/api/visitors/checkout", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyId, otp: otp.trim(), action: "checkout" }),
-      });
-
-      const result = await response.json();
-
-      if (!response.ok) {
-        throw new Error(result.error || "Failed to check out.");
-      }
-
-      setCheckedOutName(result.visitorName || visitorDetails?.name);
-    } catch (err) {
-      setErrorMsg(err instanceof Error ? err.message : "Failed to check out.");
-    } finally {
-      setIsSubmitting(false);
-    }
-  };
+  const handleCheckout = () => void submitCode("checkout");
 
   if (loading) {
     return (
@@ -214,7 +171,9 @@ export default function PublicGateCheckOut() {
                     required
                     value={otp}
                     onChange={(e) => setOtp(e.target.value)}
-                    placeholder="e.g. 8492"
+                    placeholder="e.g. 849 205"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
                     className="h-14 pl-11 rounded-lg border-[#C3CCD8] bg-[#F8FAFC] text-[#0D2842] text-2xl font-mono tracking-[0.25em] text-center font-bold focus:bg-white"
                   />
                 </div>
@@ -237,16 +196,6 @@ export default function PublicGateCheckOut() {
           ) : (
             <div className="space-y-5">
               <div className="bg-[#F5F7FA] border border-[#DCE2EA] p-5 rounded-xl space-y-3">
-                {visitorDetails.photo_url && (
-                  <div className="flex justify-center mb-3">
-                    <img
-                      src={visitorDetails.photo_url}
-                      alt="Visitor"
-                      className="w-20 h-20 rounded-full object-cover border-2 border-[#0A7BA7] bg-white"
-                    />
-                  </div>
-                )}
-
                 <div className="flex justify-between items-center border-b border-[#DCE2EA] pb-2.5 gap-3">
                   <span className="text-[#4A5B70] text-[11px] font-semibold uppercase tracking-[0.12em]">
                     Name
@@ -254,24 +203,13 @@ export default function PublicGateCheckOut() {
                   <span className="font-bold text-[#0D2842] text-sm">{visitorDetails.name}</span>
                 </div>
 
-                {visitorDetails.phone && (
-                  <div className="flex justify-between items-center border-b border-[#DCE2EA] pb-2.5 gap-3">
-                    <span className="text-[#4A5B70] text-[11px] font-semibold uppercase tracking-[0.12em]">
-                      Phone
-                    </span>
-                    <span className="font-semibold text-[#0D2842] font-mono text-sm">
-                      {visitorDetails.phone}
-                    </span>
-                  </div>
-                )}
-
                 <div className="flex justify-between items-center pb-0.5 gap-3">
                   <span className="text-[#4A5B70] text-[11px] font-semibold uppercase tracking-[0.12em]">
                     Arrived At
                   </span>
                   <span className="font-bold font-mono text-[#0A6A90] text-sm">
-                    {visitorDetails.created_at
-                      ? new Date(visitorDetails.created_at).toLocaleTimeString([], {
+                    {visitorDetails.checkedInAt
+                      ? new Date(visitorDetails.checkedInAt).toLocaleTimeString([], {
                           hour: "2-digit",
                           minute: "2-digit",
                         })

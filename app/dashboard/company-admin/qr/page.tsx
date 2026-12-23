@@ -3,6 +3,7 @@
 import { useState, useMemo } from "react";
 import { CheckCircle2, Copy, Printer, QrCode, LogOut, Loader2, ShieldAlert } from "lucide-react";
 import { copyTextToClipboard } from "@/lib/clipboard";
+import { QrImage } from "@/components/QrImage";
 import { PageHeader } from "@/components/PageHeader";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useToast } from "@/components/ui/toast";
@@ -72,9 +73,6 @@ export default function QRCodeGenerator() {
     );
   }
 
-  const gateQrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&margin=20&data=${encodeURIComponent(gateUrl)}`;
-  const checkoutQrCodeUrl = `https://api.qrserver.com/v1/create-qr-code/?size=500x500&margin=20&data=${encodeURIComponent(checkoutUrl)}`;
-
   return (
     <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] pb-16 overflow-x-hidden">
       <PageHeader
@@ -120,8 +118,9 @@ export default function QRCodeGenerator() {
 
               <div className="flex flex-col items-center space-y-5 print:space-y-10 pt-5 print:pt-10 pb-7 print:pb-16 px-6">
                 <div className="p-3 print:p-5 bg-[#FFFFFF] border-4 print:border-8 border-[#E8EEF4] rounded-2xl print:rounded-3xl inline-block">
-                  <img
-                    src={gateQrCodeUrl}
+                  <QrImage
+                    value={gateUrl}
+                    size={500}
                     alt="Gate Check-in QR"
                     className="w-40 h-40 print:w-72 print:h-72 object-contain rounded-lg print:rounded-xl"
                   />
@@ -218,8 +217,9 @@ export default function QRCodeGenerator() {
 
               <div className="flex flex-col items-center space-y-5 print:space-y-10 pt-5 print:pt-10 pb-7 print:pb-16 px-6">
                 <div className="p-3 print:p-5 bg-[#FFFFFF] border-4 print:border-8 border-[#FFF4EB] rounded-2xl print:rounded-3xl inline-block">
-                  <img
-                    src={checkoutQrCodeUrl}
+                  <QrImage
+                    value={checkoutUrl}
+                    size={500}
                     alt="Gate Checkout QR"
                     className="w-40 h-40 print:w-72 print:h-72 object-contain rounded-lg print:rounded-xl"
                   />

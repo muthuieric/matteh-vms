@@ -71,28 +71,17 @@ export default function SettingsPage() {
       const formData = new FormData();
       formData.append("file", file);
       formData.append("companyId", companyId);
-      formData.append("company_id", companyId);
-
-      const uploadRes = await authedFetch("/api/upload", { method: "POST", body: formData });
-      const uploadJson = await uploadRes.json().catch(() => ({}));
-      if (!uploadRes.ok) {
-        throw new Error(uploadJson.error || `Upload failed (HTTP ${uploadRes.status}).`);
-      }
-
-      const uploadedUrl = uploadJson.url || uploadJson.data?.url;
-      if (!uploadedUrl) throw new Error("Upload did not return a URL.");
 
       const brandRes = await authedFetch("/api/companies/branding", {
         method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyId, company_id: companyId, logoUrl: uploadedUrl }),
+        body: formData,
       });
       const brandJson = await brandRes.json().catch(() => ({}));
       if (!brandRes.ok) {
         throw new Error(brandJson.error || `Failed to save logo (HTTP ${brandRes.status}).`);
       }
 
-      setLogoUrl(uploadedUrl);
+      setLogoUrl(brandJson.logo_url);
       await refresh?.();
       setMessage({ type: "success", text: "Company logo updated successfully." });
       toast({
@@ -115,11 +104,9 @@ export default function SettingsPage() {
     setRemovingLogo(true);
     setMessage(null);
     try {
-      const res = await authedFetch("/api/companies/branding", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ companyId, company_id: companyId, logoUrl: null }),
-      });
+      const form = new FormData();
+      form.append("companyId", companyId);
+      const res = await authedFetch("/api/companies/branding", { method: "POST", body: form });
       const json = await res.json().catch(() => ({}));
       if (!res.ok) throw new Error(json.error || `Failed to remove logo (HTTP ${res.status}).`);
 

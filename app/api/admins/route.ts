@@ -1,8 +1,7 @@
 import { NextResponse } from "next/server";
 import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { requireAudit } from "@/lib/audit-log";
 import { isUuid } from "@/lib/validation";
-import { sendWelcomeEmail } from "@/lib/email";
 import { isStrongPassword, PASSWORD_REQUIREMENTS_MESSAGE } from "@/lib/policy";
 
 export async function POST(request: Request) {
@@ -34,6 +33,20 @@ export async function POST(request: Request) {
 
     if (authError) throw authError;
 
+    try {
+      await requireAudit(supabaseAdmin, {
+        company_id: companyId,
+        actor_id: ctx.userId,
+        actor_role: ctx.role,
+        action: "ADMIN_CREATED",
+        resource_type: "profile",
+        resource_id: authData.user.id,
+      });
+    } catch (auditError) {
+      await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
+      throw auditError;
+    }
+
     const { error: profileError } = await supabaseAdmin
       .from("profiles")
       .insert({
@@ -47,17 +60,6 @@ export async function POST(request: Request) {
       await supabaseAdmin.auth.admin.deleteUser(authData.user.id);
       throw profileError;
     }
-
-    await supabaseAdmin
-      .from("audit_logs")
-      .insert({
-        company_id: companyId,
-        actor_id: ctx.userId,
-        actor_role: ctx.role,
-        action: "ADMIN_CREATED",
-        resource_type: "profile",
-        resource_id: authData.user.id,
-      });
 
     return NextResponse.json({
       success: true,

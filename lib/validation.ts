@@ -40,15 +40,15 @@ export function isValidKenyanPhone(input: string): boolean {
   return /^\+254[17]\d{8}$/.test(normalized);
 }
 
-export function clampText(value: string, max: number): string {
-  return value.length > max ? value.slice(0, max) : value;
+/** Any international number in +<country><number> form. */
+export function isValidPhone(normalized: string): boolean {
+  return normalized.startsWith("+254")
+    ? isValidKenyanPhone(normalized)
+    : /^\+[1-9]\d{7,14}$/.test(normalized);
 }
 
-export function normalizePlanTier(input: string): string {
-  const v = (input || "").toLowerCase().trim();
-  if (["basic", "premium", "custom", "trial", "trial_1", "trial_2"].includes(v))
-    return v;
-  return "basic";
+export function clampText(value: string, max: number): string {
+  return value.length > max ? value.slice(0, max) : value;
 }
 
 export function requireKenyanPhoneNumber(input: string): string {

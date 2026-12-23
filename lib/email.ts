@@ -1,6 +1,6 @@
 import { Resend } from "resend";
 
-const FROM_EMAIL = process.env.RESEND_FROM_EMAIL || "matteh-vms <onboarding@resend.dev>";
+const FROM_EMAIL = process.env.RESEND_FROM_EMAIL;
 const ADMIN_NOTIFICATION_EMAIL = process.env.ADMIN_NOTIFICATION_EMAIL;
 const APP_URL = process.env.NEXT_PUBLIC_APP_URL || "";
 
@@ -35,6 +35,15 @@ export async function sendEmail({
   if (!resend) {
     console.warn("RESEND_API_KEY not configured. Skipping email.");
     return { success: false, error: "RESEND_API_KEY not configured" };
+  }
+
+  if (!FROM_EMAIL) {
+    console.error("RESEND_FROM_EMAIL is not set. Email was not sent.");
+    return { success: false, error: "RESEND_FROM_EMAIL not configured" };
+  }
+  // Resend's shared test sender only delivers to the account owner.
+  if (FROM_EMAIL.includes("@resend.dev")) {
+    console.warn("RESEND_FROM_EMAIL uses the resend.dev test sender. Verify your own domain.");
   }
 
   try {
@@ -211,7 +220,6 @@ export async function sendHostArrivalEmail({
   visitorPhone,
   companyName,
   purpose,
-  visitorPhoto,
   confirmLink,
 }: {
   to: string;
@@ -220,12 +228,8 @@ export async function sendHostArrivalEmail({
   visitorPhone?: string | null;
   companyName: string;
   purpose?: string | null;
-  visitorPhoto?: string | null;
   confirmLink: string;
 }) {
-  const safePhoto =
-    visitorPhoto && /^https:\/\//i.test(visitorPhoto) ? escapeHtml(visitorPhoto) : null;
-
   return sendEmail({
     to,
     subject: `Arrival Alert: ${visitorName.slice(0, 80)} is here to see you`,
@@ -234,13 +238,12 @@ export async function sendHostArrivalEmail({
         <h2 style="color: #000; margin-top: 0;">Hello ${escapeHtml(hostName)},</h2>
         <p>You have a visitor waiting at the security gate for <strong>${escapeHtml(companyName)}</strong>.</p>
         <div style="background: #f4f4f5; padding: 20px; border-radius: 8px; margin: 20px 0; border-left: 4px solid #2563eb;">
-          ${safePhoto ? `<img src="${safePhoto}" alt="Visitor Photo" style="width: 80px; height: 80px; border-radius: 50%; object-fit: cover; margin-bottom: 15px; border: 2px solid #e4e4e7; display: block;" />` : ""}
           <p style="margin: 0 0 10px 0;"><strong>Visitor Name:</strong> ${escapeHtml(visitorName)}</p>
           <p style="margin: 0 0 10px 0;"><strong>Phone Number:</strong> ${escapeHtml(visitorPhone) || "Not provided"}</p>
           <p style="margin: 0 0 10px 0;"><strong>Stated Purpose:</strong> ${escapeHtml(purpose) || "Not stated"}</p>
         </div>
         <div style="margin: 30px 0;">
-          <p style="font-size: 14px; color: #52525b; margin-bottom: 10px;">When the visitor arrives, please ask them for the <strong>OTP code</strong> they received at the gate.</p>
+          <p style="font-size: 14px; color: #52525b; margin-bottom: 10px;">When the visitor arrives, please ask them for the <strong>visit code</strong> they used at the gate.</p>
           <p style="font-size: 14px; color: #52525b; margin-bottom: 5px;">Click the link below to enter their code and confirm their visit:</p>
           <a href="${escapeHtml(confirmLink)}" style="color: #2563eb; font-weight: bold; font-size: 16px; word-break: break-all;">
             ${escapeHtml(confirmLink)}

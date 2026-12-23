@@ -3,7 +3,9 @@
 import { useEffect, useState } from "react";
 import { PageHeader } from "@/components/PageHeader";
 import AddVisitorModal from "@/components/AddVisitorModal";
+import { ConfirmDialog } from "@/components/ui/dialogs";
 import { ShieldCheck } from "lucide-react";
+import type { GateVisitor } from "@/lib/visitors/types";
 import { useGuardDashboard } from "./_hooks/useGuardDashboard";
 import { HeaderActions } from "./_components/HeaderActions";
 import { TotalTodayCard, PendingCard, CheckedInCard } from "./_components/StatCard";
@@ -25,18 +27,13 @@ export default function GuardDashboard() {
     setSearchTerm,
     statusFilter,
     setStatusFilter,
-    requirePhoto,
-    askPhone,
-    askId,
-    askHost,
-    askPurpose,
-    askVehicle,
+    customFields,
     customFieldLabels,
     verifyingId,
     sendingOtpId,
     otpInput,
     setOtpInput,
-    setVerifyingId,
+    startVerification,
     searchInputRef,
     totalToday,
     checkedInCount,
@@ -45,6 +42,8 @@ export default function GuardDashboard() {
     handleLogout,
     handleSendOTP,
     handleConfirmOTP,
+    handleCheckInWithoutCode,
+    handleDeleteVisitor,
     handleCheckOut,
     handlePrintQr,
     handleCopyLink,
@@ -57,16 +56,9 @@ export default function GuardDashboard() {
   const [showAddModal, setShowAddModal] = useState(false);
   const [showQrModal, setShowQrModal] = useState(false);
   const [enlargedPhoto, setEnlargedPhoto] = useState<string | null>(null);
-  const [infoModalVisitor, setInfoModalVisitor] = useState<{
-    id: string;
-    name: string;
-    host_name?: string;
-    host_confirmed?: boolean;
-    purpose?: string;
-    vehicle_reg?: string;
-    custom_data?: Record<string, string>;
-  } | null>(null);
+  const [infoModalVisitor, setInfoModalVisitor] = useState<GateVisitor | null>(null);
   const [showShortcuts, setShowShortcuts] = useState(false);
+  const [removeTarget, setRemoveTarget] = useState<GateVisitor | null>(null);
 
   // Keyboard shortcuts
   useEffect(() => {
@@ -271,7 +263,9 @@ export default function GuardDashboard() {
                   sendingOtpId={sendingOtpId}
                   otpInput={otpInput}
                   setOtpInput={setOtpInput}
-                  setVerifyingId={setVerifyingId}
+                  onVerify={startVerification}
+                  onCheckInWithoutCode={handleCheckInWithoutCode}
+                  onDelete={setRemoveTarget}
                 />
               </div>
             </div>
@@ -282,12 +276,13 @@ export default function GuardDashboard() {
             onClose={() => setShowAddModal(false)}
             onCreated={refreshVisitors}
             companyId={company?.id || ""}
-            requirePhoto={requirePhoto}
-            askPhone={askPhone}
-            askId={askId}
-            askHost={askHost}
-            askPurpose={askPurpose}
-            askVehicle={askVehicle}
+            requirePhoto={company?.require_photo === true}
+            askPhone={company?.ask_phone !== false}
+            askId={company?.ask_id !== false}
+            askHost={company?.ask_host === true}
+            askPurpose={company?.ask_purpose === true}
+            askVehicle={company?.ask_vehicle === true}
+            customFields={customFields}
             guardGateId={guardGateId}
           />
 
@@ -302,9 +297,21 @@ export default function GuardDashboard() {
           />
 
           <InfoModal
-            visitor={infoModalVisitor as { id: string; name: string; host_name?: string; host_confirmed?: boolean; purpose?: string; vehicle_reg?: string; custom_data?: Record<string, string> } | null}
+            visitor={infoModalVisitor}
             customFieldLabels={customFieldLabels}
             onClose={() => setInfoModalVisitor(null)}
+          />
+
+          <ConfirmDialog
+            isOpen={removeTarget !== null}
+            title="Remove registration"
+            description={`${removeTarget?.name ?? "This visitor"} has not entered. The registration will be permanently removed.`}
+            confirmLabel="Remove"
+            onConfirm={() => {
+              if (removeTarget) void handleDeleteVisitor(removeTarget);
+              setRemoveTarget(null);
+            }}
+            onClose={() => setRemoveTarget(null)}
           />
 
           <EnlargedPhoto photoUrl={enlargedPhoto} onClose={() => setEnlargedPhoto(null)} />

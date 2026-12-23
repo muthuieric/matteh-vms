@@ -1,86 +1,59 @@
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { NextResponse } from "next/server";
-import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { encryptField, hashField } from "@/lib/crypto-fields";
-import { createPass } from "@/lib/visitor-pass";
-import { isUuid, normalizeKenyanPhone } from "@/lib/validation";
+import {
+  ApiAuthError,
+  apiErrorResponse,
+  requireRequestAuth,
+  type AuthContext,
+} from "@/lib/api-auth";
+import { isUuid } from "@/lib/validation";
+import { toGateVisitor, VISITOR_COLUMNS, type VisitorRow } from "@/lib/visitors/list";
+import { createVisitor } from "@/lib/visitors/service";
 
+/** Hosts may only act as themselves; admins may act for any host of the company. */
+async function resolveHostId(
+  supabase: SupabaseClient,
+  ctx: AuthContext,
+  requested: unknown
+): Promise<string> {
+  let query = supabase.from("hosts").select("id").eq("company_id", ctx.companyId!);
+  if (ctx.role === "host") query = query.eq("user_id", ctx.userId);
+  if (requested !== undefined && requested !== null) {
+    if (!isUuid(requested)) throw new ApiAuthError("Host not found.", 404);
+    query = query.eq("id", requested);
+  } else if (ctx.role !== "host") {
+    throw new ApiAuthError("hostId is required.", 400);
+  }
+
+  const { data, error } = await query.limit(1).maybeSingle();
+  if (error) throw error;
+  if (!data) throw new ApiAuthError("Host not found.", 404);
+  return data.id;
+}
+
+/** Books a visit ahead and returns the pass to send to the visitor. */
 export async function POST(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
-      roles: ["host", "company_admin", "super_admin"],
+      roles: ["host", "company_admin"],
       requireCompany: true,
     });
+    const body = (await request.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body) throw new ApiAuthError("Invalid request.", 400);
 
-    const body = await request.json();
-    const {
-      hostId,
-      bodyCompanyId,
-      name,
-      phone,
-      idNumber,
-      vehicleReg,
-      purpose,
-      visitDate,
-      gateId,
-    } = body;
+    const hostId = await resolveHostId(supabaseAdmin, ctx, body.hostId);
+    const visitor = await createVisitor(supabaseAdmin, ctx.companyId!, { ...body, hostId }, ctx, {
+      issuePass: true,
+      preRegistration: true,
+    });
 
-    const companyId = ctx.companyId;
-    if (!companyId || !isUuid(companyId)) {
-      return NextResponse.json({ error: "Company context required" }, { status: 403 });
-    }
-    if (bodyCompanyId && bodyCompanyId !== companyId) {
-      return NextResponse.json({ error: "companyId does not match your company" }, { status: 403 });
-    }
-    assertCompanyAccess(ctx, companyId);
-
-    if (!hostId || !isUuid(hostId) || !name) {
-      return NextResponse.json(
-        { error: "hostId, companyId and name are required" },
-        { status: 400 }
-      );
-    }
-
-    const { data: hostRecord } = await supabaseAdmin
-      .from("hosts")
-      .select("company_id")
-      .eq("id", hostId)
-      .maybeSingle();
-    if (!hostRecord || hostRecord.company_id !== companyId) {
-      return NextResponse.json({ error: "Host not found in this company" }, { status: 403 });
-    }
-
-    const normalizedPhone = phone ? normalizeKenyanPhone(phone) : null;
-
-    const { data: visitor, error } = await supabaseAdmin
+    const { error } = await supabaseAdmin
       .from("visitors")
-      .insert({
-        company_id: companyId,
-        name,
-        phone: normalizedPhone,
-        id_number: idNumber || null,
-        vehicle_reg: vehicleReg || null,
-        purpose,
-        host_id: hostId,
-        gate_id: gateId || null,
-        status: "pre_registered",
-        pre_registered_by: hostId,
-        phone_encrypted: normalizedPhone ? encryptField(normalizedPhone) : null,
-        id_number_encrypted: idNumber ? encryptField(idNumber) : null,
-        vehicle_reg_encrypted: vehicleReg ? encryptField(vehicleReg) : null,
-        phone_hash: normalizedPhone ? hashField(normalizedPhone) : null,
-        id_number_hash: idNumber ? hashField(idNumber) : null,
-        vehicle_reg_hash: vehicleReg ? hashField(vehicleReg) : null,
-      })
-      .select()
-      .single();
-
+      .update({ pre_registered_by: ctx.userId })
+      .eq("id", visitor.id);
     if (error) throw error;
 
-
-    const pass = await createPass(supabaseAdmin, visitor.id, companyId).catch(() => null);
-
-    return NextResponse.json({ success: true, visitor, pass });
+    return NextResponse.json({ success: true, visitor }, { status: 201 });
   } catch (error) {
     return apiErrorResponse(error, "Pre-registration failed");
   }
@@ -89,41 +62,27 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
-      roles: ["host", "company_admin", "super_admin"],
+      roles: ["host", "company_admin"],
       requireCompany: true,
     });
-
-    const { searchParams } = new URL(request.url);
-    const hostId = searchParams.get("hostId");
-    if (!hostId || !isUuid(hostId)) {
-      return NextResponse.json({ error: "hostId is required" }, { status: 400 });
-    }
-
-    const companyId = ctx.companyId;
-    if (!companyId) {
-      return NextResponse.json({ error: "Company context required" }, { status: 403 });
-    }
-
-    const { data: hostRecord } = await supabaseAdmin
-      .from("hosts")
-      .select("company_id")
-      .eq("id", hostId)
-      .maybeSingle();
-    if (!hostRecord) {
-      return NextResponse.json({ error: "Host not found" }, { status: 404 });
-    }
-    assertCompanyAccess(ctx, hostRecord.company_id);
+    const requested = new URL(request.url).searchParams.get("hostId");
+    const hostId = await resolveHostId(supabaseAdmin, ctx, requested);
 
     const { data, error } = await supabaseAdmin
       .from("visitors")
-      .select("id, name, phone, id_number, vehicle_reg, status, created_at, checked_in_at, checked_out_at, photo_url")
+      .select(VISITOR_COLUMNS)
       .eq("host_id", hostId)
-      .eq("company_id", companyId)
+      .eq("company_id", ctx.companyId!)
       .order("created_at", { ascending: false })
       .limit(50);
-
     if (error) throw error;
-    return NextResponse.json({ success: true, visitors: data });
+
+    const visitors = await Promise.all(((data ?? []) as VisitorRow[]).map(toGateVisitor));
+    // A host needs to know who is coming, not their ID number.
+    return NextResponse.json({
+      success: true,
+      visitors: visitors.map((visitor) => ({ ...visitor, id_number: null })),
+    });
   } catch (error) {
     return apiErrorResponse(error, "Failed to fetch host visitors");
   }

@@ -1,6 +1,6 @@
 import { NextResponse } from "next/server";
 import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { logAudit } from "@/lib/audit-log";
 import { detectImpossibleTravel, type SessionLocation } from "@/lib/security/geo-travel";
 
 function parseGeoCoordinate(value: string | null): number | null {
@@ -15,32 +15,30 @@ function getClientIp(headers: Headers): string {
   return headers.get("x-real-ip") || "unknown";
 }
 
-function toGeoSession(s: SessionLocation): { lat: number; lng: number; timestamp: number; country?: string } {
+type LocatedSession = SessionLocation & { latitude: number; longitude: number };
+
+function hasLocation(session: SessionLocation | null): session is LocatedSession {
+  return session?.latitude != null && session?.longitude != null;
+}
+
+function toGeoSession(session: LocatedSession) {
   return {
-    lat: s.latitude ?? 0,
-    lng: s.longitude ?? 0,
-    timestamp: new Date(s.created_at).getTime(),
-    country: s.country || undefined,
+    lat: session.latitude,
+    lng: session.longitude,
+    timestamp: new Date(session.created_at).getTime(),
+    country: session.country || undefined,
   };
 }
 
 export async function POST(request: Request) {
   try {
-    const authHeader = request.headers.get("authorization");
-    const token = authHeader ? authHeader.replace(/^Bearer\s+/i, "") : null;
-
-    if (!token) {
-      return NextResponse.json({ error: "Missing Authorization header" }, { status: 401 });
-    }
-
-    const supabaseAdmin = getSupabaseAdmin();
-    const { data: authData, error: authError } = await supabaseAdmin.auth.getUser(token);
-    if (authError || !authData?.user) {
-      return NextResponse.json({ error: "Unauthorized" }, { status: 401 });
-    }
-
-    // Only the authenticated user's own sessions may be recorded.
-    const targetUserId = authData.user.id;
+    // Only the signed-in user's own sessions may be recorded.
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      skipAdminOtp: true,
+      allowLockedCompany: true,
+      allowPasswordChangeRequired: true,
+    });
+    const targetUserId = ctx.userId;
 
     const ipAddress = getClientIp(request.headers);
     const country = request.headers.get("x-vercel-ip-country") || request.headers.get("cf-ipcountry") || null;
@@ -65,10 +63,12 @@ export async function POST(request: Request) {
       .limit(1)
       .maybeSingle();
 
-    const checkResult = detectImpossibleTravel(
-      previousSession ? toGeoSession(previousSession as { country: string | null; city: string | null; latitude: number | null; longitude: number | null; created_at: string }) : toGeoSession(currentSession),
-      toGeoSession(currentSession)
-    );
+    // Without coordinates for both sessions there is nothing to compare, and a
+    // guess could disable an innocent account.
+    const checkResult =
+      hasLocation(previousSession) && hasLocation(currentSession)
+        ? detectImpossibleTravel(toGeoSession(previousSession), toGeoSession(currentSession))
+        : { suspicious: false, reasons: [] };
 
     const { error: insertError } = await supabaseAdmin.from("user_sessions").insert([
       {
@@ -91,33 +91,21 @@ export async function POST(request: Request) {
     if (checkResult.suspicious) {
       console.warn(`[SECURITY ALERT] Impossible travel detected for user ${targetUserId}:`, checkResult.reasons.join("; "));
 
-      try {
-        await supabaseAdmin
-          .from("profiles")
-          .update({
-            is_compromised: true,
-            must_change_password: true,
-          })
-          .eq("id", targetUserId);
-      } catch (profileUpdateErr) {
-        console.warn("Could not set is_compromised on profile:", profileUpdateErr);
-      }
+      const { error: flagError } = await supabaseAdmin
+        .from("profiles")
+        .update({ is_compromised: true, must_change_password: true })
+        .eq("id", targetUserId);
+      if (flagError) throw flagError;
 
-      try {
-        await supabaseAdmin.from("audit_logs").insert([
-          {
-            company_id: null,
-            actor_id: targetUserId,
-            actor_role: null,
-            action: "IMPOSSIBLE_TRAVEL_DETECTED",
-            resource_type: "security",
-            resource_id: targetUserId,
-            metadata: { reasons: checkResult.reasons, ip_address: ipAddress },
-          },
-        ]);
-      } catch {
-        // Audit log insert optional
-      }
+      await logAudit(supabaseAdmin, {
+        company_id: ctx.companyId,
+        actor_id: targetUserId,
+        actor_role: ctx.role,
+        action: "IMPOSSIBLE_TRAVEL_DETECTED",
+        resource_type: "security",
+        resource_id: targetUserId,
+        metadata: { reasons: checkResult.reasons },
+      });
 
       return NextResponse.json({
         success: true,

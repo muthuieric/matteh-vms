@@ -34,7 +34,6 @@ const AUTH_ROUTES = ["/login", "/register", "/forgot-password", "/reset-password
 // Public API routes that do not require bearer-token auth (rate-limited/signature protected)
 const PUBLIC_API_PREFIXES = [
   "/api/register",
-  "/api/sms",
   "/api/retention/cleanup", // cron-secret protected
   "/api/payhero/callback",  // signature protected
 ];

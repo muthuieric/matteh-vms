@@ -1,20 +1,11 @@
 "use client";
 
 import { Card, CardContent, CardHeader, CardTitle, CardDescription } from "@/components/ui/card";
+import type { GateVisitor } from "@/lib/visitors/types";
 import { ShieldCheck, Clock, X } from "lucide-react";
 
-type Visitor = {
-  id: string;
-  name: string;
-  host_name?: string;
-  host_confirmed?: boolean;
-  purpose?: string;
-  vehicle_reg?: string;
-  custom_data?: Record<string, string>;
-};
-
 interface InfoModalProps {
-  visitor: Visitor | null;
+  visitor: GateVisitor | null;
   customFieldLabels: Record<string, string>;
   onClose: () => void;
 }

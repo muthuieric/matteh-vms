@@ -2,16 +2,13 @@ import { NextResponse } from "next/server";
 import {
   apiErrorResponse,
   assertCompanyAccess,
-  getBearerToken,
   requireRequestAuth,
 } from "@/lib/api-auth";
 import { assertResourceCompanyAccess } from "@/lib/api-resources";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { clampText, isUuid } from "@/lib/validation";
 
 const ADMIN_ROLES = ["company_admin", "super_admin"] as const;
 const FULL_COLUMNS = "id, company_id, department_id, name, phone, email";
-const PUBLIC_COLUMNS = "id, company_id, department_id, name";
 
 export async function GET(request: Request) {
   try {
@@ -22,31 +19,15 @@ export async function GET(request: Request) {
       return NextResponse.json({ error: "Missing or invalid company_id" }, { status: 400 });
     }
 
-    // Authenticated staff of this company get phone/email (needed by the
-    // admin UI). The public gate flow (no login) only needs names for its
-    // host dropdown — phone/email are personal data and must not be public.
-    const token = getBearerToken(request);
-    if (token) {
-      const { ctx, supabaseAdmin } = await requireRequestAuth(request);
-      assertCompanyAccess(ctx, companyId);
-      const { data, error } = await supabaseAdmin
-        .from("hosts")
-        .select(FULL_COLUMNS)
-        .eq("company_id", companyId)
-        .order("name", { ascending: true })
-        .limit(1000);
-      if (error) throw error;
-      return NextResponse.json({ data: data ?? [] });
-    }
-
-    const supabaseAdmin = getSupabaseAdmin();
+    // The public gate page gets its host list from /api/public/company-config.
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request);
+    assertCompanyAccess(ctx, companyId);
     const { data, error } = await supabaseAdmin
       .from("hosts")
-      .select(PUBLIC_COLUMNS)
+      .select(FULL_COLUMNS)
       .eq("company_id", companyId)
       .order("name", { ascending: true })
       .limit(1000);
-
     if (error) throw error;
     return NextResponse.json({ data: data ?? [] });
   } catch (error) {

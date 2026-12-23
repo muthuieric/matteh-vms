@@ -1,63 +1,38 @@
 import { NextResponse } from "next/server";
+import { ApiAuthError, apiErrorResponse } from "@/lib/api-auth";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { verifyVisitorPassToken } from "@/lib/visitor-pass";
-import { logAudit } from "@/lib/audit-log";
+import { limitPublicCalls } from "@/lib/visitors/access";
+import { checkOutVisitor } from "@/lib/visitors/service";
 
-// Public exit-confirmation endpoint. Authenticated solely by the signed,
-// expiring token embedded in the visitor's exit pass. No bearer auth needed
-// because the token is the credential and is single-use-in-effect (checks
-// status is still checked_in; a second call returns 409).
+/**
+ * Submitted by the form on the exit pass page. The signed, expiring pass is the
+ * credential; a visit that is already closed cannot be closed again.
+ */
 export async function POST(request: Request) {
   try {
-    const body = await request.json().catch(() => null);
-    const token = typeof body?.token === "string" ? body.token : "";
-    if (!token) {
-      return NextResponse.json({ error: "Missing token" }, { status: 400 });
-    }
-
+    await limitPublicCalls(request, "exit", 10);
+    const form = await request.formData();
+    const token = String(form.get("token") ?? "");
     const visitorId = verifyVisitorPassToken(token);
-    if (!visitorId) {
-      return NextResponse.json({ error: "Invalid or expired exit token" }, { status: 401 });
-    }
+    if (!visitorId) throw new ApiAuthError("This exit pass is invalid or has expired.", 401);
 
     const supabaseAdmin = getSupabaseAdmin();
     const { data: visitor, error } = await supabaseAdmin
       .from("visitors")
-      .select("id, company_id, name, status, checked_in_at")
+      .select("company_id")
       .eq("id", visitorId)
-      .single();
+      .maybeSingle();
+    if (error) throw error;
+    if (!visitor) throw new ApiAuthError("This exit pass was not found.", 404);
 
-    if (error || !visitor) {
-      return NextResponse.json({ error: "Exit pass not found" }, { status: 404 });
-    }
-
-    if (visitor.status !== "checked_in") {
-      return NextResponse.json({ error: "Pass is not active for exit" }, { status: 409 });
-    }
-
-    const { error: updateError } = await supabaseAdmin
-      .from("visitors")
-      .update({
-        status: "checked_out",
-        checked_out_at: new Date().toISOString(),
-      })
-      .eq("id", visitor.id)
-      .eq("status", "checked_in");
-
-    if (updateError) throw updateError;
-
-    await logAudit(supabaseAdmin, {
-      company_id: visitor.company_id,
-      actor_id: visitor.id,
-      actor_role: "visitor",
-      action: "VISITOR_CHECKED_OUT",
-      resource_type: "visitor",
-      resource_id: visitor.id,
+    await checkOutVisitor(supabaseAdmin, visitor.company_id, visitorId, null);
+    // The page then shows the pass as used.
+    return new Response(null, {
+      status: 303,
+      headers: { Location: `/exit/${encodeURIComponent(token)}` },
     });
-
-    return NextResponse.json({ success: true, message: "Checked out successfully" });
   } catch (error) {
-    console.error("Exit confirm failed:", error);
-    return NextResponse.json({ error: "Server Error" }, { status: 500 });
+    return apiErrorResponse(error, "Check-out failed. Please speak to the guard.");
   }
 }
