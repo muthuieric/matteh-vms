@@ -162,7 +162,7 @@ export default function PublicGateCheckOut() {
                   htmlFor="gate-exit-code"
                   className="mb-2 block font-semibold text-[#0D2842] text-center text-sm"
                 >
-                  Your 4-Digit Exit Code <span className="text-[#B4500A]">*</span>
+                  Your 6-Digit Visit Code <span className="text-[#B4500A]">*</span>
                 </Label>
                 <div className="relative">
                   <KeyRound className="absolute left-3.5 top-1/2 -translate-y-1/2 w-5 h-5 text-[#0A6A90]" />
