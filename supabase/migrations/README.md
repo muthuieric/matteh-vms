@@ -16,6 +16,24 @@ database. Do not re-run old files.
 | `0008_lock_down_client_writes.sql` | Removes browser writes on tenant tables; column allow-list on `companies`. |
 | `0009_schema_baseline.sql` | Columns, tables and indexes the code needs; one spelling for roles and billing status. |
 | `0010_payment_rpc.sql` | Atomic `mark_payhero_payment_paid` and `reverse_payhero_payment`. |
+| `0011_otp_sessions.sql` | Revocable admin code sessions; atomic attempt counting; hashed visitor codes. |
+| `0012_privacy.sql` | Photo keys, retention dates, erasure functions, append-only audit trail. |
+| `0013_client_reads.sql` | Removes browser reads of personal data; ids-only Realtime tables. |
+| `0014_drop_plaintext.sql` | Drops the plain-text and legacy columns. **Cannot be undone.** |
+
+## Order for an existing database
+
+`0013` breaks the old application and `0014` deletes data, so the release goes in between.
+
+1. Take a backup and run the checks below.
+2. Apply `0008` to `0012`.
+3. `node --env-file=<file> scripts/backfill-visitor-privacy.mjs` counts what needs
+   encrypting. Repeat with `--apply`.
+4. Deploy the application.
+5. Repeat step 3, for rows the old application wrote in the meantime.
+6. Apply `0013`.
+7. When everything works, apply `0014`. It stops without changing anything if a row is
+   not converted yet.
 
 ## Do not re-run old files
 
@@ -49,6 +67,24 @@ SELECT status, count(*) FROM public.transactions
 WHERE lower(status) NOT IN ('pending','queued','processing','paid','completed','success',
   'successful','failed','cancelled','canceled','reversed')
 GROUP BY 1;
+
+-- Rows the backfill must convert (before 0014 every count must be 0).
+SELECT count(*) FILTER (WHERE phone <> '' AND phone_encrypted IS NULL) AS phones,
+       count(*) FILTER (WHERE id_number <> '' AND id_number_encrypted IS NULL) AS id_numbers,
+       count(*) FILTER (WHERE vehicle_reg <> '' AND vehicle_reg_encrypted IS NULL) AS vehicles
+FROM public.visitors;
+
+-- Visitors the first nightly run will erase for good. Check delete_after with the
+-- companies before switching the schedule on.
+SELECT v.company_id, c.delete_after, count(*) FROM public.visitors v
+JOIN public.companies c ON c.id = v.company_id
+WHERE COALESCE(v.retention_delete_at,
+               v.created_at + make_interval(days => COALESCE(c.delete_after, 180))) <= now()
+GROUP BY 1, 2;
+
+-- Accounts the new sign-in checks will refuse.
+SELECT id, role, company_id, is_archived, is_compromised, must_change_password
+FROM public.profiles WHERE is_archived OR is_compromised OR must_change_password;
 
 -- 0000: compare live column types with the file.
 SELECT table_name, column_name, data_type, is_nullable FROM information_schema.columns

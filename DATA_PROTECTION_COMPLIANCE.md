@@ -1,71 +1,45 @@
-# Data Protection Act (Kenya) — Compliance Checklist
+# Data protection: what the system does, and what is still open
 
-This project (VMS Platform) processes personal data (visitor names, ID numbers,
-phone numbers, vehicle registrations, photos). The following controls are in
-place or required before production use as an officer-facing registration system.
+Matteh VMS stores visitor names, phone and ID numbers, vehicle registrations,
+photos and visit times. This page describes the controls in the code. It is not
+legal advice, and it does not certify compliance with the Kenya Data Protection
+Act 2019.
 
-## 1. Lawful basis & consent (already in code)
-- `agreedToTerms` checkbox is required before a visitor can be registered
-  (`components/AddVisitorModal.tsx`).
-- `register/page.tsx` collects consent and hashes/encrypts identifiers before
-  storage (`lib/crypto-fields.ts`).
+## Controls in the code
 
-## 2. Data minimization (in code)
-- Phone/ID/vehicle fields are stored **encrypted** (`id_number_encrypted`,
-  `phone_encrypted`, `vehicle_reg_encrypted`) plus a **salted hash** for
-  lookups (`lib/crypto-fields.ts`, `app/api/red-flags/route.ts`).
-- Plaintext PII columns are kept only for backward compatibility; encrypted +
-  hashed copies are canonical.
-- `maskField()` / `last4()` helpers expose only partial identifiers in UI.
-- `retention-cleanup.ts` anonymizes visitor PII after `delete_after` days
-  (default 180) and removes photos after `photo_delete_after` days (default 7).
+| Principle | Control | Where |
+| --- | --- | --- |
+| Minimisation | A form only stores the fields the company has switched on | `lib/visitors/service.ts` |
+| Security | Phone, ID and vehicle numbers are stored encrypted (AES-256-GCM), with a keyed hash for matching | `lib/crypto-fields.ts` |
+| Security | Photos are private objects. Staff get a link that lasts 15 minutes | `lib/storage.ts` |
+| Security | Visitor and admin codes are stored as keyed hashes with limited attempts | `lib/visitors/codes.ts`, `lib/auth/otp.ts` |
+| Access | Every route checks the role and company. Admins also need an emailed code | `lib/api-auth.ts` |
+| Retention | Every visitor row has a deletion date (`delete_after`, 180 days by default). Photos go after `photo_delete_after` (7 days by default) | `supabase/migrations/0012_privacy.sql` |
+| Retention | A nightly job erases what is due, including photo files, expired codes and login history older than 90 days | `lib/retention-cleanup.ts`, `vercel.json` |
+| Accountability | `audit_logs` is append-only, holds ids and codes only, and survives deletion of the company | `lib/audit-log.ts`, `0012` |
+| Breach response | 72-hour runbook | `docs/runbooks/odpc-breach-72-hours.md` |
 
-## 3. Storage limitation / retention (run in Supabase)
-- Apply `supabase/migrations/0004_data_protection_retention.sql` to add
-  `anonymized_at`, `delete_after`, `photo_delete_after` and supporting indexes.
-- Schedule `retention-cleanup.ts` (`runRetentionCleanup`) as a cron/function
-  to run at least daily.
-- Expired OTP codes and visitor passes are purged by the same cleanup job.
+## Data-subject requests
 
-## 4. Security of processing (in code)
-- Supabase Service Role key is **never** exposed to the browser
-  (`.env.local` is gitignored; `NEXT_PUBLIC_SUPABASE_ANON_KEY` is public only).
-- `FIELD_ENCRYPTION_KEY` **must** be set in `.env.local` (32-byte base64/hex).
-  Generate: `openssl rand -base64 32`
-- API routes authenticate callers via `requireRequestAuth` + `assertCompanyAccess`
-  (`lib/api-auth.ts`) — prevents IDOR / cross-company data access.
-- `departments` / `hosts` / `red-flags` writes now require company-admin auth
-  and company-scoped access.
-- Rate limiting on SMS (`10/min`) and red-flag checks (`20/min`) (`lib/rate-limit.ts`).
-- Security headers (CSP, HSTS, X-Frame-Options: DENY, Referrer-Policy) in
-  `next.config.ts`.
-- `frame-ancestors 'none'` prevents clickjacking.
+A company admin or super admin handles these. Confirm the person's identity first.
 
-## 5. Accountability / audit trail (in code)
-- `lib/audit-log.ts` writes to `audit_logs` with company, actor, action,
-  resource, and metadata. Audit inserts never block the request.
-- `retention-cleanup.ts` logs each run (`RETENTION_CLEANUP_RUN`).
-- Red-flag create/delete are logged (`RED_FLAG_CREATED` / `RED_FLAG_DELETED`).
+| Right | Request |
+| --- | --- |
+| Access | `GET /api/data-subject/export?visitorId=…` returns the decrypted record, linked reports and restrictions, and the ids of other visits with the same phone or ID number |
+| Correction | `POST /api/data-subject/correct` with `visitorId` and the fields to change |
+| Erasure | `POST /api/data-subject/delete` with `visitorId` and an optional reason code |
 
-## 6. Data subject rights (to implement)
-- Right to access: expose a "my data" endpoint returning the caller's own
-  visitor records (masked where appropriate).
-- Right to erasure: add an endpoint that anonymizes the current user's visitor
-  records on request (call `anonymizeVisitor`).
-- Right to rectification: allow hosts/guests to correct phone/ID via profile.
+Erasure removes the name, host, purpose, answers, identifiers, codes, passes,
+photo file and linked incident text. Times, gate and status stay, because they
+are part of the security log and the bill. Restricted-person entries are not
+erased with a visit; an admin removes them separately.
 
-## 7. Breach / SMS provider
-- SMS uses Onfon Media; credentials live in server env only.
-- `sendSms` has a 10s timeout and degrades gracefully (502 if provider down,
-  500 if misconfigured) — no silent data loss.
+## Open points
 
-## Before registering as an officer / going live
-1. Set `FIELD_ENCRYPTION_KEY` in `.env.local` (re-encrypt any existing plaintext PII).
-2. Apply `supabase/migrations/0004_data_protection_retention.sql`.
-3. Enable RLS on all tables (already done in `0001`) and review policies in the
-   Supabase Dashboard → Authentication → Policies.
-4. Restrict the `anon` role: visitors should only INSERT via the public gate
-   flow; reads of PII should require authentication.
-5. Schedule the retention cleanup job (Supabase Edge Function or cron).
-6. Rotate any credentials committed to git history (the `.env.local` values
-   above were previously visible in this session).
+- There is no screen for data-subject requests yet; the routes above are called directly.
+- Names, purposes, form answers and incident text are not encrypted.
+- ID photos for scanning are sent to OCR.space, outside Kenya. Counsel must review
+  the transfer, the processor contracts (OCR.space, Supabase, Cloudflare, Resend,
+  Onfon) and the retention periods.
+- Confirm ODPC registration as controller, processor, or both.
+- Expired restricted-person entries become inactive but are kept until deleted.

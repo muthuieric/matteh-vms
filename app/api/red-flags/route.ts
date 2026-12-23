@@ -7,11 +7,11 @@ import {
 } from "@/lib/api-auth";
 import { assertResourceCompanyAccess } from "@/lib/api-resources";
 import { logAudit } from "@/lib/audit-log";
-import { decryptOrLegacy, encryptField, hashField } from "@/lib/crypto-fields";
+import { decryptField, encryptField, hashField } from "@/lib/crypto-fields";
 import { isUuid, normalizeKenyanPhone, clampText } from "@/lib/validation";
 
 const LIST_COLUMNS =
-  "id, company_id, name, reason, action, is_active, review_at, expires_at, created_at, id_number, phone, vehicle_reg, id_number_encrypted, phone_encrypted, vehicle_reg_encrypted";
+  "id, company_id, name, reason, action, is_active, review_at, expires_at, created_at, id_number_encrypted, phone_encrypted, vehicle_reg_encrypted";
 
 const RED_FLAG_ACTIONS = ["deny_entry", "require_approval", "flag_only"];
 
@@ -25,9 +25,6 @@ type RedFlagRow = {
   review_at: string | null;
   expires_at: string | null;
   created_at: string | null;
-  id_number: string | null;
-  phone: string | null;
-  vehicle_reg: string | null;
   id_number_encrypted: string | null;
   phone_encrypted: string | null;
   vehicle_reg_encrypted: string | null;
@@ -44,25 +41,25 @@ function toApiFlag(row: RedFlagRow) {
     review_at: row.review_at,
     expires_at: row.expires_at,
     created_at: row.created_at,
-    id_number: decryptOrLegacy(row.id_number_encrypted, row.id_number),
-    phone: decryptOrLegacy(row.phone_encrypted, row.phone),
-    vehicle_reg: decryptOrLegacy(row.vehicle_reg_encrypted, row.vehicle_reg),
+    id_number: decryptField(row.id_number_encrypted || ""),
+    phone: decryptField(row.phone_encrypted || ""),
+    vehicle_reg: decryptField(row.vehicle_reg_encrypted || ""),
   };
 }
 
-function normalizedPhoneForHash(phone: string): string {
-  const trimmed = phone.trim();
-  return trimmed ? normalizeKenyanPhone(trimmed) : trimmed;
+/** Visitor checks compare without spaces (lib/visitors/red-flags.ts). */
+function compact(value: unknown): string {
+  return typeof value === "string" ? clampText(value.replace(/\s+/g, ""), 64) : "";
 }
 
 export async function POST(request: Request) {
   try {
     const body = await request.json().catch(() => null);
     const name = typeof body?.name === "string" ? clampText(body.name.trim(), 160) : "";
-    const idNumber = typeof body?.id_number === "string" ? body.id_number.trim() : "";
+    const idNumber = compact(body?.id_number);
     const phoneRaw = typeof body?.phone === "string" ? body.phone.trim() : "";
-    const phone = phoneRaw ? normalizedPhoneForHash(phoneRaw) : "";
-    const vehicleReg = typeof body?.vehicle_reg === "string" ? body.vehicle_reg.trim() : "";
+    const phone = phoneRaw ? normalizeKenyanPhone(phoneRaw) : "";
+    const vehicleReg = compact(body?.vehicle_reg).toUpperCase();
     const reason = typeof body?.reason === "string" ? clampText(body.reason.trim(), 500) : "";
     const requestedCompanyId =
       typeof body?.company_id === "string" ? body.company_id : "";
@@ -94,12 +91,6 @@ export async function POST(request: Request) {
         {
           company_id: companyId,
           name,
-          // Plaintext columns are kept only for backward compatibility with
-          // rows created before field encryption; encrypted + hashed copies
-          // below are the canonical values used by checks and reads.
-          id_number: idNumber || null,
-          phone: phone || null,
-          vehicle_reg: vehicleReg || null,
           reason: reason || null,
           action,
           review_at: typeof body?.review_at === "string" ? body.review_at : null,

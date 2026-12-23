@@ -1,166 +1,148 @@
-import { SupabaseClient } from "@supabase/supabase-js";
-import { encryptField, hashField, last4 } from "@/lib/crypto-fields";
+import type { SupabaseClient } from "@supabase/supabase-js";
 import { logAudit } from "@/lib/audit-log";
+import { deletePhotos, listPhotosBefore } from "@/lib/storage";
+import { eraseVisitor } from "@/lib/visitors/erasure";
+import { closeStaleVisits } from "@/lib/visitors/service";
 
-export async function anonymizeVisitor(
-  supabase: SupabaseClient,
-  visitorId: string
-): Promise<void> {
-  const nowIso = new Date().toISOString();
-  const basePayload = {
-    name: "Anonymized Visitor",
-    phone: null,
-    id_number: null,
-    vehicle_reg: null,
-    phone_encrypted: null,
-    id_number_encrypted: null,
-    vehicle_reg_encrypted: null,
-    phone_hash: null,
-    id_number_hash: null,
-    vehicle_reg_hash: null,
-    phone_last4: null,
-    id_number_last4: null,
-    vehicle_reg_last4: null,
-    photo_url: null,
-    custom_data: {},
-    otp_code: null,
-    pass_token: null,
-    pass_code: null,
-    anonymized: true,
-    anonymized_at: nowIso,
-  };
+const DAY_MS = 24 * 60 * 60 * 1000;
+const SESSION_LOG_DAYS = 90;
+const BATCH = 200;
 
-  const { error } = await supabase
-    .from("visitors")
-    .update(basePayload)
-    .eq("id", visitorId);
+type Step = (supabase: SupabaseClient, deadline: number) => Promise<number>;
 
-  // Fallback if anonymized_at column has not been migrated yet
-  if (error) {
-    const { anonymized_at: _omit, ...compatPayload } = basePayload;
-    void _omit;
-    await supabase.from("visitors").update(compatPayload).eq("id", visitorId);
+export type CleanupResult = {
+  counts: Record<string, number>;
+  /** Steps that failed. The others still ran; the next run repeats all of them. */
+  failed: string[];
+};
+
+const ago = (ms: number) => new Date(Date.now() - ms).toISOString();
+
+/** Rows whose retention date has passed. */
+const eraseExpiredVisitors: Step = async (supabase, deadline) => {
+  let erased = 0;
+  while (Date.now() < deadline) {
+    const { data, error } = await supabase
+      .from("visitors")
+      .select("id, photo_key, status")
+      .eq("anonymized", false)
+      .neq("status", "checked_in")
+      .lte("retention_delete_at", new Date().toISOString())
+      .order("retention_delete_at")
+      .limit(BATCH);
+    if (error) throw error;
+
+    for (const visitor of data) {
+      if (Date.now() >= deadline) break;
+      if ((await eraseVisitor(supabase, visitor, "retention_period_ended")) === "erased") erased++;
+    }
+    if (data.length < BATCH) break;
   }
+  return erased;
+};
+
+/** Photos have their own, shorter period. The file goes first, then the key. */
+const deleteExpiredPhotos: Step = async (supabase, deadline) => {
+  let deleted = 0;
+  while (Date.now() < deadline) {
+    const { data, error } = await supabase.rpc("visitor_photos_due", { p_limit: BATCH });
+    if (error) throw error;
+    const due = (data ?? []) as { visitor_id: string; photo_key: string }[];
+    if (due.length === 0) break;
+
+    await deletePhotos(due.map((row) => row.photo_key));
+    const { error: updateError } = await supabase
+      .from("visitors")
+      .update({ photo_key: null })
+      .in(
+        "id",
+        due.map((row) => row.visitor_id)
+      );
+    if (updateError) throw updateError;
+    deleted += due.length;
+    if (due.length < BATCH) break;
+  }
+  return deleted;
+};
+
+/** Photos uploaded for a registration that was never completed. */
+const deleteOrphanPhotos: Step = async (supabase, deadline) => {
+  let deleted = 0;
+  let next: string | undefined;
+  do {
+    const page = await listPhotosBefore(new Date(Date.now() - DAY_MS), next);
+    for (let i = 0; i < page.keys.length; i += BATCH) {
+      const { data, error } = await supabase.rpc("unreferenced_photo_keys", {
+        p_keys: page.keys.slice(i, i + BATCH),
+      });
+      if (error) throw error;
+      const orphans = (data ?? []) as string[];
+      await deletePhotos(orphans);
+      deleted += orphans.length;
+    }
+    next = page.next;
+  } while (next && Date.now() < deadline);
+  return deleted;
+};
+
+const expireRedFlags: Step = async (supabase) => {
+  const { count, error } = await supabase
+    .from("red_flags")
+    .update({ is_active: false }, { count: "exact" })
+    .eq("is_active", true)
+    .lte("expires_at", new Date().toISOString());
+  if (error) throw error;
+  return count ?? 0;
+};
+
+function deleteOlderThan(table: string, column: string, ageMs: number): Step {
+  return async (supabase) => {
+    const { count, error } = await supabase
+      .from(table)
+      .delete({ count: "exact" })
+      .lte(column, ago(ageMs));
+    if (error) throw error;
+    return count ?? 0;
+  };
 }
 
+const STEPS: Record<string, Step> = {
+  // First, so that a visit left open does not escape the steps below.
+  closed_visits: (supabase) => closeStaleVisits(supabase),
+  erased_visitors: eraseExpiredVisitors,
+  photos: deleteExpiredPhotos,
+  orphan_photos: deleteOrphanPhotos,
+  expired_restrictions: expireRedFlags,
+  visitor_codes: deleteOlderThan("otp_codes", "expires_at", 0),
+  // These hold an email address and an IP address.
+  admin_codes: deleteOlderThan("admin_otp_challenges", "expires_at", DAY_MS),
+  admin_sessions: deleteOlderThan("admin_otp_sessions", "expires_at", DAY_MS),
+  login_history: deleteOlderThan("user_sessions", "created_at", SESSION_LOG_DAYS * DAY_MS),
+};
+
+/** The nightly clean-up. Work left when the time is up is done by the next run. */
 export async function runRetentionCleanup(
   supabase: SupabaseClient,
-  companyId?: string
-): Promise<{
-  anonymized: number;
-  photos: number;
-  redFlags: number;
-  expiredOtps: number;
-  expiredPasses: number;
-  oldSessions: number;
-}> {
-  const now = new Date().toISOString();
-  let anonymized = 0;
-  let photos = 0;
-  let redFlags = 0;
-  let expiredOtps = 0;
-  let expiredPasses = 0;
-  let oldSessions = 0;
+  budgetMs: number
+): Promise<CleanupResult> {
+  const deadline = Date.now() + budgetMs;
+  const counts: Record<string, number> = {};
+  const failed: string[] = [];
 
-  // 1. Anonymize expired visitor PII (batch in loops up to 1000 per run)
-  for (let batch = 0; batch < 5; batch++) {
-    let expiredQuery = supabase
-      .from("visitors")
-      .select("id")
-      .lte("retention_delete_at", now)
-      .eq("anonymized", false)
-      .limit(200);
-    if (companyId) expiredQuery = expiredQuery.eq("company_id", companyId);
-
-    const { data: expired } = await expiredQuery;
-    if (!expired || expired.length === 0) break;
-
-    for (const v of expired) {
-      await anonymizeVisitor(supabase, v.id);
-      anonymized++;
+  for (const [name, step] of Object.entries(STEPS)) {
+    try {
+      counts[name] = await step(supabase, deadline);
+    } catch (error) {
+      console.error(`[RETENTION FAILURE] ${name}:`, error);
+      failed.push(name);
     }
-    if (expired.length < 200) break;
-  }
-
-  // 2. Remove old visitor photos respecting each company's photo_delete_after setting
-  let companiesQuery = supabase.from("companies").select("id, photo_delete_after");
-  if (companyId) companiesQuery = companiesQuery.eq("id", companyId);
-  const { data: companies } = await companiesQuery;
-
-  for (const company of companies || []) {
-    const photoDays = Math.max(1, Number(company.photo_delete_after ?? 7));
-    const cutoff = new Date(Date.now() - photoDays * 24 * 60 * 60 * 1000).toISOString();
-    const { data: cleared } = await supabase
-      .from("visitors")
-      .update({ photo_url: null })
-      .eq("company_id", company.id)
-      .not("photo_url", "is", null)
-      .lte("created_at", cutoff)
-      .select("id");
-    photos += (cleared || []).length;
-  }
-
-  // 3. Expire red flags
-  let flagsQuery = supabase
-    .from("red_flags")
-    .update({ is_active: false })
-    .eq("is_active", true)
-    .lte("expires_at", now);
-  if (companyId) flagsQuery = flagsQuery.eq("company_id", companyId);
-  const { data: flags } = await flagsQuery.select("id");
-  redFlags = (flags || []).length;
-
-  // 4. Purge expired OTP codes and old visitor passes (data minimization)
-  let otpQuery = supabase.from("otp_codes").delete().lte("expires_at", now);
-  if (companyId) otpQuery = otpQuery.eq("company_id", companyId);
-  const { data: otps } = await otpQuery.select("id");
-  expiredOtps = (otps || []).length;
-
-  let passQuery = supabase
-    .from("visitor_passes")
-    .update({ status: "expired" })
-    .eq("status", "pending")
-    .lte("expires_at", now);
-  if (companyId) passQuery = passQuery.eq("company_id", companyId);
-  const { data: passes } = await passQuery.select("id");
-  expiredPasses = (passes || []).length;
-
-  // 5. Purge session telemetry older than 90 days (global cleanup only)
-  if (!companyId) {
-    const sessionCutoff = new Date(Date.now() - 90 * 24 * 60 * 60 * 1000).toISOString();
-    const { data: sessions } = await supabase
-      .from("user_sessions")
-      .delete()
-      .lte("created_at", sessionCutoff)
-      .select("id");
-    oldSessions = (sessions || []).length;
   }
 
   await logAudit(supabase, {
-    company_id: companyId || null,
     actor_role: "system",
-    action: "RETENTION_CLEANUP_RUN",
+    action: failed.length ? "RETENTION_CLEANUP_INCOMPLETE" : "RETENTION_CLEANUP_RUN",
     resource_type: "retention",
-    metadata: {
-      anonymized,
-      photos,
-      redFlags,
-      expiredOtps,
-      expiredPasses,
-      oldSessions,
-    },
+    metadata: { ...counts, failed },
   });
-
-  return { anonymized, photos, redFlags, expiredOtps, expiredPasses, oldSessions };
+  return { counts, failed };
 }
-
-export function computeRetentionDate(
-  createdAt: Date,
-  deleteAfterDays: number
-): string {
-  const d = new Date(createdAt);
-  d.setDate(d.getDate() + Math.max(1, deleteAfterDays));
-  return d.toISOString();
-}
-
-export { encryptField, hashField, last4 };

@@ -63,13 +63,6 @@ export function decryptField(payload: string): string {
   }
 }
 
-export function decryptOrLegacy(
-  encrypted: string | null | undefined,
-  legacy: string | null | undefined
-): string {
-  return decryptField(encrypted || "") || legacy || "";
-}
-
 export function hashField(value: string): string {
   if (!value) return "";
   const salt = process.env.FIELD_HASH_SALT;

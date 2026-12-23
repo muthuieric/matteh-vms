@@ -1,57 +1,90 @@
 import { NextResponse } from "next/server";
-import { requireRequestAuth, apiErrorResponse } from "@/lib/api-auth";
-import { isUuid } from "@/lib/validation";
+import { apiErrorResponse } from "@/lib/api-auth";
+import { requireAudit } from "@/lib/audit-log";
+import { decryptField } from "@/lib/crypto-fields";
+import { visitorPhotoUrl } from "@/lib/storage";
+import { requireDataSubjectVisit } from "@/lib/visitors/data-subject";
+import { queryRedFlags } from "@/lib/visitors/red-flags";
 
-// Data Subject Access Request (DSAR) — export the authenticated caller's own
-// visitor records (and profile) for their company. Company admins can export
-// any visitor record in their company; guards/hosts only their own handled
-// visitors. All PII is returned (encrypted fields decrypted) because this is
-// the lawful data-subject access path.
+/**
+ * Everything held about one visit, decrypted, for a data-subject access request.
+ * The export is audited first; without an audit row there is no export.
+ */
 export async function GET(request: Request) {
   try {
-    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
-      requireCompany: true,
+    const { ctx, supabaseAdmin, visit } = await requireDataSubjectVisit(
+      request,
+      new URL(request.url).searchParams.get("visitorId")
+    );
+    await requireAudit(supabaseAdmin, {
+      company_id: visit.company_id,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "VISITOR_DATA_EXPORTED",
+      resource_type: "visitor",
+      resource_id: visit.id,
     });
 
-    const companyId = ctx.companyId;
-    if (!companyId) {
-      return NextResponse.json({ error: "Company context required" }, { status: 403 });
-    }
+    // Hashes are hex, so they are safe inside a filter.
+    const sameIdentifiers = [
+      visit.phone_hash && `phone_hash.eq.${visit.phone_hash}`,
+      visit.id_number_hash && `id_number_hash.eq.${visit.id_number_hash}`,
+    ].filter(Boolean);
+    const [reports, otherVisits, restrictions, photoUrl] = await Promise.all([
+      supabaseAdmin
+        .from("incident_reports")
+        .select("id, incident_type, urgency, description, action_taken, admin_notes, status, created_at")
+        .eq("visitor_id", visit.id),
+      sameIdentifiers.length
+        ? supabaseAdmin
+            .from("visitors")
+            .select("id, created_at")
+            .eq("company_id", visit.company_id)
+            .neq("id", visit.id)
+            .or(sameIdentifiers.join(","))
+            .limit(500)
+        : null,
+      queryRedFlags(supabaseAdmin, visit.company_id, {
+        phones: visit.phone_hash ? [visit.phone_hash] : [],
+        ids: visit.id_number_hash ? [visit.id_number_hash] : [],
+        vehicles: visit.vehicle_reg_hash ? [visit.vehicle_reg_hash] : [],
+        name: "",
+      }),
+      visitorPhotoUrl(visit.photo_key),
+    ]);
+    if (reports.error) throw reports.error;
+    if (otherVisits?.error) throw otherVisits.error;
 
-    const { searchParams } = new URL(request.url);
-    const visitorId = searchParams.get("visitorId");
-
-    let query = supabaseAdmin
-      .from("visitors")
-      .select(
-        "id, name, phone, phone_encrypted, id_number, id_number_encrypted, vehicle_reg, vehicle_reg_encrypted, phone_last4, id_number_last4, vehicle_reg_last4, photo_url, status, verification_method, created_at, check_in_time, checked_out_at, retention_delete_at, anonymized, anonymized_at, host_id, purpose, gate_id"
-      )
-      .eq("company_id", companyId)
-      .order("created_at", { ascending: false })
-      .limit(200);
-
-    if (visitorId) {
-      if (!isUuid(visitorId)) {
-        return NextResponse.json({ error: "Invalid visitorId" }, { status: 400 });
-      }
-      query = query.eq("id", visitorId);
-    }
-
-    // Non-admin staff can only export records they host/handle.
-    if (ctx.role !== "company_admin" && ctx.role !== "super_admin") {
-      query = query.eq("host_id", ctx.userId);
-    }
-
-    const { data, error } = await query;
-    if (error) throw error;
-
-    return NextResponse.json({
-      company_id: companyId,
-      exported_at: new Date().toISOString(),
-      count: data?.length || 0,
-      visitors: data || [],
-    });
+    return NextResponse.json(
+      {
+        exported_at: new Date().toISOString(),
+        visit: {
+          id: visit.id,
+          name: visit.name,
+          phone: decryptField(visit.phone_encrypted || "") || null,
+          id_number: decryptField(visit.id_number_encrypted || "") || null,
+          document_type: visit.document_type,
+          vehicle_reg: decryptField(visit.vehicle_reg_encrypted || "") || null,
+          purpose: visit.purpose,
+          host_name: visit.host_name,
+          answers: visit.custom_data ?? {},
+          status: visit.status,
+          visit_date: visit.visit_date,
+          registered_at: visit.created_at,
+          checked_in_at: visit.checked_in_at,
+          checked_out_at: visit.checked_out_at,
+          deletion_date: visit.retention_delete_at,
+          erased_at: visit.anonymized_at,
+          photo_url: photoUrl,
+        },
+        incident_reports: reports.data,
+        restrictions,
+        // Same phone or ID number. Export each one after checking it is the same person.
+        other_visits: otherVisits?.data ?? [],
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
   } catch (error) {
-    return apiErrorResponse(error, "Export failed");
+    return apiErrorResponse(error, "Export failed.");
   }
 }
