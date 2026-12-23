@@ -1,14 +1,14 @@
 "use client";
 
 import { type ReactNode } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import { signOut } from "@/lib/client-auth";
 import { DashboardShell, type DashboardNavItem } from "@/components/DashboardShell";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
-import { BRAND_NAME } from "@/lib/brand";
+import { BRAND_NAME, BRAND_SUPPORT_WHATSAPP } from "@/lib/brand";
+import { AdminOtpGate } from "@/components/AdminOtpGate";
 import {
   Lock,
   LayoutDashboard,
@@ -27,11 +27,7 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
 
   const handleSignOut = async () => {
     try {
-      const { error: signOutError } = await supabase.auth.signOut();
-      if (signOutError) {
-        toast({ type: "error", title: "Sign out failed", description: signOutError.message });
-        return;
-      }
+      await signOut();
       toast({
         type: "success",
         title: "Signed out",
@@ -71,7 +67,9 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
               asChild
               className="flex-1 h-11 rounded-lg bg-[#0D2842] text-white font-bold border-0 border-b-4 border-b-[#F68220] hover:bg-[#0A7BA7] cursor-pointer"
             >
-              <Link href="/dashboard/company-admin/support">Contact Support</Link>
+              <a href={`https://wa.me/${BRAND_SUPPORT_WHATSAPP}`} target="_blank" rel="noopener noreferrer">
+                Contact Support
+              </a>
             </Button>
             <Button
               type="button"
@@ -96,13 +94,15 @@ export default function SuperAdminLayout({ children }: { children: ReactNode }) 
   ];
 
   return (
-    <DashboardShell
-      title={BRAND_NAME}
-      subtitle="Platform Administration"
-      navItems={navItems}
-      onSignOut={handleSignOut}
-    >
-      {children}
-    </DashboardShell>
+    <AdminOtpGate onSignOut={() => void handleSignOut()}>
+      <DashboardShell
+        title={BRAND_NAME}
+        subtitle="Platform Administration"
+        navItems={navItems}
+        onSignOut={handleSignOut}
+      >
+        {children}
+      </DashboardShell>
+    </AdminOtpGate>
   );
 }

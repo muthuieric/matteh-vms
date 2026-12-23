@@ -6,7 +6,7 @@ import { Loader2, Lock, ArrowRight, ShieldCheck, AlertCircle } from "lucide-reac
 import { Button } from "@/components/ui/button";
 import { PasswordInput } from "@/components/PasswordInput";
 import { Label } from "@/components/ui/label";
-import { supabase } from "@/lib/supabase";
+import { changePassword, signOut } from "@/lib/client-auth";
 import {
   isStrongPassword,
   MIN_PASSWORD_LENGTH,
@@ -39,23 +39,18 @@ export default function ResetPasswordPage() {
 
     setLoading(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password });
-
-      if (error) {
-        setErrorMsg(error.message);
-        toast({ type: "error", title: "Update failed", description: error.message });
-      } else {
-        toast({
-          type: "success",
-          title: "Password updated",
-          description: "Your password has been updated. Please sign in.",
-        });
-        router.push("/login");
-      }
-    } catch {
-      const msg = "A network error occurred. Please try again.";
+      await changePassword({ password });
+      await signOut();
+      toast({
+        type: "success",
+        title: "Password updated",
+        description: "Your password has been updated. Please sign in.",
+      });
+      router.push("/login");
+    } catch (err) {
+      const msg = err instanceof Error ? err.message : "A network error occurred. Please try again.";
       setErrorMsg(msg);
-      toast({ type: "error", title: "Network error", description: msg });
+      toast({ type: "error", title: "Update failed", description: msg });
     } finally {
       setLoading(false);
     }

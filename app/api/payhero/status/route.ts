@@ -6,6 +6,7 @@ import { sanitizeSafeReference } from "@/lib/validation";
 export async function GET(req: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(req, {
+      allowLockedCompany: true,
       roles: ["company_admin", "super_admin"],
     });
 

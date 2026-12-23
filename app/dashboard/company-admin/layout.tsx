@@ -15,7 +15,7 @@ import {
   LifeBuoy,
   Lock,
 } from "lucide-react";
-import { supabase } from "@/lib/supabase";
+import { signOut } from "@/lib/client-auth";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { DashboardShell, type DashboardNavItem } from "@/components/DashboardShell";
 import { Button } from "@/components/ui/button";
@@ -93,15 +93,7 @@ export default function CompanyAdminLayout({ children }: { children: ReactNode }
 
   const handleSignOut = async () => {
     try {
-      const { error: signOutError } = await supabase.auth.signOut();
-      if (signOutError) {
-        toast({
-          type: "error",
-          title: "Sign out failed",
-          description: signOutError.message,
-        });
-        return;
-      }
+      await signOut();
       toast({
         type: "success",
         title: "Signed out",

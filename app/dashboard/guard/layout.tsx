@@ -1,9 +1,8 @@
 "use client";
 
 import { useMemo, type ReactNode } from "react";
-import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { supabase } from "@/lib/supabase";
+import { signOut } from "@/lib/client-auth";
 import {
   LayoutDashboard,
   ShieldCheck,
@@ -14,7 +13,7 @@ import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { DashboardShell, type DashboardNavItem } from "@/components/DashboardShell";
 import { Button } from "@/components/ui/button";
 import { useToast } from "@/components/ui/toast";
-import { BRAND_NAME } from "@/lib/brand";
+import { BRAND_NAME, BRAND_SUPPORT_WHATSAPP } from "@/lib/brand";
 
 export default function GuardLayout({ children }: { children: ReactNode }) {
   const router = useRouter();
@@ -34,15 +33,7 @@ export default function GuardLayout({ children }: { children: ReactNode }) {
 
   const handleSignOut = async () => {
     try {
-      const { error: signOutError } = await supabase.auth.signOut();
-      if (signOutError) {
-        toast({
-          type: "error",
-          title: "Sign out failed",
-          description: signOutError.message,
-        });
-        return;
-      }
+      await signOut();
       toast({
         type: "success",
         title: "Signed out",
@@ -108,7 +99,9 @@ export default function GuardLayout({ children }: { children: ReactNode }) {
               asChild
               className="flex-1 h-11 rounded-lg bg-[#F68220] text-[#0D2842] font-bold hover:bg-[#ff9338]"
             >
-              <Link href="/dashboard/company-admin/support">Contact Support</Link>
+              <a href={`https://wa.me/${BRAND_SUPPORT_WHATSAPP}`} target="_blank" rel="noopener noreferrer">
+                Contact Support
+              </a>
             </Button>
             <Button
               type="button"

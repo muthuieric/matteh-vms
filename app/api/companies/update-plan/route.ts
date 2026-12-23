@@ -14,6 +14,7 @@ import { isUuid } from "@/lib/validation";
 export async function POST(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      allowLockedCompany: true,
       roles: ["company_admin", "super_admin"],
     });
 

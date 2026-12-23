@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Link from "next/link";
+import { signOut } from "@/lib/client-auth";
 import { supabase } from "@/lib/supabase";
 import { isLockBrokenError } from "@/lib/supabase-error-handler";
 import { Button } from "@/components/ui/button";
@@ -59,7 +60,7 @@ export default function LoginPage() {
           window.location.href = "/dashboard/guard";
         } else {
           setError(`Your account has an unsupported role: "${rawRole}"`);
-          await supabase.auth.signOut();
+          await signOut();
         }
       }
     } catch (err: unknown) {

@@ -6,26 +6,19 @@ import {
   hashOtpCode,
   isAdminEmailOtpEnabled,
   isAdminOtpConfigured,
-  isAdminRole,
   OTP_RESEND_COOLDOWN_SECONDS,
   OTP_TTL_SECONDS,
 } from "@/lib/auth/otp";
 import { sendEmail } from "@/lib/email";
-import { checkAuthRateLimit, rateLimitHeaders } from "@/lib/security/rate-limit";
+import { distributedRateLimit, getClientIp, rateLimitHeaders } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
       roles: ["company_admin", "super_admin"],
       skipAdminOtp: true,
+      allowLockedCompany: true,
     });
-
-    if (!isAdminRole(ctx.role)) {
-      return NextResponse.json(
-        { error: "Email verification is only required for admin accounts." },
-        { status: 403 }
-      );
-    }
 
     if (!isAdminEmailOtpEnabled()) {
       return NextResponse.json({ success: true, disabled: true });
@@ -39,7 +32,7 @@ export async function POST(request: Request) {
       );
     }
 
-    const rate = checkAuthRateLimit(request);
+    const rate = await distributedRateLimit(`otp-send:${ctx.userId}`, 10, 60 * 60_000);
     if (!rate.allowed) {
       return NextResponse.json(
         { error: "Too many verification requests. Try again later." },
@@ -86,7 +79,7 @@ export async function POST(request: Request) {
     const code = generateOtpCode();
     const expiresAt = new Date(Date.now() + OTP_TTL_SECONDS * 1000).toISOString();
     const codeHash = hashOtpCode(ctx.userId, code);
-    const requestIp = request.headers.get("x-forwarded-for")?.split(",")[0]?.trim() || null;
+    const requestIp = getClientIp(request);
 
     const { error: consumeError } = await supabaseAdmin
       .from("admin_otp_challenges")

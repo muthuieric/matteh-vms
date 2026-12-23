@@ -1,12 +1,9 @@
 import { NextResponse } from "next/server";
 import { SupabaseClient, createClient } from "@supabase/supabase-js";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import {
-  getOtpCookieValue,
-  isAdminEmailOtpEnabled,
-  isAdminRole,
-  verifyOtpCookieValue,
-} from "@/lib/auth/otp";
+import { hasVerifiedAdminOtp, isAdminEmailOtpEnabled, isAdminRole } from "@/lib/auth/otp";
+import { reportOtpBypass } from "@/lib/auth/otp-bypass";
+import { isCompanyLocked } from "@/lib/company-access";
 
 export type Role =
   | "super_admin"
@@ -24,15 +21,31 @@ export type AuthContext = {
   companyId: string | null;
   gateId: string | null;
   email: string | null;
+  /** Supabase auth session behind the access token. */
+  sessionId: string | null;
+  /** Most recent sign-in method Supabase recorded, for example "password". */
+  authMethod: string | null;
+  isArchived: boolean;
+  isCompromised: boolean;
+  mustChangePassword: boolean;
 };
+
+export type ApiErrorCode =
+  | "account_disabled"
+  | "password_change_required"
+  | "company_locked"
+  | "company_closed"
+  | "admin_otp_required";
 
 export class ApiAuthError extends Error {
   status: number;
+  code?: ApiErrorCode;
 
-  constructor(message: string, status = 403) {
+  constructor(message: string, status = 403, code?: ApiErrorCode) {
     super(message);
     this.name = "ApiAuthError";
     this.status = status;
+    this.code = code;
   }
 }
 
@@ -69,20 +82,47 @@ export function getAnonClient(): SupabaseClient {
   return cachedAnonClient;
 }
 
+type SessionClaims = { sessionId: string | null; authMethod: string | null };
+
+/** Reads claims from a token that Supabase Auth has already verified. */
+function readSessionClaims(verifiedToken: string): SessionClaims {
+  try {
+    const payload: { session_id?: unknown; amr?: unknown } = JSON.parse(
+      Buffer.from(verifiedToken.split(".")[1], "base64url").toString("utf8")
+    );
+    const methods = Array.isArray(payload.amr)
+      ? (payload.amr as { method?: unknown; timestamp?: unknown }[])
+      : [];
+    const latest = [...methods].sort(
+      (x, y) => (Number(y?.timestamp) || 0) - (Number(x?.timestamp) || 0)
+    )[0];
+    return {
+      sessionId: typeof payload.session_id === "string" ? payload.session_id : null,
+      authMethod: typeof latest?.method === "string" ? latest.method : null,
+    };
+  } catch {
+    return { sessionId: null, authMethod: null };
+  }
+}
+
 export async function getAuthContextFromToken(
   supabaseAdmin: SupabaseClient,
   token: string
 ): Promise<AuthContext | null> {
-  const supabaseAnon = getAnonClient();
-  const { data: { user }, error } = await supabaseAnon.auth.getUser(token);
+  const {
+    data: { user },
+    error,
+  } = await getAnonClient().auth.getUser(token);
   if (error || !user) return null;
 
-  const { data: profile } = await supabaseAdmin
+  const { data: profile, error: profileError } = await supabaseAdmin
     .from("profiles")
-    .select("role, company_id, gate_id")
+    .select("role, company_id, gate_id, is_archived, is_compromised, must_change_password")
     .eq("id", user.id)
     .maybeSingle();
 
+  // A failed lookup is a server fault, not a signed-out user.
+  if (profileError) throw profileError;
   if (!profile) return null;
 
   return {
@@ -91,30 +131,10 @@ export async function getAuthContextFromToken(
     companyId: profile.company_id ?? null,
     gateId: profile.gate_id ?? null,
     email: user.email ?? null,
-  };
-}
-
-export async function getAuthContext(
-  supabase: SupabaseClient
-): Promise<AuthContext | null> {
-  const { data: userData } = await supabase.auth.getUser();
-  const user = userData?.user;
-  if (!user) return null;
-
-  const { data: profile } = await supabase
-    .from("profiles")
-    .select("role, company_id, gate_id")
-    .eq("id", user.id)
-    .maybeSingle();
-
-  if (!profile) return null;
-
-  return {
-    userId: user.id,
-    role: normalizeRole(profile.role),
-    companyId: profile.company_id ?? null,
-    gateId: profile.gate_id ?? null,
-    email: user.email ?? null,
+    ...readSessionClaims(token),
+    isArchived: Boolean(profile.is_archived),
+    isCompromised: Boolean(profile.is_compromised),
+    mustChangePassword: Boolean(profile.must_change_password),
   };
 }
 
@@ -132,24 +152,46 @@ export function assertCompanyAccess(
   }
 }
 
-export async function requireAuth(
-  supabase: SupabaseClient
-): Promise<AuthContext> {
-  const ctx = await getAuthContext(supabase);
-  if (!ctx) throw new ApiAuthError("Unauthorized", 401);
-  return ctx;
+async function assertCompanyOpen(
+  supabaseAdmin: SupabaseClient,
+  ctx: AuthContext,
+  allowLockedCompany: boolean
+): Promise<void> {
+  if (isSuperAdmin(ctx) || !ctx.companyId) return;
+
+  const { data: company, error } = await supabaseAdmin
+    .from("companies")
+    .select("is_locked, hard_locked, deleted_at")
+    .eq("id", ctx.companyId)
+    .maybeSingle();
+  if (error) throw error;
+
+  if (!company || company.deleted_at) {
+    throw new ApiAuthError("This company account is closed.", 403, "company_closed");
+  }
+  if (!allowLockedCompany && isCompanyLocked(company)) {
+    throw new ApiAuthError(
+      "This company account is locked. Only billing and support are available.",
+      423,
+      "company_locked"
+    );
+  }
 }
 
-export async function requireRole(
-  supabase: SupabaseClient,
-  roles: Role[]
-): Promise<AuthContext> {
-  const ctx = await requireAuth(supabase);
-  const allowed = normalizeAllowedRoles(roles);
-  if (!allowed.includes(ctx.role)) {
-    throw new ApiAuthError("Forbidden: insufficient role", 403);
+/** Requires the admin email code for this sign-in session. */
+export async function assertAdminOtp(
+  supabaseAdmin: SupabaseClient,
+  request: Request,
+  ctx: AuthContext
+): Promise<void> {
+  if (!isAdminRole(ctx.role)) return;
+  if (!isAdminEmailOtpEnabled()) {
+    await reportOtpBypass(supabaseAdmin, ctx);
+    return;
   }
-  return ctx;
+  if (!(await hasVerifiedAdminOtp(supabaseAdmin, request, ctx))) {
+    throw new ApiAuthError("Admin email verification required", 403, "admin_otp_required");
+  }
 }
 
 export async function requireRequestAuth(
@@ -158,7 +200,12 @@ export async function requireRequestAuth(
     roles?: Role[];
     companyId?: string | null;
     requireCompany?: boolean;
+    /** Only for the OTP, sign-out and password routes. */
     skipAdminOtp?: boolean;
+    /** Only for billing, support and the account routes. */
+    allowLockedCompany?: boolean;
+    /** Only for the password-change and sign-out routes. */
+    allowPasswordChangeRequired?: boolean;
   } = {}
 ): Promise<{ ctx: AuthContext; supabaseAdmin: SupabaseClient }> {
   const token = getBearerToken(request);
@@ -170,6 +217,21 @@ export async function requireRequestAuth(
   const ctx = await getAuthContextFromToken(supabaseAdmin, token);
   if (!ctx) {
     throw new ApiAuthError("Unauthorized", 401);
+  }
+
+  if (ctx.isArchived || ctx.isCompromised) {
+    throw new ApiAuthError(
+      "This account is disabled. Contact your administrator.",
+      403,
+      "account_disabled"
+    );
+  }
+  if (ctx.mustChangePassword && !options.allowPasswordChangeRequired) {
+    throw new ApiAuthError(
+      "Change your password before continuing.",
+      403,
+      "password_change_required"
+    );
   }
 
   if (options.roles && options.roles.length > 0) {
@@ -187,14 +249,8 @@ export async function requireRequestAuth(
     assertCompanyAccess(ctx, options.companyId);
   }
 
-  if (
-    !options.skipAdminOtp &&
-    isAdminEmailOtpEnabled() &&
-    isAdminRole(ctx.role) &&
-    !verifyOtpCookieValue(getOtpCookieValue(request), ctx.userId)
-  ) {
-    throw new ApiAuthError("Admin email verification required", 403);
-  }
+  await assertCompanyOpen(supabaseAdmin, ctx, options.allowLockedCompany ?? false);
+  if (!options.skipAdminOtp) await assertAdminOtp(supabaseAdmin, request, ctx);
 
   return { ctx, supabaseAdmin };
 }
@@ -204,7 +260,10 @@ export function apiErrorResponse(
   fallbackMessage = "Request failed."
 ): NextResponse {
   if (error instanceof ApiAuthError) {
-    return NextResponse.json({ error: error.message }, { status: error.status });
+    return NextResponse.json(
+      { error: error.message, ...(error.code ? { code: error.code } : {}) },
+      { status: error.status }
+    );
   }
   console.warn(fallbackMessage, error);
   return NextResponse.json({ error: fallbackMessage }, { status: 500 });

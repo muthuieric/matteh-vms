@@ -36,6 +36,7 @@ function publicReference(tx: SettlementTx): string | null {
 export async function POST(req: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(req, {
+      allowLockedCompany: true,
       roles: ["company_admin", "super_admin"],
     });
 

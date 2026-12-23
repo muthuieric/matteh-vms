@@ -1,4 +1,5 @@
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
+import type { SupabaseClient } from "@supabase/supabase-js";
 
 export const OTP_TTL_SECONDS = 10 * 60;
 export const OTP_RESEND_COOLDOWN_SECONDS = 60;
@@ -10,9 +11,9 @@ export function isAdminEmailOtpEnabled(): boolean {
   return value !== "false" && value !== "0";
 }
 
+/** Roles that must pass the email code. Expects a canonical role. */
 export function isAdminRole(role?: string | null): boolean {
-  const normalized = (role || "").trim().toLowerCase();
-  return normalized === "company_admin" || normalized === "admin";
+  return role === "company_admin" || role === "super_admin";
 }
 
 function getOtpSecrets(): { hashSecret: string; cookieSecret: string } {
@@ -55,11 +56,15 @@ export function timingSafeHexEqual(a: string, b: string): boolean {
   return timingSafeEqual(Buffer.from(a, "hex"), Buffer.from(b, "hex"));
 }
 
-export function signOtpCookieValue(userId: string, expUnixSec: number): string {
+export function signOtpCookieValue(
+  userId: string,
+  sessionId: string,
+  expUnixSec: number
+): string {
   const { cookieSecret } = getOtpSecrets();
-  const payload = Buffer.from(JSON.stringify({ uid: userId, exp: expUnixSec })).toString(
-    "base64url"
-  );
+  const payload = Buffer.from(
+    JSON.stringify({ uid: userId, sid: sessionId, exp: expUnixSec })
+  ).toString("base64url");
   const signature = createHmac("sha256", cookieSecret).update(payload).digest("base64url");
   return `${payload}.${signature}`;
 }
@@ -77,9 +82,10 @@ export function getOtpCookieValue(request: Request): string | undefined {
 
 export function verifyOtpCookieValue(
   cookieValue: string | undefined,
-  expectedUserId: string
+  expectedUserId: string,
+  expectedSessionId: string | null
 ): boolean {
-  if (!cookieValue) return false;
+  if (!cookieValue || !expectedSessionId) return false;
 
   const [payload, signature, ...extraParts] = cookieValue.split(".");
   if (
@@ -101,11 +107,12 @@ export function verifyOtpCookieValue(
     const expected = Buffer.from(expectedSignature);
     if (actual.length !== expected.length || !timingSafeEqual(actual, expected)) return false;
 
-    const parsed: { uid?: unknown; exp?: unknown } = JSON.parse(
+    const parsed: { uid?: unknown; sid?: unknown; exp?: unknown } = JSON.parse(
       Buffer.from(payload, "base64url").toString("utf8")
     );
     return (
       parsed.uid === expectedUserId &&
+      parsed.sid === expectedSessionId &&
       typeof parsed.exp === "number" &&
       Number.isSafeInteger(parsed.exp) &&
       parsed.exp > Math.floor(Date.now() / 1000)
@@ -113,4 +120,55 @@ export function verifyOtpCookieValue(
   } catch {
     return false;
   }
+}
+
+type AdminIdentity = { userId: string; sessionId: string | null };
+
+/**
+ * True when this browser holds a valid cookie for the current sign-in session
+ * and that session has not been revoked on the server.
+ */
+export async function hasVerifiedAdminOtp(
+  supabaseAdmin: SupabaseClient,
+  request: Request,
+  { userId, sessionId }: AdminIdentity
+): Promise<boolean> {
+  if (!verifyOtpCookieValue(getOtpCookieValue(request), userId, sessionId)) return false;
+
+  const { data, error } = await supabaseAdmin
+    .from("admin_otp_sessions")
+    .select("session_id")
+    .eq("session_id", sessionId)
+    .eq("user_id", userId)
+    .is("revoked_at", null)
+    .gt("expires_at", new Date().toISOString())
+    .maybeSingle();
+  if (error) throw error;
+  return Boolean(data);
+}
+
+/** Ends the user's verified sessions, optionally keeping the current one. */
+export async function revokeAdminOtpSessions(
+  supabaseAdmin: SupabaseClient,
+  userId: string,
+  keepSessionId?: string | null
+): Promise<void> {
+  let query = supabaseAdmin
+    .from("admin_otp_sessions")
+    .update({ revoked_at: new Date().toISOString() })
+    .eq("user_id", userId)
+    .is("revoked_at", null);
+  if (keepSessionId) query = query.neq("session_id", keepSessionId);
+  const { error } = await query;
+  if (error) throw error;
+}
+
+export function otpCookieOptions(maxAge: number) {
+  return {
+    httpOnly: true,
+    sameSite: "strict" as const,
+    secure: process.env.NODE_ENV === "production",
+    path: "/",
+    maxAge,
+  };
 }

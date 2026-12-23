@@ -4,6 +4,7 @@ import { useEffect, useState, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { supabase } from "@/lib/supabase";
 import { authedFetch } from "@/lib/client-api";
+import { signOut } from "@/lib/client-auth";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useToast } from "@/components/ui/toast";
 
@@ -278,13 +279,20 @@ export function useGuardDashboard() {
   }, [companyId, toast, refreshVisitors]);
 
   const handleLogout = async () => {
-    await supabase.auth.signOut();
-    router.push("/login");
+    try {
+      await signOut();
+      router.push("/login");
+    } catch (err) {
+      toast({
+        type: "error",
+        title: "Sign out failed",
+        description: err instanceof Error ? err.message : "Could not sign out.",
+      });
+    }
   };
 
   // Re-auth gate: sign out and force login on the shared tablet.
   const handleUnlock = async () => {
-    setIdleLock(false);
     await handleLogout();
   };
 

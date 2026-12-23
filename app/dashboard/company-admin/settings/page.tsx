@@ -9,6 +9,7 @@ import { PasswordRuleChecklist } from "@/components/PasswordRuleChecklist";
 import { PasswordInput } from "@/components/PasswordInput";
 import { useCompanyProfile } from "@/hooks/useCompanyProfile";
 import { useToast } from "@/components/ui/toast";
+import { changePassword } from "@/lib/client-auth";
 import { MIN_PASSWORD_LENGTH, validatePassword } from "@/lib/policy";
 import {
   KeyRound,
@@ -33,6 +34,7 @@ export default function SettingsPage() {
   const [uploadingLogo, setUploadingLogo] = useState(false);
   const [removingLogo, setRemovingLogo] = useState(false);
 
+  const [currentPassword, setCurrentPassword] = useState("");
   const [newPassword, setNewPassword] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
   const [loadingPass, setLoadingPass] = useState(false);
@@ -155,20 +157,16 @@ export default function SettingsPage() {
 
     setLoadingPass(true);
     try {
-      const { error } = await supabase.auth.updateUser({ password: newPassword });
-      if (error) {
-        setMessage({ type: "error", text: error.message });
-        toast({ type: "error", title: "Update failed", description: error.message });
-      } else {
-        setMessage({ type: "success", text: "Password updated successfully!" });
-        toast({
-          type: "success",
-          title: "Password updated",
-          description: "Your administrator password has been changed.",
-        });
-        setNewPassword("");
-        setConfirmPassword("");
-      }
+      await changePassword({ password: newPassword, currentPassword });
+      setMessage({ type: "success", text: "Password updated successfully!" });
+      toast({ type: "success", title: "Password updated", description: "Your administrator password has been changed." });
+      setCurrentPassword("");
+      setNewPassword("");
+      setConfirmPassword("");
+    } catch (err) {
+      const text = err instanceof Error ? err.message : "Your password could not be changed.";
+      setMessage({ type: "error", text });
+      toast({ type: "error", title: "Update failed", description: text });
     } finally {
       setLoadingPass(false);
     }
@@ -391,6 +389,26 @@ export default function SettingsPage() {
 
               <div className="p-6 sm:p-7 max-w-md">
                 <form onSubmit={handleUpdatePassword} className="space-y-5">
+                  <div className="space-y-2">
+                    <Label
+                      htmlFor="current-password"
+                      className="text-[14px] font-medium text-[#0D2842]"
+                    >
+                      Current Password <span className="text-[#B4500A]">*</span>
+                    </Label>
+                    <PasswordInput
+                      id="current-password"
+                      required
+                      autoComplete="current-password"
+                      value={currentPassword}
+                      onChange={(e) => setCurrentPassword(e.target.value)}
+                      className="h-[48px] rounded-lg border-[#C3CCD8] text-[#0D2842] bg-[#F8FAFC] focus:bg-white"
+                      placeholder="Enter your current password"
+                      toggleButtonClassName="right-3 text-[#4A5B70] hover:text-[#0D2842]"
+                      toggleIconClassName="w-5 h-5"
+                    />
+                  </div>
+
                   <div className="space-y-2">
                     <Label className="text-[14px] font-medium text-[#0D2842]">
                       New Password <span className="text-[#B4500A]">*</span>

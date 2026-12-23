@@ -24,6 +24,7 @@ function describeUnknownError(error: unknown, fallback: string): string {
 export async function POST(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      allowLockedCompany: true,
       requireCompany: true,
     });
 
@@ -66,6 +67,7 @@ export async function POST(request: Request) {
 export async function GET(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      allowLockedCompany: true,
       roles: ["company_admin", "super_admin"],
       requireCompany: false,
     });
@@ -126,6 +128,7 @@ export async function GET(request: Request) {
 export async function PATCH(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
+      allowLockedCompany: true,
       roles: ["company_admin", "super_admin"],
       requireCompany: false,
     });

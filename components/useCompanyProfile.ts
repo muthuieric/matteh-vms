@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useRef, useState } from "react";
 import type { User } from "@supabase/supabase-js";
+import { isCompanyLocked } from "@/lib/company-access";
 import { supabase } from "@/lib/supabase";
 import { isLockBrokenError } from "@/lib/supabase-error-handler";
 
@@ -12,6 +13,9 @@ export interface UserProfile {
   full_name?: string | null;
   email?: string | null;
   phone?: string | null;
+  is_archived?: boolean | null;
+  is_compromised?: boolean | null;
+  must_change_password?: boolean | null;
 }
 
 export interface CompanyRecord {
@@ -21,6 +25,7 @@ export interface CompanyRecord {
   logo_url?: string | null;
   status?: string | null;
   is_locked?: boolean | null;
+  hard_locked?: boolean | null;
   subscription_status?: string | null;
   trial_ends_at?: string | null;
 }
@@ -34,15 +39,6 @@ export interface UseCompanyProfileResult {
   loading: boolean;
   error: string | null;
   refresh: () => Promise<void>;
-}
-
-function deriveIsLocked(company: CompanyRecord | null): boolean {
-  if (!company) return false;
-  if (company.is_locked === true) return true;
-  const normalizedStatus = (company.status || company.subscription_status || "")
-    .trim()
-    .toLowerCase();
-  return normalizedStatus === "locked" || normalizedStatus === "suspended";
 }
 
 export function useCompanyProfileState(): UseCompanyProfileResult {
@@ -179,7 +175,7 @@ export function useCompanyProfileState(): UseCompanyProfileResult {
   }, [loadProfileAndCompany]);
 
   const companyId = profile?.company_id ?? company?.id ?? null;
-  const isLocked = deriveIsLocked(company);
+  const isLocked = isCompanyLocked(company);
 
   return {
     user,

@@ -1,11 +1,9 @@
 import { NextResponse } from "next/server";
 import { apiErrorResponse, requireRequestAuth } from "@/lib/api-auth";
 import {
-  getOtpCookieValue,
+  hasVerifiedAdminOtp,
   isAdminEmailOtpEnabled,
   isAdminOtpConfigured,
-  isAdminRole,
-  verifyOtpCookieValue,
 } from "@/lib/auth/otp";
 
 function maskEmail(email: string | null): string | null {
@@ -17,19 +15,20 @@ function maskEmail(email: string | null): string | null {
 
 export async function GET(request: Request) {
   try {
-    const { ctx } = await requireRequestAuth(request, {
+    const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
       roles: ["company_admin", "super_admin"],
       skipAdminOtp: true,
+      allowLockedCompany: true,
     });
 
-    if (!isAdminEmailOtpEnabled() || !isAdminRole(ctx.role)) {
+    if (!isAdminEmailOtpEnabled()) {
       return NextResponse.json({ verified: true, required: false });
     }
 
     return NextResponse.json({
       required: true,
       configured: isAdminOtpConfigured(),
-      verified: verifyOtpCookieValue(getOtpCookieValue(request), ctx.userId),
+      verified: await hasVerifiedAdminOtp(supabaseAdmin, request, ctx),
       email: maskEmail(ctx.email),
     });
   } catch (error) {
