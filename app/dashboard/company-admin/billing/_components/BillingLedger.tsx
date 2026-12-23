@@ -2,16 +2,10 @@
 
 import { RefreshCw, Receipt, Check, Copy, Search } from "lucide-react";
 
+import type { BillingTransaction } from "@/lib/billing/types";
+
 interface TransactionRowProps {
-  tx: {
-    id: string;
-    created_at: string;
-    amount: number;
-    tracking_id: string;
-    status: string;
-    checkout_request_id?: string;
-    external_reference?: string;
-  };
+  tx: BillingTransaction;
   formatDate: (date: Date | string) => string;
   copiedId: string | null;
   handleCopyRef: (refText: string) => void;
@@ -27,38 +21,16 @@ export function TransactionRow({
   handleCheckStatus,
   checkingRef,
 }: TransactionRowProps) {
-  const statusUpper = tx.status?.toUpperCase() || "PENDING";
   let StatusIcon: React.ElementType = RefreshCw;
-  let statusColor =
-    "text-[#B4500A] bg-[#FFF4EB] border-[#F68220]/30";
-
-  if (
-    statusUpper === "COMPLETED" ||
-    statusUpper === "SUCCESS" ||
-    statusUpper === "PAID"
-  ) {
+  let statusColor = "text-[#B4500A] bg-[#FFF4EB] border-[#F68220]/30";
+  if (tx.status === "paid") {
     StatusIcon = Check;
-    statusColor =
-      "text-[#0A6A90] bg-[#E8EEF4] border-[#0A6A90]/20";
-  } else if (
-    statusUpper === "FAILED" ||
-    statusUpper === "CANCELLED"
-  ) {
-    StatusIcon = RefreshCw;
-    statusColor =
-      "text-[#B4500A] bg-[#FFF0EC] border-[#B4500A]/30";
+    statusColor = "text-[#0A6A90] bg-[#E8EEF4] border-[#0A6A90]/20";
+  } else if (tx.status !== "pending") {
+    statusColor = "text-[#B4500A] bg-[#FFF0EC] border-[#B4500A]/30";
   }
 
-  const reference =
-    tx.checkout_request_id ||
-    tx.tracking_id ||
-    tx.external_reference ||
-    tx.id;
-
-  const canVerify =
-    statusUpper === "PENDING" ||
-    statusUpper === "QUEUED" ||
-    statusUpper === "PROCESSING";
+  const reference = tx.tracking_id;
 
   return (
     <tr key={tx.id} className="hover:bg-[#F5F7FA] transition-colors border-b border-[#DCE2EA]">
@@ -75,15 +47,15 @@ export function TransactionRow({
       </td>
 
       <td className="font-mono text-xs text-[#4A5B70] px-4 sm:px-6 py-3.5 align-middle">
-        {tx.tracking_id ? (
+        {reference ? (
           <button
             type="button"
-            onClick={() => handleCopyRef(tx.tracking_id)}
+            onClick={() => handleCopyRef(reference)}
             className="inline-flex items-center gap-1.5 max-w-[175px] text-left hover:text-[#0D2842] transition-colors cursor-pointer group"
             title="Click to copy reference"
           >
-            <span className="truncate">{tx.tracking_id}</span>
-            {copiedId === tx.tracking_id ? (
+            <span className="truncate">{reference}</span>
+            {copiedId === reference ? (
               <Check className="w-3.5 h-3.5 text-[#0A6A90] shrink-0" />
             ) : (
               <Copy className="w-3.5 h-3.5 text-[#B8C4D2] group-hover:text-[#0A6A90] shrink-0" />
@@ -103,12 +75,12 @@ export function TransactionRow({
           className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-md text-[11px] font-semibold uppercase tracking-wider border ${statusColor} whitespace-nowrap`}
         >
           <StatusIcon className="w-3.5 h-3.5" />
-          {tx.status || "PENDING"}
+          {tx.status}
         </span>
       </td>
 
       <td className="text-right px-4 sm:px-6 py-3.5 align-middle">
-        {canVerify ? (
+        {tx.status === "pending" && reference ? (
           <button
             type="button"
             onClick={() => handleCheckStatus(reference)}
@@ -132,24 +104,8 @@ export function TransactionRow({
 }
 
 interface BillingLedgerProps {
-  transactions: {
-    id: string;
-    created_at: string;
-    amount: number;
-    tracking_id: string;
-    status: string;
-    checkout_request_id?: string;
-    external_reference?: string;
-  }[];
-  filteredTransactions: {
-    id: string;
-    created_at: string;
-    amount: number;
-    tracking_id: string;
-    status: string;
-    checkout_request_id?: string;
-    external_reference?: string;
-  }[];
+  transactions: BillingTransaction[];
+  filteredTransactions: BillingTransaction[];
   refreshing: boolean;
   loadBillingData: (isManualRefresh?: boolean) => void;
   txFilter: "all" | "paid" | "pending";

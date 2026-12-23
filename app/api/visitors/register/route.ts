@@ -5,7 +5,6 @@ import { distributedRateLimit, getClientIp, rateLimitHeaders } from "@/lib/rate-
 import { isUuid, normalizeKenyanPhone, isValidKenyanPhone } from "@/lib/validation";
 import { encryptField, hashField, last4 } from "@/lib/crypto-fields";
 import { computeRetentionDate } from "@/lib/retention-cleanup";
-import { incrementUsage } from "@/lib/billing/usage";
 import { createPass } from "@/lib/visitor-pass";
 import { resolveVerificationMethod, sendOtp } from "@/lib/visitor-verification";
 
@@ -166,7 +165,6 @@ export async function POST(request: Request) {
 
     if (error) throw error;
 
-    await incrementUsage(supabaseAdmin, companyId).catch(() => {});
 
     let pass: { token: string; code: string } | null = null;
     if (method === "qr_pass") {

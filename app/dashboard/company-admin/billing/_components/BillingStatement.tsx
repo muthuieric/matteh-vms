@@ -2,9 +2,10 @@
 
 import { CheckCircle2, Loader2, CreditCard, ArrowUpRight, Sparkles } from "lucide-react";
 
+import type { BillingQuote } from "@/lib/billing/types";
+
 interface BillingStatementProps {
-  amountDue: number;
-  visitorCount: number;
+  quote: BillingQuote;
   phoneNumber: string;
   isPaying: boolean;
   setPhoneNumber: (value: string) => void;
@@ -13,14 +14,16 @@ interface BillingStatementProps {
 }
 
 export function BillingStatement({
-  amountDue,
-  visitorCount,
+  quote,
   phoneNumber,
   isPaying,
   setPhoneNumber,
   formatPhoneDisplay,
   handlePayment,
 }: BillingStatementProps) {
+  const amountDue = quote.amount;
+  const kes = (value: number) => `KES ${value.toLocaleString()}`;
+
   return (
     <div className="w-full">
       <div className="bg-[#FFFFFF] border border-[#DCE2EA] rounded-[12px] overflow-hidden">
@@ -54,12 +57,26 @@ export function BillingStatement({
         <div className="p-6 sm:p-8 space-y-6">
           <div className="rounded-xl bg-[#F8FAFC] border border-[#DCE2EA] p-5 space-y-4">
             <div className="flex items-center justify-between text-sm">
-              <span className="text-[#4A5B70]">Unpaid visitor entries</span>
-              <span className="font-bold text-[#0D2842]">{visitorCount}</span>
+              <span className="text-[#4A5B70]">Visitors checked in this cycle</span>
+              <span className="font-bold text-[#0D2842]">{quote.visitorCount}</span>
             </div>
+            {quote.includedVisitors > 0 && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-[#4A5B70]">Included in {quote.planName}</span>
+                <span className="font-semibold text-[#0D2842]">
+                  {quote.includedVisitors.toLocaleString()}
+                </span>
+              </div>
+            )}
+            {quote.basePrice > 0 && (
+              <div className="flex items-center justify-between text-sm">
+                <span className="text-[#4A5B70]">{quote.planName} monthly price</span>
+                <span className="font-semibold text-[#0D2842]">{kes(quote.basePrice)}</span>
+              </div>
+            )}
             <div className="flex items-center justify-between text-sm">
               <span className="text-[#4A5B70]">Metered unit rate</span>
-              <span className="font-semibold text-[#0D2842]">KES 3.00 / visitor</span>
+              <span className="font-semibold text-[#0D2842]">{kes(quote.unitRate)} / visitor</span>
             </div>
             <div className="pt-3.5 border-t border-dashed border-[#C3CCD8] flex items-baseline justify-between">
               <div>
@@ -67,7 +84,8 @@ export function BillingStatement({
                   Total Payable
                 </p>
                 <p className="m-0 text-[12px] text-[#4A5B70] mt-0.5">
-                  {visitorCount} &times; KES 3.00
+                  {quote.basePrice > 0 ? `${kes(quote.basePrice)} + ` : ""}
+                  {quote.extraVisitors} &times; {kes(quote.unitRate)}
                 </p>
               </div>
               <span
@@ -147,7 +165,9 @@ export function BillingStatement({
                   Zero balance outstanding
                 </p>
                 <p className="m-0 mt-1 text-xs leading-relaxed text-[#4A5B70]">
-                  Your building account is active and up to date. Charges accrue automatically as new guests check in at the gate.
+                  {quote.isTrial
+                    ? "You are on a free trial. Visitors checked in during the trial are not charged."
+                    : "Nothing is due right now. Charges accrue automatically as new guests check in at the gate."}
                 </p>
               </div>
             </div>

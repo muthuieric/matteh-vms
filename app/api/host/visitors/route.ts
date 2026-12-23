@@ -2,7 +2,6 @@ import { NextResponse } from "next/server";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
 import { getSupabaseAdmin } from "@/lib/supabase-admin";
 import { encryptField, hashField } from "@/lib/crypto-fields";
-import { incrementUsage } from "@/lib/billing/usage";
 import { createPass } from "@/lib/visitor-pass";
 import { isUuid, normalizeKenyanPhone } from "@/lib/validation";
 
@@ -78,7 +77,6 @@ export async function POST(request: Request) {
 
     if (error) throw error;
 
-    await incrementUsage(supabaseAdmin, companyId).catch(() => {});
 
     const pass = await createPass(supabaseAdmin, visitor.id, companyId).catch(() => null);
 

@@ -1,4 +1,4 @@
-// lib/payhero.ts
+import type { PaymentStatus } from "@/lib/billing/types";
 
 export type PayHeroInitiatePaymentInput = {
   amount: number;
@@ -6,11 +6,11 @@ export type PayHeroInitiatePaymentInput = {
   channelId: string;
   externalReference: string;
   callbackUrl: string;
+  customerName?: string;
 };
 
-export type NormalizedPaymentStatus = "pending" | "paid" | "failed" | "cancelled" | "reversed";
-
 const PAYHERO_BASE_URL = "https://backend.payhero.co.ke/api/v2";
+const REQUEST_TIMEOUT_MS = 15_000;
 
 type PayHeroRequestPayload = {
   amount: number;
@@ -19,12 +19,10 @@ type PayHeroRequestPayload = {
   provider: "m-pesa";
   external_reference: string;
   callback_url: string;
+  customer_name?: string;
 };
 
 type ParsedPayHeroBody = Record<string, unknown> | string | null;
-
-const REVERSAL_STATUS_PATTERN = /revers|refund|chargeback|dispute/;
-const FAILED_STATUS_PATTERN = /failed|invalid|unable to process|insufficient/;
 
 export class PayHeroRequestError extends Error {
   status: number;
@@ -38,7 +36,10 @@ export class PayHeroRequestError extends Error {
     this.status = status;
     this.responseBody = stringifyPayHeroLogValue(responseBody);
     this.endpointUrl = endpointUrl;
-    this.payload = payload ? stringifyPayHeroLogValue(payload) : null;
+    // The callback URL holds this payment's secret token, and the phone is personal data.
+    this.payload = payload
+      ? stringifyPayHeroLogValue({ ...payload, callback_url: "[redacted]", phone_number: "[redacted]" })
+      : null;
   }
 
   toJSON() {
@@ -58,6 +59,9 @@ export class PayHeroRequestError extends Error {
 }
 
 function getPayHeroAuthHeader() {
+  const basic = process.env.PAYHERO_BASIC_AUTH?.trim();
+  if (basic) return basic.startsWith("Basic ") ? basic : `Basic ${basic}`;
+
   const username = process.env.PAYHERO_API_USERNAME;
   const password = process.env.PAYHERO_API_PASSWORD;
 
@@ -136,7 +140,7 @@ async function parsePayHeroResponse(response: Response, endpointUrl: string, pay
 }
 
 export async function initiatePayHeroPayment(input: PayHeroInitiatePaymentInput) {
-  const endpointUrl = `${PAYHERO_BASE_URL}/payments`;
+  const endpointUrl = process.env.PAYHERO_STK_PUSH_URL || `${PAYHERO_BASE_URL}/payments`;
   const payload: PayHeroRequestPayload = {
     amount: validateAmount(input.amount),
     phone_number: validatePhoneNumber(input.phoneNumber),
@@ -144,6 +148,7 @@ export async function initiatePayHeroPayment(input: PayHeroInitiatePaymentInput)
     provider: "m-pesa",
     external_reference: input.externalReference,
     callback_url: validateCallbackUrl(input.callbackUrl),
+    ...(input.customerName ? { customer_name: input.customerName } : {}),
   };
 
   const response = await fetch(endpointUrl, {
@@ -153,86 +158,93 @@ export async function initiatePayHeroPayment(input: PayHeroInitiatePaymentInput)
       "Content-Type": "application/json",
     },
     body: JSON.stringify(payload),
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   return parsePayHeroResponse(response, endpointUrl, payload);
 }
 
-export async function getPayHeroTransactionStatus(checkoutRequestId: string) {
+/** @param reference PayHero's own reference from the initiation response, not CheckoutRequestID. */
+export async function getPayHeroTransactionStatus(reference: string) {
   const url = new URL(`${PAYHERO_BASE_URL}/transaction-status`);
-  url.searchParams.set("reference", checkoutRequestId);
+  url.searchParams.set("reference", reference);
 
   const response = await fetch(url, {
     headers: {
       Authorization: getPayHeroAuthHeader(),
       "Content-Type": "application/json",
     },
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
 
   return parsePayHeroResponse(response, url.toString());
 }
 
-export function normalizePayHeroStatus(status?: string | null, resultCode?: string | number | null): NormalizedPaymentStatus {
-  const normalized = String(status || "").trim().toUpperCase();
-  const code = resultCode === null || resultCode === undefined ? undefined : Number(resultCode);
-
-  if (normalized === "SUCCESS" || normalized === "SUCCESSFUL" || normalized === "PAID" || code === 0) return "paid";
-  if (normalized === "QUEUED" || normalized === "PENDING" || normalized === "PROCESSING") return "pending";
-  if (normalized === "CANCELLED" || normalized === "CANCELED") return "cancelled";
-  if (normalized === "REVERSED" || normalized === "REFUNDED" || normalized === "CHARGEBACK") return "reversed";
-  if (normalized === "FAILED" || (code !== undefined && code !== 0)) return "failed";
-
-  return "pending";
-}
-
-function getStatusValue(data: Record<string, unknown>, keys: string[]) {
+function firstText(data: Record<string, unknown>, keys: string[]): string {
   for (const key of keys) {
     const value = data[key];
-    if (value !== undefined && value !== null) return String(value).trim();
+    if (typeof value === "string" || typeof value === "number") {
+      const text = String(value).trim();
+      if (text) return text;
+    }
   }
   return "";
 }
 
-export function normalizePayHeroProviderStatus(statusData: Record<string, unknown>): NormalizedPaymentStatus {
-  const rawStatus = getStatusValue(statusData, ["Status", "status"]);
-  const rawResultCode = statusData.ResultCode || statusData.result_code || statusData.resultCode;
-  const description = getStatusValue(statusData, [
-    "ResultDesc",
-    "ResultDescription",
-    "ResponseDescription",
-    "description",
-    "message",
-  ]);
-  const combinedText = `${rawStatus} ${description}`.toLowerCase();
+/**
+ * Maps a PayHero status response to our status.
+ *
+ * The status word decides. The result code is used only when there is no known word, so
+ * a QUEUED payment with code 0 stays pending. Free-text descriptions are never read:
+ * a word such as "refund" in a message must not reverse a real payment.
+ */
+export function normalizePayHeroStatus(data: Record<string, unknown>): PaymentStatus {
+  const word = firstText(data, ["status", "Status"]).toUpperCase();
+  const codeText = firstText(data, ["ResultCode", "result_code", "resultCode"]);
+  const code = codeText === "" ? null : Number(codeText);
 
-  if (REVERSAL_STATUS_PATTERN.test(combinedText)) return "reversed";
-  if (FAILED_STATUS_PATTERN.test(combinedText)) return "failed";
+  switch (word) {
+    case "SUCCESS":
+    case "SUCCESSFUL":
+    case "PAID":
+    case "COMPLETED":
+      return "paid";
+    case "QUEUED":
+    case "PENDING":
+    case "PROCESSING":
+      return "pending";
+    case "CANCELLED":
+    case "CANCELED":
+      return "cancelled";
+    case "REVERSED":
+    case "REFUNDED":
+    case "CHARGEBACK":
+      return "reversed";
+    case "FAILED":
+      return code === 1032 ? "cancelled" : "failed"; // 1032: cancelled on the phone
+  }
 
-  return normalizePayHeroStatus(
-    rawStatus || null,
-    typeof rawResultCode === "string" || typeof rawResultCode === "number" ? rawResultCode : null
-  );
+  if (code === null || Number.isNaN(code)) return "pending";
+  if (code === 0) return "paid";
+  return code === 1032 ? "cancelled" : "failed";
 }
 
-export function getPayHeroReference(payload: Record<string, unknown>) {
-  return String(
-    payload.CheckoutRequestID ||
-      payload.CheckoutRequestId ||
-      payload.checkout_request_id ||
-      payload.checkoutRequestId ||
-      payload.reference ||
-      payload.Reference ||
-      ""
-  );
+/** Keeps PayHero's reference and M-Pesa's CheckoutRequestID apart. */
+export function getPayHeroReferences(data: Record<string, unknown>) {
+  return {
+    providerReference: firstText(data, ["reference", "Reference"]) || null,
+    checkoutRequestId:
+      firstText(data, ["CheckoutRequestID", "CheckoutRequestId", "checkout_request_id"]) || null,
+  };
 }
 
-export function getPayHeroExternalReference(payload: Record<string, unknown>) {
-  return String(
-    payload.ExternalReference ||
-      payload.external_reference ||
-      payload.externalReference ||
-      payload.MerchantRequestID ||
-      payload.merchant_request_id ||
-      ""
-  );
+/** null when PayHero did not state an amount. Never assume it matched. */
+export function getPayHeroAmount(data: Record<string, unknown>): number | null {
+  const text = firstText(data, ["amount", "Amount"]);
+  const value = Number(text);
+  return text && Number.isFinite(value) ? value : null;
+}
+
+export function getPayHeroReceipt(data: Record<string, unknown>): string | null {
+  return firstText(data, ["MpesaReceiptNumber", "mpesa_receipt_number", "provider_reference"]) || null;
 }

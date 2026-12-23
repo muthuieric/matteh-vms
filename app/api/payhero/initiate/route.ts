@@ -1,318 +1,291 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
-import { createSupabaseAdmin } from "@/lib/billing/server";
+import { BillingQuoteError, computeBillingQuote } from "@/lib/billing/server";
+import {
+  hashCallbackToken,
+  settlePayHeroTransaction,
+  SETTLEMENT_COLUMNS,
+  type SettlementTx,
+} from "@/lib/billing/settlement";
+import { getPayHeroReferences, initiatePayHeroPayment, PayHeroRequestError } from "@/lib/payhero";
 import { isUuid, isValidKenyanPhone, requireKenyanPhoneNumber } from "@/lib/validation";
 
 const IDEMPOTENCY_KEY_REGEX = /^[A-Za-z0-9._-]{8,128}$/;
+// An M-Pesa prompt expires after about a minute. Past this a pending payment no longer
+// blocks a new attempt.
+const PENDING_TTL_MS = 10 * 60 * 1000;
+const DOUBLE_PROMPT_WINDOW_MS = 2 * 60 * 1000;
 
-// Fallback server-side plan catalog (prefer reading active pricing from DB if available).
-const SERVER_PLAN_PRICES_KES: Record<string, { amount: number; months: number; label: string }> = {
-  monthly_standard: { amount: 2500, months: 1, label: "Monthly Standard" },
-  quarterly_pro: { amount: 6500, months: 3, label: "Quarterly Pro" },
-  annual_enterprise: { amount: 22000, months: 12, label: "Annual Enterprise" },
-};
+const TX_COLUMNS = `${SETTLEMENT_COLUMNS}, amount, created_at`;
+type InitiatedTx = SettlementTx & { amount: number; created_at: string };
 
-function normalizePaymentPhone(raw: unknown): string | null {
-  if (typeof raw !== "string") return null;
-  return isValidKenyanPhone(raw) ? requireKenyanPhoneNumber(raw) : null;
+function callbackUrlFor(token: string): string | null {
+  const origin = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "");
+  const base = process.env.PAYHERO_CALLBACK_URL || (origin ? `${origin}/api/payhero/callback` : "");
+  if (!base) return null;
+  const url = new URL(base);
+  url.searchParams.set("token", token);
+  return url.toString();
 }
 
-function sanitizeIdempotencyKey(req: Request, bodyKey: unknown): string | null {
-  const headerKey = req.headers.get("idempotency-key")?.trim();
-  const candidate =
-    typeof bodyKey === "string" && bodyKey.trim().length > 0 ? bodyKey.trim() : headerKey;
-  if (!candidate) return null;
-  return IDEMPOTENCY_KEY_REGEX.test(candidate) ? candidate : null;
-}
-
-async function resolveServerPricing(
-  supabaseAdmin: ReturnType<typeof createSupabaseAdmin>,
-  companyId: string,
-  requestedPlanCode: string
-) {
-  // Optional DB-backed pricing table override if present in your schema.
-  const { data: planRow } = await supabaseAdmin
-    .from("billing_plans")
-    .select("code, name, amount_kes, duration_months, is_active")
-    .eq("code", requestedPlanCode)
-    .eq("is_active", true)
-    .maybeSingle();
-
-  if (planRow && Number(planRow.amount_kes) > 0) {
-    return {
-      planCode: String(planRow.code),
-      label: String(planRow.name || requestedPlanCode),
-      amount: Math.round(Number(planRow.amount_kes)),
-      months: Math.max(1, Number(planRow.duration_months || 1)),
-    };
-  }
-
-  const fallback = SERVER_PLAN_PRICES_KES[requestedPlanCode] ?? SERVER_PLAN_PRICES_KES.monthly_standard;
-
-  // Keep companyId referenced so future per-tenant overrides can key on it cleanly.
-  void companyId;
-
-  return {
-    planCode: requestedPlanCode in SERVER_PLAN_PRICES_KES ? requestedPlanCode : "monthly_standard",
-    label: fallback.label,
-    amount: fallback.amount,
-    months: fallback.months,
-  };
+function publicReference(tx: SettlementTx): string | null {
+  return tx.checkout_request_id || tx.provider_reference || tx.external_reference;
 }
 
 export async function POST(req: Request) {
   try {
-    const { ctx } = await requireRequestAuth(req, {
+    const { ctx, supabaseAdmin } = await requireRequestAuth(req, {
       roles: ["company_admin", "super_admin"],
     });
 
-    const rawBody = await req.json().catch(() => null);
-    if (!rawBody || typeof rawBody !== "object") {
+    const body = (await req.json().catch(() => null)) as Record<string, unknown> | null;
+    if (!body || typeof body !== "object") {
       return NextResponse.json({ error: "Invalid JSON request body." }, { status: 400 });
     }
 
-    const body = rawBody as Record<string, unknown>;
-    const companyId = typeof body.companyId === "string" ? body.companyId.trim() : "";
-    if (!companyId || !isUuid(companyId)) {
+    const companyId = body.companyId;
+    if (!isUuid(companyId)) {
       return NextResponse.json({ error: "Invalid company ID." }, { status: 400 });
     }
-
     assertCompanyAccess(ctx, companyId);
 
-    const phoneNumber = normalizePaymentPhone(body.phoneNumber ?? body.phone);
-    if (!phoneNumber) {
+    const rawPhone = body.phoneNumber;
+    if (typeof rawPhone !== "string" || !isValidKenyanPhone(rawPhone)) {
       return NextResponse.json(
         { error: "Enter a valid Kenyan M-Pesa phone number (2547XXXXXXXX or 2541XXXXXXXX)." },
         { status: 400 }
       );
     }
+    const phoneNumber = requireKenyanPhoneNumber(rawPhone);
 
-    const idempotencyKey = sanitizeIdempotencyKey(req, body.idempotencyKey);
-    if (!idempotencyKey) {
+    const rawKey = body.idempotencyKey ?? req.headers.get("idempotency-key");
+    const idempotencyKey = typeof rawKey === "string" ? rawKey.trim() : "";
+    if (!IDEMPOTENCY_KEY_REGEX.test(idempotencyKey)) {
       return NextResponse.json(
         { error: "Missing or invalid Idempotency-Key (8-128 alphanumeric characters)." },
         { status: 400 }
       );
     }
 
-    const requestedPlan =
-      typeof body.planCode === "string" && body.planCode.trim().length > 0
-        ? body.planCode.trim()
-        : "monthly_standard";
-
-    const supabaseAdmin = createSupabaseAdmin();
-
-    // Verify company exists and is not soft-deleted.
     const { data: company, error: companyError } = await supabaseAdmin
       .from("companies")
-      .select("id, name, deleted_at")
+      .select("id, name, subscription_status")
       .eq("id", companyId)
       .is("deleted_at", null)
       .maybeSingle();
-
     if (companyError) throw companyError;
-    if (!company) {
-      return NextResponse.json({ error: "Company not found." }, { status: 404 });
+    if (!company) return NextResponse.json({ error: "Company not found." }, { status: 404 });
+    if (company.subscription_status === "pending_approval") {
+      return NextResponse.json(
+        { error: "This company is still waiting for approval. No payment is due yet." },
+        { status: 409 }
+      );
     }
 
-    // 1. Idempotency lookup: return existing paid or still-pending transaction.
-    const { data: existingTx, error: existingError } = await supabaseAdmin
-      .from("transactions")
-      .select("id, status, amount, external_reference, provider_reference, checkout_request_id, created_at")
-      .eq("company_id", companyId)
-      .eq("provider", "payhero")
-      .eq("idempotency_key", idempotencyKey)
-      .maybeSingle();
-
-    if (existingError) throw existingError;
-
-    if (existingTx) {
-      const txStatus = String(existingTx.status || "").toLowerCase();
-      if (txStatus === "paid" || txStatus === "pending") {
-        return NextResponse.json(
-          {
-            success: true,
-            idempotent: true,
-            transactionId: existingTx.id,
-            status: existingTx.status,
-            amount: existingTx.amount,
-            reference:
-              existingTx.provider_reference ||
-              existingTx.checkout_request_id ||
-              existingTx.external_reference,
-            externalReference: existingTx.external_reference,
-          },
-          { status: 200 }
-        );
-      }
-    }
-
-    // 2. Server-derived pricing (never trust client-submitted amount).
-    const pricing = await resolveServerPricing(supabaseAdmin, companyId, requestedPlan);
-
-    const nonce = crypto.randomBytes(6).toString("hex");
-    const externalReference = `KRB-${companyId}-${nonce}`;
-    const nowIso = new Date().toISOString();
-
-    // 3. Create pending transaction record before triggering STK push.
-    const { data: createdTx, error: insertError } = await supabaseAdmin
-      .from("transactions")
-      .insert({
-        company_id: companyId,
-        provider: "payhero",
-        currency: "KES",
-        amount: pricing.amount,
-        phone_number: phoneNumber,
-        status: "pending",
-        idempotency_key: idempotencyKey,
-        external_reference: externalReference,
-        plan_code: pricing.planCode,
-        billing_months: pricing.months,
-        initiated_by: ctx.userId ?? null,
-        created_at: nowIso,
-        updated_at: nowIso,
-      })
-      .select("id, status, amount, external_reference")
-      .single();
-
-    if (insertError) {
-      // Unique index race fallback: another identical request just inserted.
-      if (insertError.code === "23505") {
-        const { data: racedTx } = await supabaseAdmin
-          .from("transactions")
-          .select("id, status, amount, external_reference, provider_reference")
-          .eq("company_id", companyId)
-          .eq("provider", "payhero")
-          .eq("idempotency_key", idempotencyKey)
-          .maybeSingle();
-
-        if (racedTx) {
-          return NextResponse.json(
-            {
-              success: true,
-              idempotent: true,
-              transactionId: racedTx.id,
-              status: racedTx.status,
-              amount: racedTx.amount,
-              reference: racedTx.provider_reference || racedTx.external_reference,
-              externalReference: racedTx.external_reference,
-            },
-            { status: 200 }
-          );
+    /** Answers a repeated key: the same payment while it is open, a clear "finished" after. */
+    const answerExisting = async (existing: InitiatedTx) => {
+      let status = existing.status;
+      if (status === "pending") {
+        try {
+          ({ status } = await settlePayHeroTransaction(supabaseAdmin, existing, {
+            source: "status",
+            actorId: ctx.userId,
+          }));
+        } catch (lookupError) {
+          console.warn("PayHero lookup for a repeated payment request failed:", lookupError);
         }
       }
-      throw insertError;
+      const expired = Date.now() - Date.parse(existing.created_at) > PENDING_TTL_MS;
+      if (status === "paid" || (status === "pending" && !expired)) {
+        return NextResponse.json({
+          success: true,
+          idempotent: true,
+          transactionId: existing.id,
+          status,
+          amount: Number(existing.amount),
+          reference: publicReference(existing),
+        });
+      }
+      return NextResponse.json(
+        {
+          error: "That payment attempt has ended. Start a new one.",
+          code: "payment_finished",
+          status,
+        },
+        { status: 409 }
+      );
+    };
+
+    const findByKey = async () => {
+      const { data, error } = await supabaseAdmin
+        .from("transactions")
+        .select(TX_COLUMNS)
+        .eq("company_id", companyId)
+        .eq("provider", "payhero")
+        .eq("idempotency_key", idempotencyKey)
+        .maybeSingle();
+      if (error) throw error;
+      return data as InitiatedTx | null;
+    };
+
+    const existing = await findByKey();
+    if (existing) return await answerExisting(existing);
+
+    // Another tab or another admin may have just sent a prompt for the same bill.
+    const { data: recent, error: recentError } = await supabaseAdmin
+      .from("transactions")
+      .select("id")
+      .eq("company_id", companyId)
+      .eq("provider", "payhero")
+      .eq("status", "pending")
+      .gte("created_at", new Date(Date.now() - DOUBLE_PROMPT_WINDOW_MS).toISOString())
+      .limit(1);
+    if (recentError) throw recentError;
+    if (recent?.length) {
+      return NextResponse.json(
+        {
+          error: "An M-Pesa prompt was sent moments ago. Complete it, or wait two minutes and try again.",
+          code: "payment_in_progress",
+        },
+        { status: 409 }
+      );
     }
 
-    const stkUrl =
-      process.env.PAYHERO_STK_PUSH_URL || "https://backend.payhero.co.ke/api/v2/payments";
-    const username = process.env.PAYHERO_API_USERNAME;
-    const password = process.env.PAYHERO_API_PASSWORD;
-    const basicEnv = process.env.PAYHERO_BASIC_AUTH;
-    const authHeader = basicEnv
-      ? basicEnv.startsWith("Basic ")
-        ? basicEnv
-        : `Basic ${basicEnv}`
-      : username && password
-        ? `Basic ${Buffer.from(`${username}:${password}`).toString("base64")}`
-        : "";
+    const planCode = typeof body.planCode === "string" ? body.planCode.trim() : "";
+    const quote = await computeBillingQuote(supabaseAdmin, companyId, { planCode: planCode || null });
+    if (quote.amount <= 0) {
+      return NextResponse.json({ error: "Nothing is due.", code: "nothing_due", quote }, { status: 409 });
+    }
+    // The customer approves the amount on screen. If it moved, show it again first.
+    if (Number(body.expectedAmount) !== quote.amount) {
+      return NextResponse.json(
+        {
+          error: `The amount due is now KES ${quote.amount.toLocaleString("en-KE")}. Check it and pay again.`,
+          code: "quote_changed",
+          quote,
+        },
+        { status: 409 }
+      );
+    }
+
     const channelId = process.env.PAYHERO_CHANNEL_ID;
-    const appOrigin = process.env.NEXT_PUBLIC_APP_URL?.replace(/\/$/, "") || "";
-    const callbackUrl =
-      process.env.PAYHERO_CALLBACK_URL || (appOrigin ? `${appOrigin}/api/payhero/callback` : "");
-    const callbackSecret = process.env.PAYHERO_CALLBACK_SECRET;
-
-    if (!stkUrl || !authHeader || !channelId || !callbackUrl) {
-      await supabaseAdmin
-        .from("transactions")
-        .update({ status: "failed", updated_at: new Date().toISOString() })
-        .eq("id", createdTx.id);
-
+    const callbackToken = crypto.randomBytes(32).toString("base64url");
+    const callbackUrl = callbackUrlFor(callbackToken);
+    if (!channelId || !callbackUrl) {
+      console.error("PayHero is not configured: PAYHERO_CHANNEL_ID and NEXT_PUBLIC_APP_URL are required.");
       return NextResponse.json(
         { error: "PayHero payment gateway is not configured on the server." },
         { status: 500 }
       );
     }
 
-    const controller = new AbortController();
-    const timeout = setTimeout(() => controller.abort(), 15_000);
+    const externalReference = `KRB-${companyId}-${crypto.randomBytes(6).toString("hex")}`;
+    const { data: created, error: insertError } = await supabaseAdmin
+      .from("transactions")
+      .insert({
+        company_id: companyId,
+        provider: "payhero",
+        currency: quote.currency,
+        amount: quote.amount,
+        total_amount: quote.amount,
+        base_price: quote.basePrice,
+        visitor_count: quote.visitorCount,
+        included_visitors: quote.includedVisitors,
+        extra_visitors: quote.extraVisitors,
+        extra_visitor_rate: quote.unitRate,
+        extra_visitor_charges: quote.extraCharges,
+        plan_code: quote.planCode,
+        plan_name: quote.planName,
+        billing_months: quote.months,
+        phone_number: phoneNumber,
+        status: "pending",
+        idempotency_key: idempotencyKey,
+        external_reference: externalReference,
+        tracking_id: externalReference,
+        callback_token_hash: hashCallbackToken(callbackToken),
+        initiated_by: ctx.userId,
+        // The next bill counts usage from this moment.
+        created_at: quote.quotedAt,
+      })
+      .select("id")
+      .single();
 
-    let providerJson: Record<string, unknown> = {};
+    if (insertError) {
+      if (insertError.code === "23505") {
+        const raced = await findByKey();
+        if (raced) return await answerExisting(raced);
+      }
+      throw insertError;
+    }
+
+    let providerData: Record<string, unknown>;
     try {
-      const stkRes = await fetch(stkUrl, {
-        method: "POST",
-        signal: controller.signal,
-        headers: {
-          "Content-Type": "application/json",
-          Authorization: authHeader,
-          ...(callbackSecret ? { "X-PayHero-Callback-Secret": callbackSecret } : {}),
-        },
-        body: JSON.stringify({
-          amount: pricing.amount,
-          phone_number: phoneNumber,
-          channel_id: Number(channelId) || channelId,
-          provider: "m-pesa",
-          external_reference: externalReference,
-          callback_url: callbackUrl,
-          customer_name: company.name,
-        }),
+      providerData = await initiatePayHeroPayment({
+        amount: quote.amount,
+        phoneNumber,
+        channelId,
+        externalReference,
+        callbackUrl,
+        customerName: company.name,
       });
-
-      providerJson = (await stkRes.json().catch(() => ({}))) as Record<string, unknown>;
-
-      if (!stkRes.ok) {
-        await supabaseAdmin
+    } catch (providerError) {
+      console.error("PayHero initiation failed:", { transactionId: created.id, providerError });
+      // A 4xx answer is a definite refusal. A timeout or 5xx is not: the prompt may have
+      // been sent, so the row stays pending for the callback or a recheck.
+      if (providerError instanceof PayHeroRequestError && providerError.status < 500) {
+        const { error: failError } = await supabaseAdmin
           .from("transactions")
           .update({
             status: "failed",
-            raw_callback_payload: providerJson,
+            failure_reason: "initiation_rejected",
             updated_at: new Date().toISOString(),
           })
-          .eq("id", createdTx.id);
-
+          .eq("id", created.id)
+          .eq("status", "pending");
+        if (failError) throw failError;
         return NextResponse.json(
           { error: "Failed to initiate M-Pesa prompt. Please try again." },
           { status: 502 }
         );
       }
-    } finally {
-      clearTimeout(timeout);
+      return NextResponse.json(
+        {
+          error: "M-Pesa did not answer in time. If a prompt appears on your phone, you can complete it.",
+          code: "provider_timeout",
+        },
+        { status: 504 }
+      );
     }
 
-    const providerReference = String(
-      providerJson.CheckoutRequestID ??
-        providerJson.reference ??
-        providerJson.Reference ??
-        externalReference
-    );
-
-    await supabaseAdmin
+    const refs = getPayHeroReferences(providerData);
+    const { error: updateError } = await supabaseAdmin
       .from("transactions")
       .update({
-        provider_reference: providerReference,
-        checkout_request_id: providerReference,
-        tracking_id: providerReference,
-        raw_callback_payload: providerJson,
+        provider_reference: refs.providerReference,
+        checkout_request_id: refs.checkoutRequestId,
+        tracking_id: refs.checkoutRequestId || refs.providerReference || externalReference,
+        raw_initiate_response: providerData,
         updated_at: new Date().toISOString(),
       })
-      .eq("id", createdTx.id);
+      .eq("id", created.id);
+    if (updateError) throw updateError;
 
     return NextResponse.json(
       {
         success: true,
         idempotent: false,
-        transactionId: createdTx.id,
+        transactionId: created.id,
         status: "pending",
-        planCode: pricing.planCode,
-        amount: pricing.amount,
-        currency: "KES",
-        reference: providerReference,
-        externalReference,
+        amount: quote.amount,
+        reference: refs.checkoutRequestId || refs.providerReference || externalReference,
       },
       { status: 201 }
     );
   } catch (error) {
+    if (error instanceof BillingQuoteError) {
+      return NextResponse.json({ error: error.message }, { status: 400 });
+    }
     return apiErrorResponse(error, "Payment initiation failed.");
   }
 }

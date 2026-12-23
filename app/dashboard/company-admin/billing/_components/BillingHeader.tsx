@@ -7,19 +7,19 @@ import {
   Wallet,
 } from "lucide-react";
 
+import type { BillingQuote } from "@/lib/billing/types";
+
 interface BillingHeaderProps {
   loading: boolean;
-  visitorCount: number;
-  periodStart: Date | null;
-  totalPaidAllTime: number;
+  quote: BillingQuote | null;
+  totalPaid: number;
   formatDate: (date: Date | string) => string;
 }
 
 export function BillingHeader({
   loading,
-  visitorCount,
-  periodStart,
-  totalPaidAllTime,
+  quote,
+  totalPaid,
   formatDate,
 }: BillingHeaderProps) {
   return (
@@ -46,7 +46,9 @@ export function BillingHeader({
               Billing &amp; Wallet
             </h1>
             <p className="m-0 text-sm text-[#C9D3DF] max-w-xl">
-              Pay-as-you-go visitor check-in billing at KES 3.00 per verified entry, settled instantly via M-Pesa STK Push.
+              {quote
+                ? `${quote.planName} plan: billed per visitor checked in at the gate, settled via M-Pesa STK Push.`
+                : "Billed per visitor checked in at the gate, settled via M-Pesa STK Push."}
             </p>
           </div>
 
@@ -58,7 +60,7 @@ export function BillingHeader({
           </div>
         </div>
 
-        {!loading && (
+        {!loading && quote && (
           <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-4 pt-2">
             <div className="rounded-[12px] bg-[#102A47] border border-[#0A7BA7]/35 p-5 flex items-center justify-between">
               <div>
@@ -66,7 +68,7 @@ export function BillingHeader({
                   Unbilled Check-Ins
                 </p>
                 <p className="m-0 mt-1.5 text-2xl font-bold text-white">
-                  {visitorCount.toLocaleString()} <span className="text-xs font-normal text-[#B8C4D2]">visitors</span>
+                  {quote.visitorCount.toLocaleString()} <span className="text-xs font-normal text-[#B8C4D2]">visitors</span>
                 </p>
               </div>
               <div className="w-10 h-10 rounded-lg bg-[#0A6A90]/25 border border-white/10 flex items-center justify-center text-[#F68220]">
@@ -80,7 +82,7 @@ export function BillingHeader({
                   Current Cycle Start
                 </p>
                 <p className="m-0 mt-1.5 text-xl font-bold text-white">
-                  {periodStart ? formatDate(periodStart) : "—"}
+                  {formatDate(quote.usageFrom)}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-lg bg-[#0A6A90]/25 border border-white/10 flex items-center justify-center text-[#0A7BA7]">
@@ -94,7 +96,7 @@ export function BillingHeader({
                   Total Settled to Date
                 </p>
                 <p className="m-0 mt-1.5 text-2xl font-bold text-white">
-                  KES {totalPaidAllTime.toLocaleString()}
+                  KES {totalPaid.toLocaleString()}
                 </p>
               </div>
               <div className="w-10 h-10 rounded-lg bg-[#0A6A90]/25 border border-white/10 flex items-center justify-center">

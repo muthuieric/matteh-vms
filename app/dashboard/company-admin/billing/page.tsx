@@ -9,9 +9,9 @@ export default function BillingPage() {
   const {
     loading,
     refreshing,
-    visitorCount,
-    amountDue,
-    periodStart,
+    quote,
+    totalPaid,
+    loadError,
     transactions,
     isPaying,
     phoneNumber,
@@ -28,7 +28,6 @@ export default function BillingPage() {
     handleCopyRef,
     formatDate,
     formatPhoneDisplay,
-    totalPaidAllTime,
     filteredTransactions,
   } = useBilling();
 
@@ -36,9 +35,8 @@ export default function BillingPage() {
     <div className="min-h-screen bg-[#F5F7FA] text-[#26384D] overflow-x-hidden">
       <BillingHeader
         loading={loading}
-        visitorCount={visitorCount}
-        periodStart={periodStart}
-        totalPaidAllTime={totalPaidAllTime}
+        quote={quote}
+        totalPaid={totalPaid}
         formatDate={formatDate}
       />
 
@@ -50,15 +48,22 @@ export default function BillingPage() {
           </div>
         ) : (
           <div className="space-y-6">
-            <BillingStatement
-              amountDue={amountDue}
-              visitorCount={visitorCount}
+            {loadError && (
+              <p
+                role="alert"
+                className="m-0 rounded-[12px] border border-[#F68220]/40 bg-[#FFF4EB] p-4 text-sm font-medium text-[#B4500A]"
+              >
+                {loadError}
+              </p>
+            )}
+            {quote && <BillingStatement
+              quote={quote}
               phoneNumber={phoneNumber}
               isPaying={isPaying}
               setPhoneNumber={setPhoneNumber}
               formatPhoneDisplay={formatPhoneDisplay}
               handlePayment={handlePayment}
-            />
+            />}
 
             <BillingLedger
               transactions={transactions}

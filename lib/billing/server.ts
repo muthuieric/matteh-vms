@@ -1,259 +1,137 @@
 import { SupabaseClient } from "@supabase/supabase-js";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
-import { getPlan, calculateOverage, isTrialPlan, calculateMonthlyCharge, normalizePlan, addOneMonth } from "@/lib/billing/pricing";
+import { getPlan, isTrialPlan, type PlanTier } from "@/lib/billing/pricing";
+import type { BillingQuote } from "@/lib/billing/types";
 
-export { getSupabaseAdmin as createSupabaseAdmin };
+const RENEWAL_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
 
-export type BillingStatus =
-  | "active"
-  | "trial"
-  | "pending_payment"
-  | "locked"
-  | "settled";
+export class BillingQuoteError extends Error {}
 
-export function currentPeriodKey(date = new Date()): string {
-  const y = date.getUTCFullYear();
-  const m = String(date.getUTCMonth() + 1).padStart(2, "0");
-  return `${y}-${m}`;
-}
+type PaidTx = {
+  created_at: string;
+  plan_code: string | null;
+  base_price: number | null;
+  extra_visitors: number | null;
+  credited_until: string | null;
+};
 
-export function periodBounds(date = new Date()): { start: string; end: string } {
-  const y = date.getUTCFullYear();
-  const m = date.getUTCMonth();
-  const start = new Date(Date.UTC(y, m, 1));
-  const end = new Date(Date.UTC(y, m + 1, 1));
-  return { start: start.toISOString(), end: end.toISOString() };
-}
-
-export async function getVisitorCount(
+/**
+ * The single source of what a company owes. The billing page displays it and
+ * /api/payhero/initiate charges it.
+ *
+ * Usage is the number of visitors actually checked in, so public pre-registrations and
+ * denied entries never add to a bill.
+ *
+ * @param opts.planCode  price a fixed plan from billing_plans instead of metered usage
+ * @param opts.planTier  price as if the company were on this tier (plan-change preview)
+ */
+export async function computeBillingQuote(
   supabase: SupabaseClient,
   companyId: string,
-  periodKey?: string
-): Promise<number> {
-  const key = periodKey || currentPeriodKey();
-  const { data } = await supabase
-    .from("billing_usage")
-    .select("visitor_count")
-    .eq("company_id", companyId)
-    .eq("period_key", key)
-    .maybeSingle();
-  if (data?.visitor_count != null) return data.visitor_count;
+  opts: { planCode?: string | null; planTier?: PlanTier } = {}
+): Promise<BillingQuote> {
+  // Taken before counting. The transaction is stamped with this time, so a visitor who
+  // checks in while the customer is paying falls into the next bill.
+  const quotedAt = new Date();
 
-  const { start } = periodBounds();
-  const { count } = await supabase
-    .from("visitors")
-    .select("*", { count: "exact", head: true })
-    .eq("company_id", companyId)
-    .gte("created_at", start);
-  return count || 0;
-}
-
-export async function computeCompanyBill(
-  supabase: SupabaseClient,
-  companyId: string,
-  planTier: string | null | undefined
-): Promise<{
-  status: BillingStatus;
-  visitorCount: number;
-  basePrice: number;
-  extraVisitors: number;
-  extraCharges: number;
-  total: number;
-  isTrial: boolean;
-}> {
-  const plan = getPlan(planTier);
-  const visitorCount = await getVisitorCount(supabase, companyId);
-  const overage = calculateOverage(planTier, visitorCount);
-  const trial = isTrialPlan(planTier);
-
-  const { data: company } = await supabase
+  const { data: company, error: companyError } = await supabase
     .from("companies")
-    .select("is_locked, hard_locked, subscription_ends_at, subscription_status")
+    .select("created_at, plan_tier, subscription_status, subscription_ends_at, usage_billable_from")
     .eq("id", companyId)
     .single();
+  if (companyError) throw companyError;
 
-  let status: BillingStatus = "active";
-  if (trial) status = "trial";
-  else if (company?.hard_locked) status = "locked";
-  else if (company?.is_locked) status = "pending_payment";
-  else if (
-    company?.subscription_ends_at &&
-    new Date(company.subscription_ends_at) < new Date()
-  )
-    status = "pending_payment";
+  const endsAt = company.subscription_ends_at ? new Date(company.subscription_ends_at) : null;
+  const requestedTier = opts.planTier ?? company.plan_tier;
+  const onTrial =
+    (opts.planTier ? isTrialPlan(opts.planTier) : company.subscription_status === "trial") &&
+    (opts.planTier !== undefined || !endsAt || endsAt > quotedAt);
+  // A trial tier that has run out is billed as Basic, not as free for ever.
+  const plan = getPlan(!onTrial && isTrialPlan(requestedTier) ? "basic" : requestedTier);
 
-  const total = trial ? 0 : plan.monthlyPrice + overage.charge;
-
-  return {
-    status,
-    visitorCount,
-    basePrice: plan.monthlyPrice,
-    extraVisitors: overage.extra,
-    extraCharges: overage.charge,
-    total,
-    isTrial: trial,
-  };
-}
-
-export async function getCurrentBillingSummary(
-  companyId: string,
-  supabase: SupabaseClient
-): Promise<{
-  planTier: string;
-  subscriptionStatus: string;
-  currentBalance: number;
-  visitorCount: number;
-  includedVisitors: number;
-  extraVisitors: number;
-  basePrice: number;
-  extraCharges: number;
-  totalAmount: number;
-  isTrial: boolean;
-  isLocked: boolean;
-  subscriptionEndsAt: string | null;
-  billingPeriodStart: string;
-  billingPeriodEnd: string;
-}> {
-  const { data: company } = await supabase
-    .from("companies")
-    .select("plan_tier, subscription_status, current_balance, is_locked, subscription_ends_at, billing_period_start, billing_period_end")
-    .eq("id", companyId)
-    .single();
-
-  const planTier = company?.plan_tier || "basic";
-  const normalizedTier = normalizePlan(planTier);
-  const { start, end } = periodBounds();
-
-  // Count unpaid visitors since the last successful payment (matches client)
-  const { data: lastPaid } = await supabase
+  const { data: paidRows, error: paidError } = await supabase
     .from("transactions")
-    .select("created_at")
+    .select("created_at, plan_code, base_price, extra_visitors, credited_until")
     .eq("company_id", companyId)
-    .in("status", ["COMPLETED", "SUCCESS", "PAID"])
+    .eq("status", "paid")
     .order("created_at", { ascending: false })
-    .limit(1)
-    .maybeSingle();
-  const countStartDate = lastPaid?.created_at || start;
+    .limit(500);
+  if (paidError) throw paidError;
+  const paid = (paidRows ?? []) as PaidTx[];
 
-  const { count } = await supabase
+  // Usage is counted from the last payment. On a plan with a monthly allowance it is
+  // counted from the last monthly payment, or each overage payment would renew it.
+  const lastBase = paid.find((tx) => tx.plan_code === plan.tier && Number(tx.base_price) > 0);
+  const anchor = (plan.monthlyPrice > 0 ? lastBase : undefined) ?? paid[0];
+  const firstUsage =
+    company.usage_billable_from ??
+    (company.subscription_status === "trial" && endsAt
+      ? company.subscription_ends_at
+      : company.created_at);
+  const usageFrom: string = anchor?.created_at ?? firstUsage;
+
+  const { count, error: countError } = await supabase
     .from("visitors")
-    .select("*", { count: "exact", head: true })
+    .select("id", { count: "exact", head: true })
     .eq("company_id", companyId)
-    .gte("created_at", countStartDate);
-  const visitorCount = count || 0;
+    .gte("checked_in_at", usageFrom)
+    .lt("checked_in_at", quotedAt.toISOString());
+  if (countError) throw countError;
+  const visitorCount = count ?? 0;
 
-  const charge = calculateMonthlyCharge(normalizedTier, visitorCount);
-  const isTrial = isTrialPlan(normalizedTier);
-
-  return {
-    planTier: normalizedTier,
-    subscriptionStatus: company?.subscription_status || "active",
-    currentBalance: Number(company?.current_balance || 0),
+  const quote: BillingQuote = {
+    planTier: plan.tier,
+    planName: plan.name,
+    planCode: plan.tier,
+    months: 1,
+    currency: "KES",
     visitorCount,
-    includedVisitors: charge.includedVisitors,
-    extraVisitors: charge.extraVisitors,
-    basePrice: charge.basePrice,
-    extraCharges: charge.extraCharges,
-    totalAmount: charge.totalAmount,
-    isTrial,
-    isLocked: Boolean(company?.is_locked),
-    subscriptionEndsAt: company?.subscription_ends_at || null,
-    billingPeriodStart: company?.billing_period_start || start,
-    billingPeriodEnd: company?.billing_period_end || end,
+    includedVisitors: plan.includedVisitors,
+    extraVisitors: 0,
+    unitRate: plan.overageRate,
+    basePrice: 0,
+    extraCharges: 0,
+    amount: 0,
+    isTrial: onTrial,
+    usageFrom,
+    quotedAt: quotedAt.toISOString(),
   };
-}
 
-export async function markCompanyPaymentSuccessful(
-  companyId: string,
-  paidAt: string,
-  amount: number
-): Promise<{
-  periodKey: string;
-  periodStart: string;
-  periodEnd: string;
-} | null> {
-  const supabase = getSupabaseAdmin();
-  const { start, end } = periodBounds(new Date(paidAt));
-  const periodKey = currentPeriodKey(new Date(paidAt));
-
-  // Fetch current company to increment amount_paid
-  const { data: currentCompany } = await supabase
-    .from("companies")
-    .select("amount_paid")
-    .eq("id", companyId)
-    .single();
-
-  const { error } = await supabase
-    .from("companies")
-    .update({
-      is_locked: false,
-      current_balance: 0,
-      subscription_status: "active",
-      subscription_ends_at: addOneMonth(new Date(paidAt)).toISOString(),
-      billing_period_start: start,
-      billing_period_end: end,
-      last_payment_at: paidAt,
-      last_payment_amount: amount,
-      amount_paid: Number(currentCompany?.amount_paid || 0) + amount,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", companyId);
-
-  if (error) throw error;
-
-  return { periodKey, periodStart: start, periodEnd: end };
-}
-
-export async function reconcileCompanyBilling(companyId: string): Promise<void> {
-  const supabase = getSupabaseAdmin();
-  const { data: company } = await supabase
-    .from("companies")
-    .select("plan_tier, is_locked, hard_locked, subscription_ends_at")
-    .eq("id", companyId)
-    .single();
-
-  if (!company) return;
-
-  const planTier = company.plan_tier || "basic";
-  const normalizedTier = normalizePlan(planTier);
-  const { start, end } = periodBounds();
-  const visitorCount = await getVisitorCount(supabase, companyId, currentPeriodKey());
-  const charge = calculateMonthlyCharge(normalizedTier, visitorCount);
-  const isTrial = isTrialPlan(normalizedTier);
-
-  let newBalance = 0;
-  let newStatus = "active";
-  let newIsLocked = false;
-
-  if (isTrial) {
-    newBalance = 0;
-    newStatus = "trial";
-  } else if (company.hard_locked) {
-    newBalance = charge.totalAmount;
-    newStatus = "locked";
-    newIsLocked = true;
-  } else if (company.is_locked) {
-    newBalance = charge.totalAmount;
-    newStatus = "pending_payment";
-    newIsLocked = true;
-  } else if (company.subscription_ends_at && new Date(company.subscription_ends_at) < new Date()) {
-    newBalance = charge.totalAmount;
-    newStatus = "pending_payment";
-    newIsLocked = true;
-  } else {
-    newBalance = 0;
-    newStatus = "active";
+  if (opts.planCode) {
+    const { data: row, error: planError } = await supabase
+      .from("billing_plans")
+      .select("code, name, amount_kes, duration_months")
+      .eq("code", opts.planCode)
+      .eq("is_active", true)
+      .maybeSingle();
+    if (planError) throw planError;
+    if (!row) throw new BillingQuoteError("Unknown billing plan.");
+    const amount = Math.round(Number(row.amount_kes));
+    return {
+      ...quote,
+      planName: row.name,
+      planCode: row.code,
+      months: Number(row.duration_months),
+      basePrice: amount,
+      amount,
+    };
   }
 
-  await supabase
-    .from("companies")
-    .update({
-      current_balance: newBalance,
-      subscription_status: newStatus,
-      is_locked: newIsLocked,
-      billing_period_start: start,
-      billing_period_end: end,
-      updated_at: new Date().toISOString(),
-    })
-    .eq("id", companyId);
+  if (onTrial) return quote;
+
+  const alreadyPaidExtras = paid
+    .filter((tx) => anchor && tx.created_at > anchor.created_at)
+    .reduce((sum, tx) => sum + Number(tx.extra_visitors ?? 0), 0);
+  quote.extraVisitors = Math.max(0, visitorCount - plan.includedVisitors - alreadyPaidExtras);
+  quote.extraCharges = quote.extraVisitors * plan.overageRate;
+
+  // The monthly price is due when no payment covers it, or it runs out within a week.
+  const coveredUntil = lastBase?.credited_until
+    ? Math.min(Date.parse(lastBase.credited_until), endsAt?.getTime() ?? 0)
+    : 0;
+  if (coveredUntil - quotedAt.getTime() <= RENEWAL_WINDOW_MS) quote.basePrice = plan.monthlyPrice;
+  // Settling extra visitors on a monthly plan does not buy another month.
+  if (plan.monthlyPrice > 0 && quote.basePrice === 0) quote.months = 0;
+
+  quote.amount = Math.round(quote.basePrice + quote.extraCharges);
+  return quote;
 }

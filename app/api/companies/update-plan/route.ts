@@ -1,15 +1,16 @@
 import { NextResponse } from "next/server";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
-import { getSupabaseAdmin } from "@/lib/supabase-admin";
+import { logAudit } from "@/lib/audit-log";
+import { computeBillingQuote } from "@/lib/billing/server";
+import { addMonths, canChooseVerificationMethod, getPlan, isPlanTier, isTrialPlan } from "@/lib/billing/pricing";
 import { isUuid } from "@/lib/validation";
-import { addOneMonth, calculateMonthlyCharge, isTrialPlan, normalizePlan, canChooseVerificationMethod } from "@/lib/billing/pricing";
 
-function isMissingColumnError(error: unknown): boolean {
-  if (!error || typeof error !== "object") return false;
-  const candidate = error as { code?: string; message?: string };
-  return candidate.code === "42703" || candidate.code === "PGRST204" || /column .* does not exist|Could not find .* column/i.test(candidate.message || "");
-}
-
+/**
+ * Changes a company's plan tier.
+ *
+ * It never touches time already paid for: subscription_ends_at only moves when a payment
+ * settles (0010) or a super admin grants a trial, and a trial never shortens it.
+ */
 export async function POST(request: Request) {
   try {
     const { ctx, supabaseAdmin } = await requireRequestAuth(request, {
@@ -18,121 +19,70 @@ export async function POST(request: Request) {
 
     const { companyId, planTier } = await request.json();
     if (!isUuid(companyId)) return NextResponse.json({ error: "Invalid company ID" }, { status: 400 });
-    const newPlan = normalizePlan(planTier);
-
-    const allowedRoles = ["company_admin", "super_admin"];
-    if (!allowedRoles.includes(ctx.role)) {
-      return NextResponse.json({ error: "Forbidden: insufficient role" }, { status: 403 });
-    }
+    if (!isPlanTier(planTier)) return NextResponse.json({ error: "Unknown plan" }, { status: 400 });
     assertCompanyAccess(ctx, companyId);
 
-    if ((isTrialPlan(newPlan) || newPlan === "custom") && ctx.role !== "super_admin") {
+    const trial = isTrialPlan(planTier);
+    if ((trial || planTier === "custom") && ctx.role !== "super_admin") {
       return NextResponse.json({ error: "Unauthorized request." }, { status: 403 });
     }
 
-    let companyResult = await supabaseAdmin
+    const { data: company, error: fetchError } = await supabaseAdmin
       .from("companies")
-      .select("created_at, plan_tier, pending_plan_tier, pending_plan_effective_at, billing_period_start, billing_period_end, current_balance, is_locked, hard_locked")
+      .select("plan_tier, current_balance, is_locked, hard_locked, subscription_status, subscription_ends_at")
       .eq("id", companyId)
-      .single();
-
-    if (isMissingColumnError(companyResult.error)) {
-      companyResult = await supabaseAdmin
-        .from("companies")
-        .select("created_at, plan_tier, billing_period_start, billing_period_end, current_balance, is_locked")
-        .eq("id", companyId)
-        .single();
-    }
-
-    const { data: company, error: fetchError } = companyResult;
+      .is("deleted_at", null)
+      .maybeSingle();
     if (fetchError) throw fetchError;
-    if (company?.is_locked || company?.hard_locked || Number(company?.current_balance || 0) > 0) {
-      return NextResponse.json({ error: "Settle outstanding balance / unlock company before changing plan." }, { status: 403 });
+    if (!company) return NextResponse.json({ error: "Company not found" }, { status: 404 });
+    if (company.is_locked || company.hard_locked || Number(company.current_balance || 0) > 0) {
+      return NextResponse.json(
+        { error: "Settle outstanding balance / unlock company before changing plan." },
+        { status: 403 }
+      );
     }
 
     const now = new Date();
-    const periodStart = company?.billing_period_start || now.toISOString();
-    const periodEnd = company?.billing_period_end || addOneMonth(new Date(periodStart)).toISOString();
-    const trialEnd = addOneMonth(now).toISOString();
-    let currentBalance = Number(company?.current_balance || 0);
-    let subscriptionStatus = "active";
-    let isLocked = Boolean(company?.is_locked);
-    let hardLocked = Boolean(company?.hard_locked);
-
-    const updatePayload: Record<string, unknown> = {
-      plan_tier: newPlan,
+    const update: Record<string, unknown> = {
+      plan_tier: planTier,
       pending_plan_tier: null,
       pending_plan_effective_at: null,
-      billing_period_start: isTrialPlan(newPlan) ? now.toISOString() : periodStart,
-      billing_period_end: isTrialPlan(newPlan) ? trialEnd : periodEnd,
+      updated_at: now.toISOString(),
     };
+    if (canChooseVerificationMethod(planTier)) update.visitor_verification_method = "qr_pass";
 
-    if (canChooseVerificationMethod(newPlan)) {
-      updatePayload.visitor_verification_method = "qr_pass";
-    }
-
-    if (isTrialPlan(newPlan)) {
-      currentBalance = 0;
+    let subscriptionStatus = company.subscription_status;
+    let currentBalance = 0;
+    if (trial) {
+      const trialEnd = addMonths(now, getPlan(planTier).trialMonths);
+      const currentEnd = company.subscription_ends_at ? new Date(company.subscription_ends_at) : null;
+      const end = (currentEnd && currentEnd > trialEnd ? currentEnd : trialEnd).toISOString();
       subscriptionStatus = "trial";
-      isLocked = false;
-      hardLocked = false;
-      updatePayload.subscription_status = subscriptionStatus;
-      updatePayload.current_balance = currentBalance;
-      updatePayload.is_locked = false;
-      updatePayload.hard_locked = false;
-      updatePayload.subscription_ends_at = trialEnd;
-      updatePayload.subscription_expires_at = trialEnd;
-    } else if (newPlan === "custom") {
-      currentBalance = 0;
-      subscriptionStatus = "active";
-      isLocked = false;
-      hardLocked = Boolean(company?.hard_locked);
-      updatePayload.subscription_status = subscriptionStatus;
-      updatePayload.current_balance = currentBalance;
-      updatePayload.is_locked = false;
-      updatePayload.subscription_ends_at = null;
-      updatePayload.subscription_expires_at = null;
+      update.subscription_ends_at = end;
+      update.billing_period_start = now.toISOString();
+      update.billing_period_end = end;
     } else {
-      const { count, error: visitorsError } = await supabaseAdmin
-        .from("visitors")
-        .select("id", { count: "exact", head: true })
-        .eq("company_id", companyId)
-        .gte("created_at", periodStart)
-        .lt("created_at", periodEnd);
-
-      if (visitorsError) throw visitorsError;
-
-      currentBalance = calculateMonthlyCharge(newPlan, count || 0).totalAmount;
-      subscriptionStatus = currentBalance > 0 ? "unpaid" : "active";
-      if (currentBalance <= 0) {
-        isLocked = false;
-      }
-      updatePayload.subscription_status = subscriptionStatus;
-      updatePayload.current_balance = currentBalance;
-      updatePayload.is_locked = isLocked;
-      updatePayload.subscription_ends_at = null;
-      updatePayload.subscription_expires_at = null;
+      const quote = await computeBillingQuote(supabaseAdmin, companyId, { planTier });
+      currentBalance = quote.amount;
+      if (planTier === "custom") subscriptionStatus = "paid";
     }
+    update.subscription_status = subscriptionStatus;
+    update.current_balance = currentBalance;
 
-    let { error: updateError } = await supabaseAdmin.from("companies").update(updatePayload).eq("id", companyId);
-    if (isMissingColumnError(updateError)) {
-      delete updatePayload.hard_locked;
-      const retry = await supabaseAdmin.from("companies").update(updatePayload).eq("id", companyId);
-      updateError = retry.error;
-    }
-
+    const { error: updateError } = await supabaseAdmin.from("companies").update(update).eq("id", companyId);
     if (updateError) throw updateError;
 
-    return NextResponse.json({
-      success: true,
-      newTier: newPlan,
-      pendingTier: null,
-      effectiveAt: null,
-      subscriptionStatus,
-      currentBalance,
-      isLocked,
-      hardLocked,
+    await logAudit(supabaseAdmin, {
+      company_id: companyId,
+      actor_id: ctx.userId,
+      actor_role: ctx.role,
+      action: "COMPANY_PLAN_CHANGED",
+      resource_type: "company",
+      resource_id: companyId,
+      metadata: { from: company.plan_tier, to: planTier },
     });
+
+    return NextResponse.json({ success: true, newTier: planTier, subscriptionStatus, currentBalance });
   } catch (error) {
     return apiErrorResponse(error, "Plan could not be updated.");
   }
