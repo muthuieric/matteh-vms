@@ -60,6 +60,9 @@ const securityHeaders = [
 
 const nextConfig: NextConfig = {
   reactStrictMode: true,
+  // Development only: lets a phone on the same Wi-Fi open the dev server by its address.
+  // Without it the page never becomes usable there and keeps reloading.
+  allowedDevOrigins: ["192.168.*.*", "10.*.*.*"],
   images: {
     remotePatterns: [
       { protocol: "https", hostname: LEGACY_LOGO_BUCKET },

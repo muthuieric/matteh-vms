@@ -71,6 +71,7 @@ export function VisitorForm({
   const uid = useId();
   const formRef = useRef<HTMLFormElement>(null);
   const idCardRef = useRef<HTMLInputElement>(null);
+  const readResultRef = useRef<HTMLParagraphElement>(null);
 
   const [details, setDetails] = useState<VisitorDetails>({
     name: "",
@@ -139,6 +140,8 @@ export function VisitorForm({
       });
     } finally {
       setReading(false);
+      // Back from the camera, a phone may show another part of the form.
+      requestAnimationFrame(() => readResultRef.current?.scrollIntoView({ block: "center" }));
     }
   };
 
@@ -262,6 +265,7 @@ export function VisitorForm({
           Kenyan national ID, front side. Google reads the photo in the EU; we do not keep it.
         </p>
         <p
+          ref={readResultRef}
           role="status"
           className={cn(
             "m-0 text-sm font-medium",

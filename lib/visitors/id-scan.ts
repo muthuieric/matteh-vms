@@ -10,6 +10,8 @@ const TIMEOUT_MS = 12_000;
 const TYPE_INSTEAD = "Type the details below.";
 
 type VisionResponse = {
+  /** Set when Google refuses the whole request. */
+  error?: { status?: string; details?: { reason?: string }[] };
   responses?: {
     error?: { code?: number };
     fullTextAnnotation?: {
@@ -64,8 +66,14 @@ export async function scanKenyanId(image: { bytes: Buffer }): Promise<ScannedId>
 
   const result = body?.responses?.[0];
   if (!response.ok || !result || result.error) {
-    // The status says enough: 403 billing, access or the API is off, 429 quota.
-    console.error("ID scan service refused the request:", response.status, result?.error?.code);
+    // Only Google's fixed codes, for example BILLING_DISABLED or SERVICE_DISABLED.
+    const reason =
+      body?.error?.details?.find((detail) => detail.reason)?.reason ?? body?.error?.status;
+    console.error(
+      "ID scan service refused the request:",
+      response.status,
+      reason ?? result?.error?.code ?? ""
+    );
     throw new ApiAuthError(unavailable, 503);
   }
 
