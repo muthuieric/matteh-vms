@@ -41,10 +41,11 @@ erased with a visit; an admin removes them separately.
 - Names, purposes and incident text are not encrypted.
 - Answers to custom questions from before encryption stay in plain text until
   `scripts/backfill-custom-data.mjs --apply` has run.
-- ID photos for scanning are sent to Google Cloud Vision, outside Kenya, once the consent
-  box is ticked. The EU endpoint processes them in the European Union, in memory, and Google
-  does not use them for training. The app does not store them. Counsel must review the
-  transfer, the wording of the terms on the form, the processor contracts (Google, Supabase,
+- ID photos for scanning are sent to Microsoft (Azure AI Vision, North Europe), outside Kenya,
+  once the consent box is ticked. Microsoft states that it processes them in the region of the
+  Azure resource, which must therefore be **North Europe**, and keeps neither the photo nor
+  the result afterwards. The app does not store the photo. Counsel must review the
+  transfer, the wording of the terms on the form, the processor contracts (Microsoft, Supabase,
   Cloudflare, Resend, Onfon) and the retention periods.
 - Confirm ODPC registration as controller, processor, or both.
 - Expired restricted-person entries become inactive but are kept until deleted.

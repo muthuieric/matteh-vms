@@ -1,61 +1,39 @@
 import { ApiAuthError } from "@/lib/api-auth";
-import { googleAccessToken, googleServiceAccount } from "@/lib/google-auth";
-import { parseKenyanId, type ScannedId, type VisionWord } from "@/lib/visitors/id-card-text";
+import {
+  describeMissingNumber,
+  parseKenyanId,
+  type ScannedId,
+} from "@/lib/visitors/id-card-text";
+import { azureReader } from "@/lib/visitors/ocr/azure";
+import { googleReader } from "@/lib/visitors/ocr/google";
+import { ID_SCAN_PROVIDER, type OcrProvider } from "@/lib/visitors/ocr/provider";
+import type { OcrReader, OcrResult } from "@/lib/visitors/ocr/types";
 
-// This endpoint processes the photo in the European Union only, and in memory.
-const VISION_URL = "https://eu-vision.googleapis.com/v1";
 // A visitor is waiting. Typing two fields is quicker than a longer wait.
 const TIMEOUT_MS = 12_000;
 
 const TYPE_INSTEAD = "Type the details below.";
 
-type VisionResponse = {
-  /** Set when Google refuses the whole request. */
-  error?: { status?: string; details?: { reason?: string }[] };
-  responses?: {
-    error?: { code?: number };
-    fullTextAnnotation?: {
-      pages?: { blocks?: { paragraphs?: { words?: VisionWord[] }[] }[] }[];
-    };
-  }[];
-};
+const READERS: Record<OcrProvider, OcrReader> = { azure: azureReader, google: googleReader };
+// Never falls back to another one: the visitor agreed to this one only.
+const reader = READERS[ID_SCAN_PROVIDER];
 
 export function isIdScanConfigured(): boolean {
-  return googleServiceAccount() !== null;
+  return reader.isConfigured();
 }
 
 /**
- * Reads the name and ID number from a photo of a Kenyan ID with Google Cloud Vision. The photo
- * is only held in memory and passed on in the request. Errors carry a message for the user;
- * neither the photo nor the text on it is ever logged.
+ * Reads the name and ID number from a photo of a Kenyan ID. The photo is only held in memory
+ * and passed on in the request. Errors carry a message for the user; neither the photo nor the
+ * text on it is ever logged.
  */
 export async function scanKenyanId(image: { bytes: Buffer }): Promise<ScannedId> {
   const unavailable = `ID scanning is not available right now. ${TYPE_INSTEAD}`;
-  const account = googleServiceAccount();
-  if (!account) throw new ApiAuthError(unavailable, 503);
 
-  let response: Response;
-  let body: VisionResponse | null;
+  let result: OcrResult;
   const signal = AbortSignal.timeout(TIMEOUT_MS);
   try {
-    const token = await googleAccessToken(account, signal);
-    response = await fetch(
-      `${VISION_URL}/projects/${encodeURIComponent(account.project_id)}/locations/eu/images:annotate`,
-      {
-        method: "POST",
-        headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
-        body: JSON.stringify({
-          requests: [
-            {
-              image: { content: image.bytes.toString("base64") },
-              features: [{ type: "DOCUMENT_TEXT_DETECTION" }],
-            },
-          ],
-        }),
-        signal,
-      }
-    );
-    body = await response.json().catch(() => null);
+    result = await reader.read(image.bytes, signal);
   } catch (error) {
     console.error("ID scan service not reached:", error instanceof Error ? error.message : "");
     throw new ApiAuthError(
@@ -63,30 +41,20 @@ export async function scanKenyanId(image: { bytes: Buffer }): Promise<ScannedId>
       503
     );
   }
-
-  const result = body?.responses?.[0];
-  if (!response.ok || !result || result.error) {
-    // Only Google's fixed codes, for example BILLING_DISABLED or SERVICE_DISABLED.
-    const reason =
-      body?.error?.details?.find((detail) => detail.reason)?.reason ?? body?.error?.status;
-    console.error(
-      "ID scan service refused the request:",
-      response.status,
-      reason ?? result?.error?.code ?? ""
-    );
+  if (!result.ok) {
+    console.error(`ID scan service (${ID_SCAN_PROVIDER}) refused the request:`, result.reason);
     throw new ApiAuthError(unavailable, 503);
   }
 
-  const words = (result.fullTextAnnotation?.pages ?? [])
-    .flatMap((page) => page.blocks ?? [])
-    .flatMap((block) => block.paragraphs ?? [])
-    .flatMap((paragraph) => paragraph.words ?? []);
-  const found = parseKenyanId(words);
-  if (words.length > 0 && !found) {
+  const found = parseKenyanId(result.words);
+  if (result.words.length > 0 && !found) {
     throw new ApiAuthError(
       `This does not look like the front of a Kenyan national ID. ${TYPE_INSTEAD}`,
       422
     );
+  }
+  if (!found?.id_number) {
+    console.warn("ID scan found no ID number.", describeMissingNumber(result.words));
   }
   if (!found?.full_name && !found?.id_number) {
     throw new ApiAuthError(

@@ -31,10 +31,14 @@ Stored numbers become unreadable and restrictions stop matching.
 
 | Variable | Purpose |
 | --- | --- |
-| `GOOGLE_CLOUD_CREDENTIALS` | Fills in the name and ID number from a photo of a Kenyan ID (Google Cloud Vision, EU endpoint). The JSON key of a service account, on one line or as base64. Its project needs **billing on** and the Cloud Vision API enabled. The photo is sent outside Kenya; see `DATA_PROTECTION_COMPLIANCE.md`. Without it, the form asks people to type |
+| `AZURE_VISION_ENDPOINT` | Fills in the name and ID number from a photo of a Kenyan ID (Microsoft Azure AI Vision). The `https://` address under **Keys and Endpoint** of the Azure resource. Create the resource in **North Europe**, as the consent text and `DATA_PROTECTION_COMPLIANCE.md` say; the photo is sent there. Without this and the key, the form asks people to type |
+| `AZURE_VISION_KEY` | Secret. Either key of the same Azure resource. The free tier (F0) has a limit per minute and per month; past it, the form asks people to type. Microsoft retires this service on 25 September 2028 |
 | `NEXT_PUBLIC_TURNSTILE_SITE_KEY` | Security check on the sign-in pages. Read at build time. Set it before switching CAPTCHA on in Supabase; see `docs/runbooks/login-protection.md` |
 | `ADMIN_NOTIFICATION_EMAIL` | Receives registrations and support tickets |
 | `PAYHERO_BASIC_AUTH`, `PAYHERO_CALLBACK_URL`, `PAYHERO_STK_PUSH_URL` | Override PayHero defaults |
 | `ADMIN_EMAIL_OTP_ENABLED` | Leave unset. `false` switches admin codes off; see `docs/runbooks/admin-otp-break-glass.md` |
 
 No longer used: `OCR_SPACE_API_KEY`, `PAYHERO_CALLBACK_SECRET`, `R2_PUBLIC_URL`, `GEMINI_API_KEY`.
+
+`GOOGLE_CLOUD_CREDENTIALS` is only read when `ID_SCAN_PROVIDER` in `lib/visitors/ocr/provider.ts` is
+set to `google`. That setting also changes the company named in the consent text.

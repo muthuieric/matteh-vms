@@ -10,6 +10,7 @@ import { ActionButton } from "@/components/ui/action-button";
 import { controlClass, Field, focusFirstInvalid } from "@/components/ui/field";
 import { Notice } from "@/components/ui/states";
 import type { ScannedId } from "@/lib/visitors/id-card-text";
+import { ID_SCAN_PROCESSOR } from "@/lib/visitors/ocr/provider";
 import { userMessage } from "@/lib/user-message";
 import { isValidPhone, normalizeKenyanPhone } from "@/lib/validation";
 import { cn } from "@/lib/utils";
@@ -53,9 +54,9 @@ interface VisitorFormProps {
 
 const TERMS = {
   visitor:
-    "By registering, you agree to comply with all building security policies and procedures. You consent to the collection, processing, and temporary storage of your personal data (including identification details and facial capture, if applicable) strictly for building security and safety audit purposes. If you use an ID card photo to fill in this form, it is sent to Google in the European Union to read the name and ID number, and is not stored. Management reserves the right to deny entry, conduct searches, or escort individuals off the premises for non-compliance. Your data will be handled in accordance with local data protection laws.",
+    `By registering, you agree to comply with all building security policies and procedures. You consent to the collection, processing, and temporary storage of your personal data (including identification details and facial capture, if applicable) strictly for building security and safety audit purposes. If you use an ID card photo to fill in this form, it is sent to ${ID_SCAN_PROCESSOR} to read the name and ID number, and is not stored. Management reserves the right to deny entry, conduct searches, or escort individuals off the premises for non-compliance. Your data will be handled in accordance with local data protection laws.`,
   guard:
-    "By registering, the visitor agrees to comply with all building security policies and procedures. The visitor consents to the collection, processing, and temporary storage of their personal data (including identification details and facial capture, if applicable) strictly for building security and safety audit purposes. If an ID card photo is used to fill in this form, it is sent to Google in the European Union to read the name and ID number, and is not stored. Management reserves the right to deny entry, conduct searches, or escort individuals off the premises for non-compliance. Data is handled in accordance with local data protection laws.",
+    `By registering, the visitor agrees to comply with all building security policies and procedures. The visitor consents to the collection, processing, and temporary storage of their personal data (including identification details and facial capture, if applicable) strictly for building security and safety audit purposes. If an ID card photo is used to fill in this form, it is sent to ${ID_SCAN_PROCESSOR} to read the name and ID number, and is not stored. Management reserves the right to deny entry, conduct searches, or escort individuals off the premises for non-compliance. Data is handled in accordance with local data protection laws.`,
 };
 
 /** The check-in form, used by a visitor on their own phone and by a guard at the gate. */
@@ -261,9 +262,9 @@ export function VisitorForm({
           )}
           {reading ? "Reading the card..." : "Fill in from an ID card photo"}
         </button>
-        <p className="m-0 mt-2 text-xs text-[#4A5B70]">
-          Kenyan national ID, front side. Google reads the photo in the EU; we do not keep it.
-        </p>
+        {/* <p className="m-0 mt-2 text-xs text-[#4A5B70]">
+          Kenyan national ID, front side. {ID_SCAN_PROCESSOR} reads the photo; we do not keep it.
+        </p> */}
         <p
           ref={readResultRef}
           role="status"
