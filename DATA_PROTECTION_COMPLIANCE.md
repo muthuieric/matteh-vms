@@ -35,6 +35,22 @@ photo file and linked incident text. Times, gate and status stay, because they
 are part of the security log and the bill. Restricted-person entries are not
 erased with a visit; an admin removes them separately.
 
+## Service providers
+
+`app/(legal)/privacy/page.tsx` describes these by role only and offers the names on
+request: answer such a request from this list. Change both when a provider changes.
+
+| Provider | Receives | Where in the code |
+| --- | --- | --- |
+| Supabase, `eu-west-1` (Ireland) | All records; no photo files | `lib/supabase-admin.ts` |
+| Cloudflare R2 | Visitor security photos and company logos only, never ID card photos | `lib/storage.ts` |
+| Microsoft (Azure AI Vision, North Europe) | ID card photo during a scan, from memory; saved nowhere | `lib/visitors/ocr/azure.ts` |
+| Onfon Media | Visitor phone number and entry code | `lib/sms.ts` |
+| Resend | Arrival alerts (visitor name, phone, purpose), sign-in codes, support mail | `lib/email.ts` |
+| PayHero | Payer's phone number, company name, amount, reference | `lib/payhero.ts` |
+| Vercel | Hosting; requests pass through it | `vercel.json` |
+| Upstash | IP addresses, user and company ids and hashed phone numbers in rate-limit keys | `lib/rate-limit.ts`, `proxy.ts` |
+
 ## Open points
 
 - There is no screen for data-subject requests yet; the routes above are called directly.
@@ -45,7 +61,7 @@ erased with a visit; an admin removes them separately.
   once the consent box is ticked. Microsoft states that it processes them in the region of the
   Azure resource, which must therefore be **North Europe**, and keeps neither the photo nor
   the result afterwards. The app does not store the photo. Counsel must review the
-  transfer, the wording of the terms on the form, the processor contracts (Microsoft, Supabase,
-  Cloudflare, Resend, Onfon) and the retention periods.
+  transfer, the wording of the terms on the form, `/privacy` and `/terms`, the contracts with
+  the providers above and the retention periods.
 - Confirm ODPC registration as controller, processor, or both.
 - Expired restricted-person entries become inactive but are kept until deleted.

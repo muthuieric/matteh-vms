@@ -2,6 +2,7 @@
 
 import { useState, useEffect, useRef } from "react";
 import { MessageSquare, X, Send } from "lucide-react";
+import { PRICE_PER_VISITOR } from "@/lib/billing/pricing";
 import { BRAND_NAME, BRAND_SUPPORT_WHATSAPP } from "@/lib/brand";
 
 export default function SmartChatbot() {
@@ -210,7 +211,7 @@ export default function SmartChatbot() {
           ...prev,
           {
             id: Date.now(),
-            text: "Basic has KES 0 monthly base fee (0 included visitors) and costs KES 3 per visitor. Premium is KES 500/month with 1,000 included visitors and KES 3 per extra visitor, billed via M-Pesa.",
+            text: `There is one simple price: KES ${PRICE_PER_VISITOR} for each visitor you check in, paid with M-Pesa. There is no monthly fee, and the first month is free.`,
             sender: "bot" as const,
           },
         ]);

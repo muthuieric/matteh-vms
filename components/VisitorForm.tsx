@@ -1,6 +1,7 @@
 "use client";
 
 import { useId, useRef, useState } from "react";
+import Link from "next/link";
 import { Loader2, ScanLine } from "lucide-react";
 import PhoneInput from "react-phone-input-2";
 import "react-phone-input-2/lib/style.css";
@@ -229,6 +230,16 @@ export function VisitorForm({
             </span>
           </span>
         </label>
+        {/* Not inside the label, where a tap would also tick the box. A new tab keeps what was typed. */}
+        <Link
+          href="/privacy"
+          target="_blank"
+          rel="noopener"
+          className="ml-9 inline-flex min-h-11 items-center text-sm font-semibold text-[#0A6A90] underline underline-offset-2 hover:text-[#0A7BA7]"
+        >
+          Privacy Policy
+          <span className="sr-only"> (opens in a new tab)</span>
+        </Link>
         {errors.consent && (
           <p
             id={`${uid}-consent-note`}

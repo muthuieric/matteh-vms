@@ -6,24 +6,7 @@ export const BRAND_SUPPORT_PHONE = "+254717691117";
 export const BRAND_SUPPORT_PHONE_LABEL = "+254 717 691 117";
 export const BRAND_SUPPORT_WHATSAPP = BRAND_SUPPORT_PHONE.slice(1);
 
-export const PRICING_SUMMARY = {
-  basic: {
-    name: "Basic",
-    monthlyPriceLabel: "Free",
-    includedVisitorsLabel: "0 included visitors",
-    overageLabel: "KES 3 / visitor",
-  },
-  premium: {
-    name: "Premium",
-    monthlyPriceLabel: "KES 500",
-    periodLabel: "/month",
-    includedVisitorsLabel: "1,000 visitors/month",
-    overageLabel: "KES 3 / extra visitor",
-  },
-  custom: {
-    name: "Custom",
-    monthlyPriceLabel: "Custom",
-    includedVisitorsLabel: "Unlimited visitors",
-    overageLabel: "Custom volume rate",
-  },
-} as const;
+/** The company behind the product, as named in the legal pages. */
+export const COMPANY_NAME = "Matteh Limited";
+export const COMPANY_ADDRESS = "Corner House, 13th Floor, Kimathi Street, Nairobi, Kenya";
+export const COMPANY_EMAIL = "mattehltd@gmail.com";

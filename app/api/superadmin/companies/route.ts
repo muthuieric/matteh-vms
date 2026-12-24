@@ -40,7 +40,7 @@ export async function POST(request: Request) {
     const name = typeof body?.name === "string" ? clampText(body.name.trim(), 160) : "";
     if (!name) throw new ApiAuthError("Enter the company name.", 400);
     const plan = Object.hasOwn(PLANS, body?.plan) ? PLANS[body.plan] : null;
-    if (!plan) throw new ApiAuthError("Choose a plan.", 400);
+    if (!plan) throw new ApiAuthError("Choose how the company starts.", 400);
 
     const id = crypto.randomUUID();
     let endsAt: string | null = null;

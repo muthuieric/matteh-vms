@@ -1,7 +1,7 @@
 import crypto from "crypto";
 import { NextResponse } from "next/server";
 import { requireRequestAuth, assertCompanyAccess, apiErrorResponse } from "@/lib/api-auth";
-import { BillingQuoteError, computeBillingQuote } from "@/lib/billing/server";
+import { computeBillingQuote } from "@/lib/billing/server";
 import {
   hashCallbackToken,
   settlePayHeroTransaction,
@@ -145,10 +145,7 @@ export async function POST(req: Request) {
     const existing = await findByKey();
     if (existing) return await answerExisting(existing);
 
-    const planCode = typeof body.planCode === "string" ? body.planCode.trim() : "";
-    const { quote, settles, companyVersion } = await computeBillingQuote(supabaseAdmin, companyId, {
-      planCode: planCode || null,
-    });
+    const { quote, settles, companyVersion } = await computeBillingQuote(supabaseAdmin, companyId);
     if (quote.amount <= 0) {
       return NextResponse.json({ error: "Nothing is due.", code: "nothing_due", quote }, { status: 409 });
     }
@@ -174,17 +171,18 @@ export async function POST(req: Request) {
       p_payment: {
         currency: quote.currency,
         amount: quote.amount,
-        base_price: quote.basePrice,
+        // There is no monthly price. The columns stay for payments from before the single price.
+        base_price: 0,
         arrears_amount: quote.arrears,
         settles_transaction_ids: settles,
         visitor_count: quote.visitorCount,
-        included_visitors: quote.includedVisitors,
-        extra_visitors: quote.extraVisitors,
+        included_visitors: 0,
+        extra_visitors: quote.billableVisitors,
         extra_visitor_rate: quote.unitRate,
-        extra_visitor_charges: quote.extraCharges,
-        plan_code: quote.planCode,
-        plan_name: quote.planName,
-        billing_months: quote.months,
+        extra_visitor_charges: quote.billableVisitors * quote.unitRate,
+        plan_code: "basic",
+        plan_name: "Pay per visitor",
+        billing_months: 1,
         phone_number: phoneNumber,
         idempotency_key: idempotencyKey,
         external_reference: externalReference,
@@ -210,9 +208,7 @@ export async function POST(req: Request) {
       );
     }
     if (opened?.outcome === "stale_quote") {
-      const latest = await computeBillingQuote(supabaseAdmin, companyId, {
-        planCode: planCode || null,
-      });
+      const latest = await computeBillingQuote(supabaseAdmin, companyId);
       return quoteChanged(latest.quote);
     }
     if (opened?.outcome !== "created") {
@@ -284,9 +280,6 @@ export async function POST(req: Request) {
       { status: 201 }
     );
   } catch (error) {
-    if (error instanceof BillingQuoteError) {
-      return NextResponse.json({ error: error.message }, { status: 400 });
-    }
     return apiErrorResponse(error, "Payment initiation failed.");
   }
 }

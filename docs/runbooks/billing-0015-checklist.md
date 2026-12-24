@@ -65,14 +65,14 @@ session 1, and row `...0003` and `EXT-3` in session 2.
 
 ## 3. Tests through the application (staging, PayHero mocked or real)
 
-Usage costs KES 3 per checked-in visitor on Basic. Premium is KES 500 with 1,000 included.
+Every checked-in visitor costs KES 3. There are no other plans; see `0017` in
+`supabase/migrations/README.md`.
 
 **A and B: no discount on a debt**
 
-- [ ] Basic company with 1,000 checked-in visitors: the billing page shows 3,000.
-- [ ] `POST /api/companies/update-plan` to Premium, as company admin and as super admin: 409 `usage_unpaid`. The page still shows 3,000.
-- [ ] After paying 3,000 the change succeeds, and Premium shows 500, not 500 plus old usage.
-- [ ] With a KES 10 row in `billing_plans` and 3,000 owed, `initiate` with that `planCode` asks for 3,010. Remove the row afterwards.
+- [ ] Company with 1,000 checked-in visitors: the billing page shows 3,000.
+- [ ] `POST /api/companies/update-plan` answers 404. Plans can no longer be changed.
+- [ ] `initiate` with a `planCode` still asks for 3,000.
 
 **C: reversed payments** (needs a mock that answers `REVERSED`, then a recheck of that reference)
 
@@ -171,6 +171,4 @@ This brings back problems A to F.
   paid, both are credited, because the customer paid both. The second needs a manual refund.
 - **Timeouts:** when PayHero does not answer the first request, only our external reference is
   known. PayHero may not find the payment by it, and then someone must check by hand.
-- **Fixed plans:** `billing_plans` is empty. Before filling it, decide what a fixed plan means
-  for a Premium company, which is still asked for its monthly price afterwards. A reversed
-  fixed plan takes the time back and can lock the account until a plan is bought again.
+- **Fixed plans:** `billing_plans` is no longer used by the application.

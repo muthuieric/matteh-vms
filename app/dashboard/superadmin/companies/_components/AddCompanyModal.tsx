@@ -2,6 +2,7 @@
 
 import { useRef, useState } from "react";
 import { ActionButton } from "@/components/ui/action-button";
+import { PRICE_PER_VISITOR } from "@/lib/billing/pricing";
 import { controlClass, Field, focusFirstInvalid } from "@/components/ui/field";
 import { Modal } from "@/components/ui/modal";
 import type { StartPlan } from "../_hooks/useCompanies";
@@ -9,7 +10,7 @@ import type { StartPlan } from "../_hooks/useCompanies";
 const PLAN_HINT: Record<StartPlan, string> = {
   trial_1: "The building can start at once.",
   trial_2: "The building can start at once.",
-  basic: "The first month is active. No payment is recorded.",
+  basic: `The building can start at once and pays KES ${PRICE_PER_VISITOR} for each visitor from the first day.`,
   none: "The company starts hard locked. Remove the hard lock and unlock it to let people in.",
 };
 
@@ -68,8 +69,8 @@ export function AddCompanyModal({
             >
               <option value="trial_1">Free trial, 1 month</option>
               <option value="trial_2">Free trial, 2 months</option>
-              <option value="basic">Basic plan</option>
-              <option value="none">No trial (hard locked)</option>
+              <option value="basic">No trial, pays per visitor</option>
+              <option value="none">Not started (hard locked)</option>
             </select>
           )}
         </Field>

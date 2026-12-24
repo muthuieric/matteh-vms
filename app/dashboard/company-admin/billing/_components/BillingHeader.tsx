@@ -17,7 +17,7 @@ export function BillingHeader({ quote, totalPaid, formatDate }: BillingHeaderPro
         title="Billing"
         description={
           quote
-            ? `${quote.planName} plan. You pay with M-Pesa for the visitors you check in.`
+            ? `You pay KES ${quote.unitRate} with M-Pesa for each visitor you check in.`
             : "You pay with M-Pesa for the visitors you check in."
         }
       />

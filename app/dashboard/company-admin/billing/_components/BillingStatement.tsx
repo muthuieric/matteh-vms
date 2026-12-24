@@ -60,20 +60,6 @@ export function BillingStatement({
               <span className="text-[#4A5B70]">Visitors checked in this cycle</span>
               <span className="font-bold text-[#0D2842]">{quote.visitorCount}</span>
             </div>
-            {quote.includedVisitors > 0 && (
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-[#4A5B70]">Included in {quote.planName}</span>
-                <span className="font-semibold text-[#0D2842]">
-                  {quote.includedVisitors.toLocaleString()}
-                </span>
-              </div>
-            )}
-            {quote.basePrice > 0 && (
-              <div className="flex items-center justify-between text-sm">
-                <span className="text-[#4A5B70]">{quote.planName} monthly price</span>
-                <span className="font-semibold text-[#0D2842]">{kes(quote.basePrice)}</span>
-              </div>
-            )}
             {quote.arrears > 0 && (
               <div className="flex items-center justify-between text-sm">
                 <span className="text-[#4A5B70]">Owed from a reversed payment</span>
@@ -81,8 +67,8 @@ export function BillingStatement({
               </div>
             )}
             <div className="flex items-center justify-between text-sm">
-              <span className="text-[#4A5B70]">Metered unit rate</span>
-              <span className="font-semibold text-[#0D2842]">{kes(quote.unitRate)} / visitor</span>
+              <span className="text-[#4A5B70]">Price per visitor</span>
+              <span className="font-semibold text-[#0D2842]">{kes(quote.unitRate)}</span>
             </div>
             <div className="pt-3.5 border-t border-dashed border-[#C3CCD8] flex items-baseline justify-between">
               <div>
@@ -90,8 +76,7 @@ export function BillingStatement({
                   Total Payable
                 </p>
                 <p className="m-0 text-[12px] text-[#4A5B70] mt-0.5">
-                  {quote.basePrice > 0 ? `${kes(quote.basePrice)} + ` : ""}
-                  {quote.extraVisitors} &times; {kes(quote.unitRate)}
+                  {quote.billableVisitors} &times; {kes(quote.unitRate)}
                   {quote.arrears > 0 ? ` + ${kes(quote.arrears)}` : ""}
                 </p>
               </div>

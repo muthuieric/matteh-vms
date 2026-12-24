@@ -22,6 +22,7 @@ database. Do not re-run old files.
 | `0014_drop_plaintext.sql` | Drops the plain-text and legacy columns. **Cannot be undone.** |
 | `0015_billing_hardening.sql` | Stricter payment crediting, debt of reversed payments, one open M-Pesa prompt per company. |
 | `0016_erase_open_visits.sql` | Retention also erases visits that were never checked out; `erase_visitor` no longer sets `auto_checked_out`. |
+| `0017_single_price.sql` | Moves companies on Premium or Custom to the single price per visitor, without charging past visitors. |
 
 ## Order for an existing database
 
@@ -39,6 +40,17 @@ database. Do not re-run old files.
 7. When everything works, apply `0014`. It stops without changing anything if a row is
    not converted yet.
 8. Apply `0016`, after `0014` and before the release that stops automatic check-out.
+9. Deploy the release with the single price, then apply `0017`, after `0015`. Until then that
+   release does not bill companies on Premium or Custom at all. So **before** deploying,
+   look at who is affected, tell them, and let them pay what they owe on the old billing page:
+   neither the new release nor `0017` charges for that time.
+
+   ```sql
+   -- Read-only.
+   SELECT id, name, plan_tier, subscription_status, subscription_ends_at, usage_billable_from
+   FROM public.companies
+   WHERE lower(btrim(plan_tier::text)) IN ('premium', 'custom') AND deleted_at IS NULL;
+   ```
 
 ## Do not re-run old files
 
