@@ -22,8 +22,8 @@ export default function TermsPage() {
       updated="24 December 2026"
       intro={
         <p className="m-0">
-          These terms are an agreement between {COMPANY_NAME} (&ldquo;we&rdquo;), which runs{" "}
-          {BRAND_NAME}, and the organisation that registers for it (&ldquo;you&rdquo;). By
+          These terms are an agreement between {COMPANY_NAME}, which runs{" "}
+          {BRAND_NAME}, and the organisation that registers for it. By
           registering, you accept them and confirm that you may do so for your organisation. Visitors
           only accept the short terms shown on the check-in form.
         </p>

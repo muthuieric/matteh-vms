@@ -24,7 +24,7 @@ export default function PrivacyPage() {
       intro={
         <p className="m-0">
             {BRAND_NAME} is a visitor management system for buildings in Kenya. It is run by{" "}
-            {COMPANY_NAME} (&ldquo;we&rdquo;). This policy explains what personal data the system
+            {COMPANY_NAME}. This policy explains what personal data the system
             holds, why, who receives it, when it is deleted, and your rights under the Kenya Data
             Protection Act, 2019.
         </p>
